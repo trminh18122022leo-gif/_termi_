@@ -1,0 +1,57 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import esbuild from 'esbuild';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const rootDir = path.resolve(__dirname, '..');
+
+async function build() {
+  const outMain = path.join(rootDir, 'dist', 'main');
+  const outPreload = path.join(rootDir, 'dist', 'preload');
+  const outResources = path.join(rootDir, 'dist', 'resources');
+
+  fs.mkdirSync(outMain, { recursive: true });
+  fs.mkdirSync(outPreload, { recursive: true });
+  fs.mkdirSync(outResources, { recursive: true });
+
+  await Promise.all([
+    esbuild.build({
+      entryPoints: [path.join(rootDir, 'src', 'main', 'index.ts')],
+      outfile: path.join(outMain, 'index.cjs'),
+      bundle: true,
+      platform: 'node',
+      format: 'cjs',
+      target: 'node22',
+      sourcemap: true,
+      external: ['electron', 'node-pty'],
+      logLevel: 'info',
+    }),
+    esbuild.build({
+      entryPoints: [path.join(rootDir, 'src', 'preload', 'index.ts')],
+      outfile: path.join(outPreload, 'index.cjs'),
+      bundle: true,
+      platform: 'node',
+      format: 'cjs',
+      target: 'node22',
+      sourcemap: true,
+      external: ['electron'],
+      logLevel: 'info',
+    }),
+  ]);
+
+  // Copy shell integration helper scripts (session-only, never modifies user profiles)
+  const srcScripts = path.join(rootDir, 'resources', 'shell-integration');
+  const dstScripts = path.join(outResources, 'shell-integration');
+  if (fs.existsSync(srcScripts)) {
+    fs.mkdirSync(dstScripts, { recursive: true });
+    for (const entry of fs.readdirSync(srcScripts)) {
+      fs.copyFileSync(path.join(srcScripts, entry), path.join(dstScripts, entry));
+    }
+  }
+}
+
+build().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

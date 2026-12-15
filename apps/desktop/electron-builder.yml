@@ -1,0 +1,58 @@
+appId: dev.termi.desktop
+productName: Termi
+copyright: Copyright © 2026 Termi Contributors
+npmRebuild: false
+asar: true
+asarUnpack:
+  - "**/node_modules/node-pty/**"
+  - "dist/resources/**"
+directories:
+  output: ../../release
+  buildResources: build-resources
+files:
+  - "dist/**"
+  - "package.json"
+  - "!src/**"
+  - "!scripts/**"
+extraMetadata:
+  main: dist/main/index.cjs
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+  # Signing intentionally omitted in Phase 1 (no production certificates configured)
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: false
+  createStartMenuShortcut: true
+  shortcutName: Termi
+  # Never register Termi as Windows default terminal
+mac:
+  category: public.app-category.developer-tools
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+    - target: zip
+      arch:
+        - arm64
+        - x64
+  identity: null
+linux:
+  category: Development;Utility;TerminalEmulator
+  target:
+    - target: AppImage
+      arch:
+        - x64
+    - target: deb
+      arch:
+        - x64
+  maintainer: Termi Maintainers
+  description: Termi — Your command universe. Cross-platform Intelligent Command-Line IDE.

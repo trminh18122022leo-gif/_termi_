@@ -1,0 +1,141 @@
+{
+  "measuredAt": "2026-12-15T17:47:27.154Z",
+  "platform": "win32",
+  "arch": "x64",
+  "cwd": "C:\\termi",
+  "summary": {
+    "uncachedIpcP50Ms": 0.8,
+    "uncachedIpcP95Ms": 18.3,
+    "cachedIpcP50Ms": 0.3,
+    "cachedIpcP95Ms": 1.1,
+    "engineP50Ms": 0.03,
+    "engineP95Ms": 2.07,
+    "engineCachedP50Ms": 0.03,
+    "engineUncachedP50Ms": 0.45,
+    "totalWorkingSetMb": 365.9,
+    "idleCpuPercent": 0
+  },
+  "uncachedSamples": [
+    {
+      "query": "gi",
+      "ipcMs": 18.3,
+      "engineMs": 17.26,
+      "items": 12,
+      "cacheHit": false
+    },
+    {
+      "query": "git ",
+      "ipcMs": 1.6,
+      "engineMs": 0.55,
+      "items": 12,
+      "cacheHit": false
+    },
+    {
+      "query": "git ch",
+      "ipcMs": 0.6,
+      "engineMs": 0.25,
+      "items": 5,
+      "cacheHit": false
+    },
+    {
+      "query": "git status --",
+      "ipcMs": 0.5,
+      "engineMs": 0.24,
+      "items": 7,
+      "cacheHit": false
+    },
+    {
+      "query": "pnpm run ",
+      "ipcMs": 2.4,
+      "engineMs": 2.07,
+      "items": 12,
+      "cacheHit": false
+    },
+    {
+      "query": "pnpm run b",
+      "ipcMs": 0.5,
+      "engineMs": 0.21,
+      "items": 3,
+      "cacheHit": false
+    },
+    {
+      "query": "docker co",
+      "ipcMs": 0.5,
+      "engineMs": 0.18,
+      "items": 1,
+      "cacheHit": false
+    },
+    {
+      "query": "Get-ChildItem -",
+      "ipcMs": 0.4,
+      "engineMs": 0.23,
+      "items": 6,
+      "cacheHit": false
+    },
+    {
+      "query": "cd packages/",
+      "ipcMs": 0.8,
+      "engineMs": 0.45,
+      "items": 3,
+      "cacheHit": false
+    },
+    {
+      "query": "echo $env:PA",
+      "ipcMs": 1.1,
+      "engineMs": 0.63,
+      "items": 12,
+      "cacheHit": false
+    }
+  ],
+  "engineMetrics": {
+    "totalQueries": 30,
+    "cacheHits": 20,
+    "cancelledQueries": 29,
+    "providerErrors": 0,
+    "providerTimeouts": 0,
+    "latencySamplesMs": [
+      17.26,
+      0.55,
+      0.25,
+      0.24,
+      2.07,
+      0.21,
+      0.18,
+      0.23,
+      0.45,
+      0.63,
+      0.05,
+      0.03,
+      0.03,
+      0.03,
+      0.04,
+      0.04,
+      0.03,
+      0.03,
+      0.03,
+      0.03,
+      0.03,
+      0.02,
+      0.02,
+      0.02,
+      0.07,
+      0.03,
+      0.02,
+      0.02,
+      0.02,
+      0.02
+    ],
+    "p50LatencyMs": 0.03,
+    "p95LatencyMs": 2.07,
+    "cachedP50LatencyMs": 0.03,
+    "uncachedP50LatencyMs": 0.45,
+    "cacheStats": {
+      "size": 10,
+      "maxEntries": 256,
+      "hits": 20,
+      "misses": 10
+    },
+    "historyEntryCount": 1,
+    "providerCount": 8
+  }
+}

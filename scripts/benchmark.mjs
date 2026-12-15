@@ -1,0 +1,156 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { performance } from 'node:perf_hooks';
+import { _electron as electron } from '@playwright/test';
+
+const appRoot = path.resolve(process.cwd(), 'apps', 'desktop');
+const outPath = path.resolve(process.cwd(), 'reports', 'benchmarks.json');
+
+async function measureLaunch(label, userDataDir) {
+  const start = performance.now();
+  const app = await electron.launch({
+    args: [appRoot],
+    env: {
+      ...process.env,
+      TERMI_USER_DATA_DIR: userDataDir,
+    },
+  });
+  const page = await app.firstWindow();
+  await page.waitForSelector('[data-testid="termi-app"][data-initialized="true"]', {
+    timeout: 20_000,
+  });
+  const readyMs = Math.round(performance.now() - start);
+  await page.waitForTimeout(1500);
+
+  const metrics = await page.evaluate(async () => {
+    const diag = await window.termi.diagnostics.getMetrics();
+    const sessions = (await window.termi.pty.list()).sessions;
+    const renderer = document.querySelector('[data-testid="status-renderer"]')?.textContent?.trim() ?? 'unknown';
+    return { diag, sessions, renderer };
+  });
+
+  // Measure interactive input round-trip latency (5 samples of single-character echo)
+  const sessionId = metrics.sessions[0].sessionId;
+  const latencies = [];
+  for (let i = 0; i < 5; i++) {
+    const token = `L${i}`;
+    const rtt = await page.evaluate(
+      async ({ sid, ch }) => {
+        return new Promise((resolve, reject) => {
+          const t0 = performance.now();
+          let buf = '';
+          const timer = setTimeout(() => {
+            unsub();
+            reject(new Error('RTT timeout'));
+          }, 5000);
+          const unsub = window.termi.pty.onData((evt) => {
+            if (evt.sessionId !== sid) return;
+            buf += evt.data;
+            if (buf.includes(ch)) {
+              clearTimeout(timer);
+              unsub();
+              resolve(performance.now() - t0);
+            }
+          });
+          void window.termi.pty.write(sid, ch);
+        });
+      },
+      { sid: sessionId, ch: token }
+    );
+    latencies.push(Number(rtt.toFixed(2)));
+    await page.waitForTimeout(80);
+  }
+  // Clear typed line cleanly
+  await page.evaluate((sid) => window.termi.pty.write(sid, '\x03'), sessionId);
+  await page.waitForTimeout(250);
+
+  // Measure PTY burst throughput (~400KB output burst, split marker so echo does not trigger early)
+  const throughput = await page.evaluate(async (sid) => {
+    return new Promise((resolve, reject) => {
+      const marker = '__TERMI_BENCH_END__';
+      let bytes = 0;
+      let buf = '';
+      const t0 = performance.now();
+      const timer = setTimeout(() => {
+        unsub();
+        reject(new Error('Throughput timeout'));
+      }, 20000);
+
+      const unsub = window.termi.pty.onData((evt) => {
+        if (evt.sessionId !== sid) return;
+        bytes += evt.data.length;
+        buf += evt.data;
+        if (buf.length > 4096) buf = buf.slice(-4096);
+        if (buf.includes(marker)) {
+          const elapsedMs = performance.now() - t0;
+          clearTimeout(timer);
+          unsub();
+          resolve({
+            bytes,
+            elapsedMs: Number(elapsedMs.toFixed(1)),
+            mbPerSec: Number(((bytes / (1024 * 1024)) / (elapsedMs / 1000)).toFixed(2)),
+          });
+        }
+      });
+
+      const cmd = `node -e "const s='0123456789abcdef'.repeat(4)+'\\n'; for(let i=0;i<6400;i++) process.stdout.write(s); console.log('__TERMI_'+'BENCH_END__');"\r`;
+      void window.termi.pty.write(sid, cmd);
+    });
+  }, sessionId);
+
+  // Wait briefly to sample idle CPU & memory post-burst
+  await page.waitForTimeout(1200);
+  const idleDiag = await page.evaluate(async () => window.termi.diagnostics.getMetrics());
+
+  await app.close();
+
+  const sortedLat = [...latencies].sort((a, b) => a - b);
+  return {
+    label,
+    totalReadyMs: readyMs,
+    windowReadyToShowMs: metrics.diag.startupTimings.windowReadyToShowMs,
+    rendererEngine: metrics.renderer,
+    initialWorkingSetMb: metrics.diag.totalWorkingSetMb,
+    postBurstWorkingSetMb: idleDiag.totalWorkingSetMb,
+    idleCpuPercent: idleDiag.totalCpuPercent,
+    processes: idleDiag.processes,
+    inputEchoLatencyMs: {
+      samples: latencies,
+      medianMs: sortedLat[Math.floor(sortedLat.length / 2)],
+      minMs: sortedLat[0],
+      maxMs: sortedLat[sortedLat.length - 1],
+    },
+    ptyThroughput: throughput,
+    backpressurePauseEvents: idleDiag.pty.backpressurePauseEvents,
+    droppedOverflowBytes: idleDiag.pty.droppedOverflowBytes,
+  };
+}
+
+async function main() {
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'termi-bench-'));
+  try {
+    const cold = await measureLaunch('cold-1', dir);
+    const warm = await measureLaunch('warm-2', dir);
+    const report = {
+      measuredAt: new Date().toISOString(),
+      platform: process.platform,
+      arch: process.arch,
+      nodeVersion: process.version,
+      cold,
+      warm,
+    };
+    fs.writeFileSync(outPath, JSON.stringify(report, null, 2), 'utf8');
+    console.log(JSON.stringify(report, null, 2));
+  } finally {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+    } catch {}
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

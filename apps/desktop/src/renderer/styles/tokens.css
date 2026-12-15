@@ -1,0 +1,80 @@
+/* Termi Semantic Design Tokens — Apple Design + Graphite Glass + Termi Fluid Interface */
+
+:root {
+  /* Graphite Glass Default Palette */
+  --termi-bg: #101216;
+  --termi-surface: #1A202B;
+  --termi-elevated: #232B38;
+  --termi-glass: #303744;
+  --termi-border: #414A59;
+  --termi-border-subtle: #303846;
+
+  --termi-text-primary: #E5E8F1;
+  --termi-text-secondary: #B8C3D6;
+  --termi-text-muted: #8998AE;
+
+  --termi-accent: #AEC3F0;
+  --termi-accent-muted: rgba(174, 195, 240, 0.18);
+  --termi-success: #92D5AC;
+  --termi-warning: #E4BD83;
+  --termi-error: #F28B9A;
+  --termi-focus-ring: rgba(174, 195, 240, 0.6);
+
+  --termi-terminal-bg: #101216;
+  --termi-surface-opacity: 0.96;
+  --termi-glass-blur: 18px;
+
+  /* Typography */
+  --termi-font-ui: 'Inter', 'Segoe UI Variable Text', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --termi-font-mono: 'Cascadia Code', 'JetBrains Mono', 'Consolas', monospace;
+
+  /* 4pt Spacing Scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+
+  /* Concentric Corner Radii */
+  --radius-xs: 5px;
+  --radius-sm: 7px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+
+  /* Layout Dimensions */
+  --titlebar-height: 40px;
+  --statusbar-height: 26px;
+  --sidebar-width: 224px;
+
+  /* Apple-inspired Fluid Motion Curves */
+  --ease-fluid: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-standard: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --dur-fast: 130ms;
+  --dur-medium: 220ms;
+  --dur-slow: 280ms;
+
+  /* Elevation */
+  --shadow-popover: 0 18px 44px rgba(0, 0, 0, 0.42), 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+  --shadow-modal: 0 28px 72px rgba(0, 0, 0, 0.56), 0 0 0 1px var(--termi-border);
+}
+
+:root[data-appearance='light'] {
+  --shadow-popover: 0 14px 36px rgba(15, 23, 42, 0.14), 0 1px 0 rgba(255, 255, 255, 0.7) inset;
+  --shadow-modal: 0 24px 64px rgba(15, 23, 42, 0.2), 0 0 0 1px var(--termi-border);
+}
+
+:root[data-reduced-motion='true'],
+:root[data-performance-mode='true'] {
+  --dur-fast: 0ms;
+  --dur-medium: 0ms;
+  --dur-slow: 0ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur-medium: 0ms;
+    --dur-slow: 0ms;
+  }
+}

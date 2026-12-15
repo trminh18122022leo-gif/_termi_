@@ -1,0 +1,114 @@
+{
+  "measuredAt": "2026-12-15T17:18:41.259Z",
+  "platform": "win32",
+  "arch": "x64",
+  "nodeVersion": "v24.18.0",
+  "cold": {
+    "label": "cold-1",
+    "totalReadyMs": 759,
+    "windowReadyToShowMs": 271,
+    "rendererEngine": "WebGL2",
+    "initialWorkingSetMb": 361.7,
+    "postBurstWorkingSetMb": 390.8,
+    "idleCpuPercent": 2.71,
+    "processes": [
+      {
+        "pid": 28340,
+        "type": "Browser",
+        "workingSetMb": 111.8,
+        "cpuPercent": 1.17
+      },
+      {
+        "pid": 47928,
+        "type": "GPU",
+        "workingSetMb": 104.6,
+        "cpuPercent": 0.58
+      },
+      {
+        "pid": 54048,
+        "type": "Utility",
+        "workingSetMb": 45.2,
+        "cpuPercent": 0
+      },
+      {
+        "pid": 40352,
+        "type": "Tab",
+        "workingSetMb": 129.3,
+        "cpuPercent": 0.96
+      }
+    ],
+    "inputEchoLatencyMs": {
+      "samples": [
+        26.5,
+        14.8,
+        15.3,
+        15,
+        12.2
+      ],
+      "medianMs": 15,
+      "minMs": 12.2,
+      "maxMs": 26.5
+    },
+    "ptyThroughput": {
+      "bytes": 422709,
+      "elapsedMs": 396,
+      "mbPerSec": 1.02
+    },
+    "backpressurePauseEvents": 0,
+    "droppedOverflowBytes": 0
+  },
+  "warm": {
+    "label": "warm-2",
+    "totalReadyMs": 813,
+    "windowReadyToShowMs": 269,
+    "rendererEngine": "WebGL2",
+    "initialWorkingSetMb": 359,
+    "postBurstWorkingSetMb": 382.4,
+    "idleCpuPercent": 2.34,
+    "processes": [
+      {
+        "pid": 43876,
+        "type": "Browser",
+        "workingSetMb": 105.8,
+        "cpuPercent": 1.07
+      },
+      {
+        "pid": 54704,
+        "type": "GPU",
+        "workingSetMb": 102.6,
+        "cpuPercent": 0.43
+      },
+      {
+        "pid": 44928,
+        "type": "Utility",
+        "workingSetMb": 45,
+        "cpuPercent": 0
+      },
+      {
+        "pid": 26436,
+        "type": "Tab",
+        "workingSetMb": 129.1,
+        "cpuPercent": 0.84
+      }
+    ],
+    "inputEchoLatencyMs": {
+      "samples": [
+        31.1,
+        15,
+        14.8,
+        24.3,
+        15.5
+      ],
+      "medianMs": 15.5,
+      "minMs": 14.8,
+      "maxMs": 31.1
+    },
+    "ptyThroughput": {
+      "bytes": 423006,
+      "elapsedMs": 377.4,
+      "mbPerSec": 1.07
+    },
+    "backpressurePauseEvents": 0,
+    "droppedOverflowBytes": 0
+  }
+}

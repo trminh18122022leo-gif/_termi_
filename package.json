@@ -1,0 +1,38 @@
+{
+  "name": "termi",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Termi — Your command universe. Cross-platform Intelligent Command-Line IDE.",
+  "license": "MIT",
+  "packageManager": "pnpm@10.34.10",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "dev": "corepack pnpm --filter @termi/desktop dev",
+    "build": "corepack pnpm --filter @termi/shared build && corepack pnpm --filter @termi/intellisense build && corepack pnpm --filter @termi/platform build && corepack pnpm --filter @termi/desktop build",
+    "typecheck": "corepack pnpm -r typecheck",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "bench": "node scripts/benchmark.mjs",
+    "bench:intellisense": "node scripts/benchmark-intellisense.mjs",
+    "package:dir": "corepack pnpm --filter @termi/desktop package:dir",
+    "package:win": "corepack pnpm --filter @termi/desktop package:win",
+    "package:mac": "corepack pnpm --filter @termi/desktop package:mac",
+    "package:linux": "corepack pnpm --filter @termi/desktop package:linux"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "@types/node": "22.15.3",
+    "typescript": "5.8.3",
+    "vitest": "3.1.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "electron",
+      "esbuild",
+      "node-pty"
+    ]
+  }
+}

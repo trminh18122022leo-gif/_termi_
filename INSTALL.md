@@ -1,38 +1,34 @@
-# INSTALL.md — Termi Installation, Uninstall & Distribution Guide
+# INSTALL.md — Termi Installation, Uninstall & Windows Release Guide (`v0.1.0`)
 
-> **Notice:** Current local builds are **unsigned release-candidate (`unsigned-rc`)** artifacts for evaluation and testing. They are **not** signed with production Authenticode or Apple Developer ID certificates, and Windows SmartScreen / macOS Gatekeeper will warn until official signed releases are authorized.
+> **Release Channel Notice:** Current local builds in `release/` are **unsigned release-candidate (`unsigned-rc`)** binaries with all 6 Electron Security Fuses verified (`corepack pnpm verify:fuses`) and in-app auto-updating strictly disabled. Signed production GA builds (`package:win:prod`) and Microsoft Store MSIX builds (`package:win:msix`) require user-provisioned signing credentials (see [docs/RELEASE_WINDOWS.md](docs/RELEASE_WINDOWS.md)).
 
-## 1. Windows 11 x64 (`VERIFIED` Local Build)
+## 1. Windows 11 x64 (`VERIFIED` Local RC Artifacts)
 
-### Available Unsigned RC Artifacts (`release/`)
-- **Per-User NSIS Installer:** `Termi-0.1.0-win-x64-setup-unsigned-rc.exe` (non-admin per-user install, optional custom directory, Start Menu shortcut, no forced desktop shortcut).
-- **Portable Executable:** `Termi-0.1.0-win-x64-portable-unsigned-rc.exe` and unpacked directory `release/win-unpacked/Termi.exe`.
-- **Checksums:** Verify SHA-256 against `release/SHA256SUMS.txt`:
-  ```powershell
-  Get-FileHash -Algorithm SHA256 .\release\Termi-0.1.0-win-x64-setup-unsigned-rc.exe
-  ```
+### Synchronized Artifacts (`release/SHA256SUMS.txt`)
+- **Per-User NSIS Installer:** `Termi-0.1.0-win-x64-setup-unsigned-rc.exe` (`120,260,015` bytes / `114.69 MiB`)
+  - SHA-256: `b356539f94b1bb17d7c955204cad2d7776b5f1bea598b35970b882d7b648708c`
+- **Portable Executable:** `Termi-0.1.0-win-x64-portable-unsigned-rc.exe` (`106,067,452` bytes / `101.15 MiB`)
+  - SHA-256: `05d67d49d9ee4d04b9f5738230700a875d9a3cf2389201cbb215b98c72720d44`
+- **Unpacked Directory:** `release/win-unpacked/Termi.exe` (6/6 Electron Security Fuses verified `PASS`; direct fused live smoke `PASS`)
 
-### System & Default Terminal Safety
-- Installing, launching, updating, or uninstalling Termi **never** modifies Windows Terminal, PowerShell `$PROFILE`, `HKCU:\Console\%%Startup`, or system default terminal settings.
-- **Uninstall:** Use *Windows Settings → Apps → Installed apps → Termi → Uninstall* (or the NSIS uninstaller in the install folder). User settings in `%APPDATA%\Termi` are preserved by default unless manually removed.
-
-### Microsoft Store / MSIX Evaluation
-- Microsoft Store submission requires a valid Publisher Identity (`AppxManifest.xml`), MSIX packaging (`makeappx.exe` / `electron-builder --win msix`), Windows App Certification Kit (WACK) verification, and explicit store review. MSIX packaging is **not submitted** and remains deferred until production signing credentials and Publisher registration are authorized.
-- Windows optional default-terminal delegation requires packaged MSIX identity + COM `ITerminalHandoff` and explicit user selection in Windows Settings. It is intentionally disabled in this RC.
-
-## 2. macOS (ARM64 & Intel x64 — `NOT RUN` Locally; CI Configured)
-- **Targets configured in `apps/desktop/electron-builder.yml`:** `.dmg` and `.zip` for `arm64` and `x64` with Hardened Runtime entitlements (`apps/desktop/build-resources/entitlements.mac.plist`).
-- **Signing & Notarization Strategy:** Production macOS distribution requires Apple Developer ID Application signing + `notarytool` notarization before public release. Unsigned builds must not bypass Gatekeeper in production.
-
-## 3. Linux / Ubuntu 24.04 x64 (`NOT RUN` Locally; CI Configured)
-- **Targets configured in `apps/desktop/electron-builder.yml`:** `AppImage`, `.deb`, and `.rpm` with XDG `.desktop` entry (`Categories=Development;Utility;TerminalEmulator;`).
-- **Wayland / X11 & Keyring:** Electron runs natively on X11/Wayland (`--ozone-platform-hint=auto`) and integrates with `libsecret`/Keyring via `safeStorage` (disabling persistent secret storage if unavailable).
-- **Flatpak Evaluation:** Deferred — Flatpak sandboxing restricts direct host shell, PTY, and developer-tool access (`flatpak-spawn --host` workarounds weaken sandbox guarantees); native `.deb`/`.rpm`/`AppImage` remain the primary Linux targets.
-
-## 4. Building From Source
+Verify checksum before running:
 ```powershell
-cd C:\termi
-corepack pnpm install
-corepack pnpm build
-corepack pnpm --filter @termi/desktop start
+Get-FileHash -Algorithm SHA256 .\release\Termi-0.1.0-win-x64-setup-unsigned-rc.exe
 ```
+
+### Low-Memory Launch Option
+To start Termi in pure DOM Low-Memory mode (skips WebGL2 context allocation, caps scrollback to 1,000 lines):
+```powershell
+.\release\win-unpacked\Termi.exe --termi-low-memory
+```
+
+### System Non-Interference & Clean Uninstall
+- Installing, launching, updating, or uninstalling Termi **never** modifies Windows Terminal, PowerShell `$PROFILE`, or `HKCU:\Console\%%Startup`.
+- **Automated Clean-VM / Sandbox Verification:** Double-click `scripts/termi-clean-sandbox.wsb` (or run `scripts/qa-windows-installer.ps1`) to run unattended SHA-256 verification, silent NSIS `/S` install, launch smoke, unattended uninstall, and zero-residue / zero-diff verification into `reports/clean-vm-qa-result.json`.
+- **Manual Uninstall:** *Windows Settings → Apps → Installed apps → Termi → Uninstall*. User settings in `%APPDATA%\Termi` are preserved unless manually deleted.
+
+### Microsoft Store MSIX Packaging & WACK
+MSIX packaging (`corepack pnpm package:win:msix`) and all 5 Store visual assets (`apps/desktop/build-resources/appx/`) are ready. See [docs/RELEASE_WINDOWS.md](docs/RELEASE_WINDOWS.md) for `WIN_STORE_PUBLISHER` setup and Windows App Certification Kit (WACK) steps.
+
+## 2. macOS & Linux (`CONFIGURED — DEFERRED FROM v0.1.0 WINDOWS GA`)
+macOS (`.dmg`/`.zip` with Hardened Runtime plist) and Linux (`AppImage`/`.deb`/`.rpm` + XDG `.desktop`) packaging configurations and Unix adapters remain maintained and unit-tested, gated behind manual `workflow_dispatch` (`enable_unix_ci: true`) in `.github/workflows/ci.yml` until dedicated Unix releases are scheduled.

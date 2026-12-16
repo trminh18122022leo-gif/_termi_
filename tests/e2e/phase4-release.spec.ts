@@ -115,4 +115,61 @@ test.describe('Termi Phase 4 Production Hardening, Localization & Appearance Stu
     const dims = await page.locator('[data-testid="status-dimensions"]').textContent();
     expect(dims).toMatch(/\d+×\d+/);
   });
+
+  test('launches Command Prompt (cmd.exe) with real I/O and safe capability-gating, and runs approved MCP stdio probe', async () => {
+    // 1. Launch Command Prompt (win-cmd) profile
+    await page.click('[data-testid="profile-launch-win-cmd"]');
+    await page.waitForTimeout(1000);
+
+    const sessions = await page.evaluate(async () => (await window.termi.pty.list()).sessions);
+    const cmdSession = sessions.find((s) => s.shellKind === 'cmd');
+    expect(cmdSession).toBeTruthy();
+
+    // Confirm real CMD I/O
+    const cmdOutput = await page.evaluate(async (sid) => {
+      return new Promise<string>((resolve) => {
+        let out = '';
+        const timer = setTimeout(() => {
+          unsub();
+          resolve(out);
+        }, 5000);
+        const unsub = window.termi.pty.onData((evt) => {
+          if (evt.sessionId !== sid) return;
+          out += evt.data;
+          if (out.includes('TERMI_CMD_VERIFIED')) {
+            clearTimeout(timer);
+            unsub();
+            resolve(out);
+          }
+        });
+        void window.termi.pty.write(sid, 'echo TERMI_CMD_VERIFIED\r');
+      });
+    }, cmdSession!.sessionId);
+    expect(cmdOutput).toContain('TERMI_CMD_VERIFIED');
+
+    // Confirm CMD stays safely capability-gated (Native PTY, no OSC popup error)
+    await expect(page.locator('[data-testid="status-integration"]')).toContainText('Native PTY');
+
+    // 2. Verify approved MCP live stdio probe via Electron IPC against local Node fixture
+    const fixtureScript = path.resolve(process.cwd(), 'tests', 'fixtures', 'mock-mcp-server.mjs');
+    const probeOutcome = await page.evaluate(async ({ script }) => {
+      const preview = await window.termi.ecosystem.ai.mcpPreviewProbe({
+        serverName: 'e2e-mock-mcp',
+        command: 'node',
+        args: [script],
+      });
+      if (!preview.ok) return { ok: false, tools: [] as string[] };
+      const res = await window.termi.ecosystem.ai.mcpExecuteProbe({
+        serverName: 'e2e-mock-mcp',
+        command: 'node',
+        args: [script],
+        approvalToken: preview.challenge.token,
+        timeoutMs: 5000,
+      });
+      return { ok: res.ok, tools: res.tools.map((t) => t.name) };
+    }, { script: fixtureScript });
+
+    expect(probeOutcome.ok).toBe(true);
+    expect(probeOutcome.tools).toEqual(['echo_tool', 'status_check']);
+  });
 });

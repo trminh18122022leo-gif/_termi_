@@ -1,112 +1,185 @@
 {
-  "measuredAt": "2026-12-16T03:56:41.102Z",
+  "measuredAt": "2026-12-16T10:17:19.140Z",
   "platform": "win32",
   "arch": "x64",
   "nodeVersion": "v24.18.0",
   "cold": {
-    "label": "cold-1",
-    "totalReadyMs": 1123,
-    "windowReadyToShowMs": 374,
+    "label": "default-webgl-cold",
+    "totalReadyMs": 2478,
+    "windowReadyToShowMs": 823,
     "rendererEngine": "WebGL2",
-    "initialWorkingSetMb": 369.5,
-    "postBurstWorkingSetMb": 398.7,
-    "idleCpuPercent": 3.44,
+    "initialWorkingSetMb": 379,
+    "postBurstWorkingSetMb": 459.3,
+    "appHeapBreakdownMb": {
+      "mainNodeHeapMb": 9.8,
+      "rendererJsHeapMb": 18.4
+    },
+    "idleCpuPercent": 0.19,
     "processes": [
       {
-        "pid": 21676,
+        "pid": 43384,
         "type": "Browser",
-        "workingSetMb": 117,
-        "cpuPercent": 1.4
+        "workingSetMb": 139.6,
+        "cpuPercent": 0.06
       },
       {
-        "pid": 22376,
+        "pid": 19232,
         "type": "GPU",
-        "workingSetMb": 104.1,
-        "cpuPercent": 0.81
+        "workingSetMb": 112.9,
+        "cpuPercent": 0.06
       },
       {
-        "pid": 51792,
+        "pid": 49968,
         "type": "Utility",
-        "workingSetMb": 45.1,
+        "workingSetMb": 43.8,
         "cpuPercent": 0
       },
       {
-        "pid": 49400,
+        "pid": 7420,
         "type": "Tab",
-        "workingSetMb": 132.5,
-        "cpuPercent": 1.23
+        "workingSetMb": 163,
+        "cpuPercent": 0.07
       }
     ],
     "inputEchoLatencyMs": {
       "samples": [
-        24.1,
-        14.2,
-        15.2,
-        13,
-        14.8
+        44.3,
+        14.7,
+        16.8,
+        26.1,
+        14
       ],
-      "medianMs": 14.8,
-      "minMs": 13,
-      "maxMs": 24.1
+      "medianMs": 16.8,
+      "minMs": 14,
+      "maxMs": 44.3
     },
     "ptyThroughput": {
-      "bytes": 423093,
-      "elapsedMs": 498.9,
-      "mbPerSec": 0.81
+      "bytes": 423151,
+      "elapsedMs": 1261.8,
+      "mbPerSec": 0.32
+    },
+    "backpressurePauseEvents": 0,
+    "droppedOverflowBytes": 0,
+    "tabCycleCheck": {
+      "cycles": 4,
+      "beforeWorkingSetMb": 423.1,
+      "afterWorkingSetMb": 462.7,
+      "deltaMb": 39.6,
+      "activePtysAfter": 1
+    }
+  },
+  "warm": {
+    "label": "default-webgl-warm",
+    "totalReadyMs": 1942,
+    "windowReadyToShowMs": 1041,
+    "rendererEngine": "WebGL2",
+    "initialWorkingSetMb": 343.5,
+    "postBurstWorkingSetMb": 387.9,
+    "appHeapBreakdownMb": {
+      "mainNodeHeapMb": 11.3,
+      "rendererJsHeapMb": 18.4
+    },
+    "idleCpuPercent": 6.88,
+    "processes": [
+      {
+        "pid": 11520,
+        "type": "Browser",
+        "workingSetMb": 126.5,
+        "cpuPercent": 2.88
+      },
+      {
+        "pid": 55732,
+        "type": "GPU",
+        "workingSetMb": 92.5,
+        "cpuPercent": 1.28
+      },
+      {
+        "pid": 12168,
+        "type": "Utility",
+        "workingSetMb": 30.7,
+        "cpuPercent": 0
+      },
+      {
+        "pid": 25960,
+        "type": "Tab",
+        "workingSetMb": 138.3,
+        "cpuPercent": 2.72
+      }
+    ],
+    "inputEchoLatencyMs": {
+      "samples": [
+        48.3,
+        14.5,
+        14.9,
+        15.6,
+        14.5
+      ],
+      "medianMs": 14.9,
+      "minMs": 14.5,
+      "maxMs": 48.3
+    },
+    "ptyThroughput": {
+      "bytes": 423151,
+      "elapsedMs": 1233.3,
+      "mbPerSec": 0.33
     },
     "backpressurePauseEvents": 0,
     "droppedOverflowBytes": 0
   },
-  "warm": {
-    "label": "warm-2",
-    "totalReadyMs": 1257,
-    "windowReadyToShowMs": 389,
-    "rendererEngine": "WebGL2",
-    "initialWorkingSetMb": 368,
-    "postBurstWorkingSetMb": 395.6,
-    "idleCpuPercent": 2.7,
+  "lightweight": {
+    "label": "lightweight-low-memory-dom",
+    "totalReadyMs": 1639,
+    "windowReadyToShowMs": 693,
+    "rendererEngine": "DOM",
+    "initialWorkingSetMb": 366,
+    "postBurstWorkingSetMb": 434.5,
+    "appHeapBreakdownMb": {
+      "mainNodeHeapMb": 11.2,
+      "rendererJsHeapMb": 15.4
+    },
+    "idleCpuPercent": 6.97,
     "processes": [
       {
-        "pid": 56984,
+        "pid": 57256,
         "type": "Browser",
-        "workingSetMb": 116.3,
-        "cpuPercent": 1.17
+        "workingSetMb": 126.9,
+        "cpuPercent": 2.75
       },
       {
-        "pid": 45052,
+        "pid": 34708,
         "type": "GPU",
-        "workingSetMb": 100.8,
-        "cpuPercent": 0.54
+        "workingSetMb": 100,
+        "cpuPercent": 1.25
       },
       {
-        "pid": 56352,
+        "pid": 49744,
         "type": "Utility",
-        "workingSetMb": 45,
+        "workingSetMb": 43.8,
         "cpuPercent": 0
       },
       {
-        "pid": 10032,
+        "pid": 2608,
         "type": "Tab",
-        "workingSetMb": 133.5,
-        "cpuPercent": 0.99
+        "workingSetMb": 163.8,
+        "cpuPercent": 2.97
       }
     ],
     "inputEchoLatencyMs": {
       "samples": [
-        25.2,
-        15.5,
-        15.1,
+        34.6,
         14.2,
-        15.9
+        13.6,
+        14.4,
+        26.3
       ],
-      "medianMs": 15.5,
-      "minMs": 14.2,
-      "maxMs": 25.2
+      "medianMs": 14.4,
+      "minMs": 13.6,
+      "maxMs": 34.6
     },
     "ptyThroughput": {
-      "bytes": 423145,
-      "elapsedMs": 408.6,
-      "mbPerSec": 0.99
+      "bytes": 423349,
+      "elapsedMs": 1206.1,
+      "mbPerSec": 0.33
     },
     "backpressurePauseEvents": 0,
     "droppedOverflowBytes": 0

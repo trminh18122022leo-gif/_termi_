@@ -5,9 +5,13 @@ import { TitleBar } from './components/TitleBar.js';
 import { Sidebar } from './components/Sidebar.js';
 import { SplitPaneContainer } from './components/SplitPaneContainer.js';
 import { StatusBar } from './components/StatusBar.js';
-import { CommandPalette } from './components/CommandPalette.js';
-import { SettingsModal } from './components/SettingsModal.js';
 
+const CommandPalette = lazy(() =>
+  import('./components/CommandPalette.js').then((m) => ({ default: m.CommandPalette }))
+);
+const SettingsModal = lazy(() =>
+  import('./components/SettingsModal.js').then((m) => ({ default: m.SettingsModal }))
+);
 const CommandsView = lazy(() => import('./views/CommandsView.js'));
 const WorkflowsView = lazy(() => import('./views/WorkflowsView.js'));
 const DevToolsView = lazy(() => import('./views/DevToolsView.js'));
@@ -21,6 +25,8 @@ export const App: React.FC = () => {
   const activeTabId = useTermiStore((s) => s.activeTabId);
   const settings = useTermiStore((s) => s.settings);
   const activeView = useTermiStore((s) => s.activeView);
+  const commandPaletteOpen = useTermiStore((s) => s.commandPaletteOpen);
+  const settingsOpen = useTermiStore((s) => s.settingsOpen);
 
   const createTab = useTermiStore((s) => s.createTab);
   const splitActivePane = useTermiStore((s) => s.splitActivePane);
@@ -196,8 +202,16 @@ export const App: React.FC = () => {
       </div>
 
       <StatusBar />
-      <CommandPalette />
-      <SettingsModal />
+      {commandPaletteOpen && (
+        <Suspense fallback={null}>
+          <CommandPalette />
+        </Suspense>
+      )}
+      {settingsOpen && (
+        <Suspense fallback={null}>
+          <SettingsModal />
+        </Suspense>
+      )}
     </div>
   );
 };

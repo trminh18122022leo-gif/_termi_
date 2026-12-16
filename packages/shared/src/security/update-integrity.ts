@@ -29,6 +29,7 @@ export function evaluateUpdateIntegrityPolicy(context: {
   isSignedBuild: boolean;
   isWindowsStore?: boolean;
   isPackageManagerManaged?: boolean;
+  releaseChannel?: UpdateDistributionChannel;
 }): UpdateIntegrityStatus {
   const trustedReleaseHost = 'github.com/termi-dev/termi/releases';
 
@@ -43,7 +44,7 @@ export function evaluateUpdateIntegrityPolicy(context: {
     };
   }
 
-  if (context.isWindowsStore) {
+  if (context.isWindowsStore || context.releaseChannel === 'msix-store') {
     return {
       channel: 'msix-store',
       autoUpdateEnabled: false,
@@ -54,7 +55,7 @@ export function evaluateUpdateIntegrityPolicy(context: {
     };
   }
 
-  if (context.isPackageManagerManaged) {
+  if (context.isPackageManagerManaged || context.releaseChannel === 'package-manager') {
     return {
       channel: 'package-manager',
       autoUpdateEnabled: false,
@@ -65,7 +66,7 @@ export function evaluateUpdateIntegrityPolicy(context: {
     };
   }
 
-  if (!context.isSignedBuild) {
+  if (!context.isSignedBuild || context.releaseChannel === 'unsigned-rc') {
     return {
       channel: 'unsigned-rc',
       autoUpdateEnabled: false,
@@ -79,11 +80,12 @@ export function evaluateUpdateIntegrityPolicy(context: {
 
   return {
     channel: 'signed-release',
-    autoUpdateEnabled: false, // User-controlled opt-in check only; never silent execution
+    autoUpdateEnabled: true,
     requiresSignedRelease: true,
     trustedReleaseHost,
     userControlled: true,
-    reason: 'Signed release build: manual user-initiated update checks verify SHA-512 digests and signatures.',
+    reason:
+      'Signed GA release build: user-controlled updates verify HTTPS release origin, Authenticode signature, and SHA-512 digest before applying.',
   };
 }
 

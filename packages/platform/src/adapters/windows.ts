@@ -36,6 +36,74 @@ function findInPath(executableName: string, envPath = process.env.PATH ?? ''): s
   return null;
 }
 
+export interface WslDistroInfo {
+  name: string;
+  state: 'Running' | 'Stopped' | string;
+  version: number;
+  isDefault: boolean;
+}
+
+/**
+ * Parses `wsl.exe -l -v` output (UTF-16LE or UTF-8), handling default `*` markers,
+ * spaces in distribution names (e.g. `Ubuntu 24.04`), and filtering Docker internal distros.
+ */
+export function parseWslListVerbose(raw: Buffer | string): WslDistroInfo[] {
+  const decoded = Buffer.isBuffer(raw)
+    ? raw.includes(0)
+      ? raw.toString('utf16le')
+      : raw.toString('utf8')
+    : raw;
+
+  if (
+    /usage:\s*wsl\.exe/i.test(decoded) ||
+    /--install/i.test(decoded) ||
+    /no installed distributions/i.test(decoded)
+  ) {
+    return [];
+  }
+
+  const lines = decoded
+    .replace(/\uFEFF/g, '')
+    .replace(/\0/g, '')
+    .split(/\r?\n/)
+    .map((l) => l.trimEnd())
+    .filter((l) => l.trim().length > 0);
+
+  const distros: WslDistroInfo[] = [];
+  for (const line of lines) {
+    if (/^\s*NAME\s+STATE\s+VERSION/i.test(line)) continue;
+    const m = /^(\*)?\s*(.+?)\s{2,}(Running|Stopped|Installing|Converting)\s+(\d+)\s*$/i.exec(line);
+    if (!m) continue;
+    const isDefault = Boolean(m[1]);
+    const name = m[2].trim();
+    const state = m[3].trim();
+    const version = Number.parseInt(m[4], 10) || 2;
+    if (!name || name.length >= 64 || /^docker-desktop(-data)?$/i.test(name)) continue;
+    distros.push({ name, state, version, isDefault });
+  }
+  return distros;
+}
+
+/**
+ * Converts a Windows path (e.g. `C:\Users\Admin\My Repo`) into a WSL mount path (`/mnt/c/Users/Admin/My Repo`).
+ */
+export function toWslPath(windowsPath: string): string {
+  const normalized = windowsPath.trim().replace(/\\/g, '/');
+  const drive = /^([A-Za-z]):\/(.*)$/.exec(normalized);
+  if (drive) {
+    return `/mnt/${drive[1].toLowerCase()}/${drive[2]}`;
+  }
+  return normalized;
+}
+
+/**
+ * Safely single-quotes an argument for POSIX Bash inside WSL.
+ */
+export function quoteForWslBash(arg: string): string {
+  if (/^[A-Za-z0-9._/@:+-]+$/.test(arg)) return arg;
+  return `'${arg.replace(/'/g, `'\\''`)}'`;
+}
+
 function discoverWslDistributions(): Promise<string[]> {
   return new Promise((resolve) => {
     const systemRoot = process.env.SystemRoot || 'C:\\Windows';
@@ -47,40 +115,14 @@ function discoverWslDistributions(): Promise<string[]> {
 
     execFile(
       wslExe,
-      ['--list', '--quiet'],
+      ['-l', '-v'],
       { timeout: 2500, encoding: 'buffer', windowsHide: true },
       (err, stdout) => {
         if (err || !stdout || stdout.length === 0) {
           resolve([]);
           return;
         }
-        // wsl.exe outputs UTF-16LE on Windows
-        const decoded = stdout.includes(0)
-          ? stdout.toString('utf16le')
-          : stdout.toString('utf8');
-
-        // Guard against unconfigured WSL outputting usage/help text
-        if (
-          /usage:\s*wsl\.exe/i.test(decoded) ||
-          /--install/i.test(decoded) ||
-          /no installed distributions/i.test(decoded)
-        ) {
-          resolve([]);
-          return;
-        }
-
-        const distros = decoded
-          .replace(/\uFEFF/g, '')
-          .split(/\r?\n/)
-          .map((line) => line.replace(/\0/g, '').trim())
-          .filter(
-            (line) =>
-              line.length > 0 &&
-              line.length < 64 &&
-              /^[A-Za-z0-9._-]+$/.test(line) &&
-              !/^docker-desktop(-data)?$/i.test(line)
-          );
-        resolve(distros);
+        resolve(parseWslListVerbose(stdout).map((d) => d.name));
       }
     );
   });

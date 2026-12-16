@@ -26,12 +26,14 @@ import type {
   LocalAgentStatus,
   LocalProcessEntry,
   McpDiscoveryReport,
+  McpStdioProbeResult,
   PackageEntry,
   PackageManagerId,
   PackageManagerStatus,
   PathDiagnosticEntry,
   ProjectDnaReport,
   PromptTemplate,
+  RemoteAiProviderConfig,
   RuntimeInfo,
   SafeFilePreview,
   SkillsAndPluginsReport,
@@ -305,6 +307,7 @@ export interface TermiPreloadApi {
         agents: LocalAgentStatus[];
         prompts: PromptTemplate[];
         mcp: McpDiscoveryReport;
+        remoteAi: RemoteAiProviderConfig;
         skillsAndPlugins: SkillsAndPluginsReport;
         auditRecords: AuditRecord[];
       }>;
@@ -325,6 +328,29 @@ export interface TermiPreloadApi {
         args: string[];
         approvalToken: string;
       }): Promise<{ ok: boolean; filePath?: string; error?: string }>;
+      mcpPreviewProbe(req: {
+        serverName: string;
+        command: string;
+        args: string[];
+        cwd?: string;
+      }): Promise<{ ok: true; challenge: ApprovalChallenge } | { ok: false; error: string }>;
+      mcpExecuteProbe(req: {
+        serverName: string;
+        command: string;
+        args: string[];
+        cwd?: string;
+        approvalToken: string;
+        timeoutMs?: number;
+      }): Promise<McpStdioProbeResult>;
+      remoteStatus(): Promise<RemoteAiProviderConfig>;
+      remoteConfigure(req: {
+        enabled: boolean;
+        endpointUrl: string;
+        model: string;
+        apiKey?: string;
+      }): Promise<{ ok: boolean; status: RemoteAiProviderConfig; error?: string }>;
+      remoteClearKey(): Promise<RemoteAiProviderConfig>;
+      remoteExplain(commandLine: string): Promise<{ ok: boolean; explanation?: string; model?: string; error?: string }>;
     };
     audit: {
       list(): Promise<{ records: AuditRecord[] }>;
@@ -446,6 +472,12 @@ const api: TermiPreloadApi = {
       draftWorkflow: (goal, cwd) => ipcRenderer.invoke('termi:eco:ai:draftWorkflow', { goal, cwd }),
       mcpPreviewRegister: (req) => ipcRenderer.invoke('termi:eco:ai:mcpPreviewRegister', req),
       mcpApplyRegister: (req) => ipcRenderer.invoke('termi:eco:ai:mcpApplyRegister', req),
+      mcpPreviewProbe: (req) => ipcRenderer.invoke('termi:eco:ai:mcpPreviewProbe', req),
+      mcpExecuteProbe: (req) => ipcRenderer.invoke('termi:eco:ai:mcpExecuteProbe', req),
+      remoteStatus: () => ipcRenderer.invoke('termi:eco:ai:remoteStatus'),
+      remoteConfigure: (req) => ipcRenderer.invoke('termi:eco:ai:remoteConfigure', req),
+      remoteClearKey: () => ipcRenderer.invoke('termi:eco:ai:remoteClearKey'),
+      remoteExplain: (commandLine) => ipcRenderer.invoke('termi:eco:ai:remoteExplain', { commandLine }),
     },
     audit: {
       list: () => ipcRenderer.invoke('termi:eco:audit:list'),

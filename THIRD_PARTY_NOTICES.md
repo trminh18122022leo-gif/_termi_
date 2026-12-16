@@ -1,6 +1,6 @@
 # THIRD_PARTY_NOTICES.md — Termi Third-Party Software & License Notices
 
-Generated from the actual locked dependency tree in `node_modules/.pnpm` (454 resolved packages; see `reports/sbom.cdx.json` for the complete CycloneDX 1.5 SBOM).
+Generated from the actual locked dependency tree in `node_modules/.pnpm` (463 resolved packages; see `reports/sbom.cdx.json` for the complete CycloneDX 1.5 SBOM).
 
 ## 1. Direct Runtime Dependencies (`@termi/desktop`)
 
@@ -20,13 +20,14 @@ Generated from the actual locked dependency tree in `node_modules/.pnpm` (454 re
 | `react-dom` | `19.1.0` | `MIT` |
 | `react` | `19.1.0` | `MIT` |
 | `zod` | `3.25.32` | `MIT` |
+| `zod` | `4.6.7` | `MIT` |
 | `zustand` | `5.0.5` | `MIT` |
 
 ## 2. License Distribution (All Resolved Workspace & Dev/Build Dependencies)
 
 | License Identifier | Package Count |
 | :--- | :--- |
-| `MIT` | 372 |
+| `MIT` | 381 |
 | `ISC` | 38 |
 | `Apache-2.0` | 12 |
 | `BSD-3-Clause` | 10 |

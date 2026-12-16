@@ -192,4 +192,75 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
 `;
 fs.writeFileSync(path.join(outDir, 'icon.svg'), svg, 'utf8');
 
-console.log('Generated Termi icons in', outDir);
+function encodePngRect(width, height, rgba) {
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+
+  const stride = width * 4;
+  const raw = Buffer.alloc((stride + 1) * height);
+  for (let y = 0; y < height; y++) {
+    raw[y * (stride + 1)] = 0;
+    rgba.copy(raw, y * (stride + 1) + 1, y * stride, (y + 1) * stride);
+  }
+
+  const compressed = zlib.deflateSync(raw, { level: 9 });
+  return Buffer.concat([
+    sig,
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', compressed),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+function renderWideBannerRgba(width, height) {
+  const pixels = Buffer.alloc(width * height * 4);
+  // Graphite Glass background #101216 -> #1A202B
+  for (let y = 0; y < height; y++) {
+    const t = y / height;
+    const r = Math.round(16 * (1 - t) + 26 * t);
+    const g = Math.round(18 * (1 - t) + 32 * t);
+    const b = Math.round(22 * (1 - t) + 43 * t);
+    for (let x = 0; x < width; x++) {
+      const idx = (y * width + x) * 4;
+      pixels[idx] = r;
+      pixels[idx + 1] = g;
+      pixels[idx + 2] = b;
+      pixels[idx + 3] = 255;
+    }
+  }
+  // Composite centered 110x110 square icon
+  const iconSize = 110;
+  const iconRgba = renderIconRgba(iconSize);
+  const ox = Math.floor((width - iconSize) / 2);
+  const oy = Math.floor((height - iconSize) / 2);
+  for (let y = 0; y < iconSize; y++) {
+    for (let x = 0; x < iconSize; x++) {
+      const sIdx = (y * iconSize + x) * 4;
+      const a = iconRgba[sIdx + 3] / 255;
+      if (a <= 0) continue;
+      const dIdx = ((oy + y) * width + (ox + x)) * 4;
+      pixels[dIdx] = Math.round(iconRgba[sIdx] * a + pixels[dIdx] * (1 - a));
+      pixels[dIdx + 1] = Math.round(iconRgba[sIdx + 1] * a + pixels[dIdx + 1] * (1 - a));
+      pixels[dIdx + 2] = Math.round(iconRgba[sIdx + 2] * a + pixels[dIdx + 2] * (1 - a));
+      pixels[dIdx + 3] = 255;
+    }
+  }
+  return pixels;
+}
+
+const appxDir = path.join(outDir, 'appx');
+fs.mkdirSync(appxDir, { recursive: true });
+fs.writeFileSync(path.join(appxDir, 'Square44x44Logo.png'), encodePng(44, renderIconRgba(44)));
+fs.writeFileSync(path.join(appxDir, 'StoreLogo.png'), encodePng(50, renderIconRgba(50)));
+fs.writeFileSync(path.join(appxDir, 'Square150x150Logo.png'), encodePng(150, renderIconRgba(150)));
+fs.writeFileSync(path.join(appxDir, 'Square310x310Logo.png'), encodePng(310, renderIconRgba(310)));
+fs.writeFileSync(path.join(appxDir, 'Wide310x150Logo.png'), encodePngRect(310, 150, renderWideBannerRgba(310, 150)));
+
+console.log('Generated Termi icons & Microsoft Store MSIX assets in', outDir);

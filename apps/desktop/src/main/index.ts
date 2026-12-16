@@ -19,6 +19,9 @@ const startupTimings: StartupTimings = {
   windowReadyToShowMs: 0,
 };
 
+const isLowMemoryMode =
+  process.argv.includes('--termi-low-memory') || process.env.TERMI_LOW_MEMORY === '1';
+
 // Allow isolated userData directory during automated E2E tests without touching real user state
 if (process.env.TERMI_USER_DATA_DIR) {
   app.setPath('userData', path.resolve(process.env.TERMI_USER_DATA_DIR));
@@ -73,6 +76,12 @@ async function bootstrap(): Promise<void> {
   startupTimings.appReadyMs = Date.now() - processStartMs;
 
   settingsStore = new SettingsStore(app.getPath('userData'));
+  if (isLowMemoryMode) {
+    settingsStore.updateSettings({
+      performanceMode: true,
+      terminal: { rendererPreference: 'dom', scrollback: 1000 },
+    });
+  }
   const settings = settingsStore.getSettings();
   const themes = settingsStore.listThemes();
   const initialTheme = resolveActiveTheme(themes, settings);
@@ -83,7 +92,12 @@ async function bootstrap(): Promise<void> {
   intellisense = createDefaultIntelliSenseEngine({
     historyStoragePath: path.join(app.getPath('userData'), 'command-history.json'),
   });
-  ecosystem = createTermiEcosystemServices(app.getPath('userData'));
+  ecosystem = createTermiEcosystemServices(app.getPath('userData'), {
+    isAvailable: () => credentialVault.getStatus().osEncryptionAvailable,
+    encrypt: (plaintext) => credentialVault.encryptSecret(plaintext),
+    decrypt: (ciphertext) => credentialVault.decryptSecret(ciphertext),
+    getBackendName: () => credentialVault.getStatus().backend,
+  });
 
   ptyService = new PtyService(platform, getShellScriptsDir(), {
     onData: (evt) => sendToRenderer(IPC_CHANNELS.EVT_PTY_DATA, evt),
@@ -143,6 +157,50 @@ async function bootstrap(): Promise<void> {
     startupTimings.windowReadyToShowMs = Date.now() - processStartMs;
     if (process.env.TERMI_HEADLESS !== '1') {
       mainWindow?.show();
+    }
+
+    // Optional packaged binary self-smoke check (writes strictly inside isolated userData dir)
+    if (process.env.TERMI_SELF_SMOKE === '1' && process.env.TERMI_USER_DATA_DIR && ptyService) {
+      void (async () => {
+        try {
+          const fsMod = await import('node:fs');
+          const profiles = await getDiscoveredShells();
+          const defProfile = profiles.find((p) => p.isDefault) ?? profiles[0];
+          const session = ptyService!.createSession({
+            profile: defProfile,
+            cols: 80,
+            rows: 24,
+            shellIntegration: true,
+          });
+          await new Promise((r) => setTimeout(r, 900));
+          const { evaluateUpdateIntegrityPolicy } = await import('@termi/shared');
+          const updateIntegrity = evaluateUpdateIntegrityPolicy({
+            isPackaged: app.isPackaged,
+            isSignedBuild: false,
+            isWindowsStore: Boolean((process as NodeJS.Process & { windowsStore?: boolean }).windowsStore),
+          });
+          const report = {
+            status: 'PASS',
+            version: app.getVersion(),
+            electron: process.versions.electron,
+            isPackaged: app.isPackaged,
+            shellName: session.shellName,
+            ptyPid: session.pid,
+            discoveredShellCount: profiles.length,
+            updateIntegrity,
+          };
+          fsMod.writeFileSync(
+            path.join(app.getPath('userData'), 'smoke-result.json'),
+            JSON.stringify(report, null, 2),
+            'utf8'
+          );
+          ptyService!.disposeAll();
+          app.exit(0);
+        } catch {
+          ptyService?.disposeAll();
+          app.exit(1);
+        }
+      })();
     }
   });
 

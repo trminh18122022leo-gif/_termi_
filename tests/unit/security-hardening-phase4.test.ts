@@ -53,7 +53,15 @@ describe('Termi Phase 4 & Final Audit — Security Hardening, Update Integrity, 
     const signed = evaluateUpdateIntegrityPolicy({ isPackaged: true, isSignedBuild: true });
     expect(signed.channel).toBe('signed-release');
     expect(signed.userControlled).toBe(true);
-    expect(signed.autoUpdateEnabled).toBe(false);
+    expect(signed.autoUpdateEnabled).toBe(true);
+
+    const msixChannel = evaluateUpdateIntegrityPolicy({
+      isPackaged: true,
+      isSignedBuild: true,
+      releaseChannel: 'msix-store',
+    });
+    expect(msixChannel.channel).toBe('msix-store');
+    expect(msixChannel.autoUpdateEnabled).toBe(false);
   });
 
   it('enforces HTTPS allowlisted origins and constant-time digest verification for updates', () => {

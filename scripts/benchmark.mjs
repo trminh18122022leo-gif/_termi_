@@ -7,13 +7,15 @@ import { _electron as electron } from '@playwright/test';
 const appRoot = path.resolve(process.cwd(), 'apps', 'desktop');
 const outPath = path.resolve(process.cwd(), 'reports', 'benchmarks.json');
 
-async function measureLaunch(label, userDataDir) {
+async function measureLaunch(label, userDataDir, opts = {}) {
+  const launchArgs = [appRoot, ...(opts.extraArgs ?? [])];
   const start = performance.now();
   const app = await electron.launch({
-    args: [appRoot],
+    args: launchArgs,
     env: {
       ...process.env,
       TERMI_USER_DATA_DIR: userDataDir,
+      ...(opts.env ?? {}),
     },
   });
   const page = await app.firstWindow();
@@ -21,13 +23,16 @@ async function measureLaunch(label, userDataDir) {
     timeout: 20_000,
   });
   const readyMs = Math.round(performance.now() - start);
-  await page.waitForTimeout(1500);
+  await page.waitForTimeout(1400);
 
   const metrics = await page.evaluate(async () => {
     const diag = await window.termi.diagnostics.getMetrics();
     const sessions = (await window.termi.pty.list()).sessions;
     const renderer = document.querySelector('[data-testid="status-renderer"]')?.textContent?.trim() ?? 'unknown';
-    return { diag, sessions, renderer };
+    const jsHeap = performance.memory
+      ? Number((performance.memory.usedJSHeapSize / (1024 * 1024)).toFixed(1))
+      : null;
+    return { diag, sessions, renderer, rendererJsHeapMb: jsHeap };
   });
 
   // Measure interactive input round-trip latency (5 samples of single-character echo)
@@ -61,11 +66,10 @@ async function measureLaunch(label, userDataDir) {
     latencies.push(Number(rtt.toFixed(2)));
     await page.waitForTimeout(80);
   }
-  // Clear typed line cleanly
   await page.evaluate((sid) => window.termi.pty.write(sid, '\x03'), sessionId);
   await page.waitForTimeout(250);
 
-  // Measure PTY burst throughput (~400KB output burst, split marker so echo does not trigger early)
+  // Measure PTY burst throughput (~423KB output burst)
   const throughput = await page.evaluate(async (sid) => {
     return new Promise((resolve, reject) => {
       const marker = '__TERMI_BENCH_END__';
@@ -99,10 +103,34 @@ async function measureLaunch(label, userDataDir) {
     });
   }, sessionId);
 
-  // Wait briefly to sample idle CPU & memory post-burst
-  await page.waitForTimeout(1200);
-  const idleDiag = await page.evaluate(async () => window.termi.diagnostics.getMetrics());
+  // Optional 5-cycle tab open/close memory-leak check
+  let tabCycleCheck = undefined;
+  if (opts.runTabCycleCheck) {
+    const before = await page.evaluate(async () => window.termi.diagnostics.getMetrics());
+    for (let c = 0; c < 4; c++) {
+      await page.click('[data-testid="btn-new-tab"]');
+      await page.waitForTimeout(350);
+      const closeButtons = page.locator('.termi-tab-close');
+      const count = await closeButtons.count();
+      if (count > 1) {
+        await closeButtons.nth(count - 1).click();
+        await page.waitForTimeout(250);
+      }
+    }
+    await page.waitForTimeout(600);
+    const after = await page.evaluate(async () => window.termi.diagnostics.getMetrics());
+    tabCycleCheck = {
+      cycles: 4,
+      beforeWorkingSetMb: before.totalWorkingSetMb,
+      afterWorkingSetMb: after.totalWorkingSetMb,
+      deltaMb: Number((after.totalWorkingSetMb - before.totalWorkingSetMb).toFixed(1)),
+      activePtysAfter: after.pty.activeSessionCount,
+    };
+  }
 
+  await page.waitForTimeout(1000);
+  const idleDiag = await page.evaluate(async () => window.termi.diagnostics.getMetrics());
+  const mainHeapMb = await app.evaluate(() => Number((process.memoryUsage().heapUsed / (1024 * 1024)).toFixed(1)));
   await app.close();
 
   const sortedLat = [...latencies].sort((a, b) => a - b);
@@ -113,6 +141,10 @@ async function measureLaunch(label, userDataDir) {
     rendererEngine: metrics.renderer,
     initialWorkingSetMb: metrics.diag.totalWorkingSetMb,
     postBurstWorkingSetMb: idleDiag.totalWorkingSetMb,
+    appHeapBreakdownMb: {
+      mainNodeHeapMb: mainHeapMb,
+      rendererJsHeapMb: metrics.rendererJsHeapMb,
+    },
     idleCpuPercent: idleDiag.totalCpuPercent,
     processes: idleDiag.processes,
     inputEchoLatencyMs: {
@@ -124,15 +156,21 @@ async function measureLaunch(label, userDataDir) {
     ptyThroughput: throughput,
     backpressurePauseEvents: idleDiag.pty.backpressurePauseEvents,
     droppedOverflowBytes: idleDiag.pty.droppedOverflowBytes,
+    ...(tabCycleCheck ? { tabCycleCheck } : {}),
   };
 }
 
 async function main() {
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'termi-bench-'));
+  const dirDefault = fs.mkdtempSync(path.join(os.tmpdir(), 'termi-bench-def-'));
+  const dirLowMem = fs.mkdtempSync(path.join(os.tmpdir(), 'termi-bench-low-'));
   try {
-    const cold = await measureLaunch('cold-1', dir);
-    const warm = await measureLaunch('warm-2', dir);
+    const cold = await measureLaunch('default-webgl-cold', dirDefault, { runTabCycleCheck: true });
+    const warm = await measureLaunch('default-webgl-warm', dirDefault);
+    const lightweight = await measureLaunch('lightweight-low-memory-dom', dirLowMem, {
+      extraArgs: ['--termi-low-memory'],
+      enableLightweightSettings: true,
+    });
     const report = {
       measuredAt: new Date().toISOString(),
       platform: process.platform,
@@ -140,12 +178,14 @@ async function main() {
       nodeVersion: process.version,
       cold,
       warm,
+      lightweight,
     };
     fs.writeFileSync(outPath, JSON.stringify(report, null, 2), 'utf8');
     console.log(JSON.stringify(report, null, 2));
   } finally {
     try {
-      fs.rmSync(dir, { recursive: true, force: true });
+      fs.rmSync(dirDefault, { recursive: true, force: true });
+      fs.rmSync(dirLowMem, { recursive: true, force: true });
     } catch {}
   }
 }

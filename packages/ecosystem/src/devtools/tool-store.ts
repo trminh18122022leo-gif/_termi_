@@ -48,15 +48,16 @@ export interface ToolCollection {
 
 const VALID_PACKAGE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._+@/-]{0,120}$/;
 
-function isValidPackageId(id: string): boolean {
+export function isValidPackageId(id: string): boolean {
   return VALID_PACKAGE_ID_RE.test(id) && !id.includes('..');
 }
 
-function buildPackageOperationArgs(
+export function buildPackageOperationArgs(
   managerId: PackageManagerId,
   operation: 'install' | 'upgrade' | 'uninstall',
   packageId: string
 ): string[] | null {
+  if (!isValidPackageId(packageId)) return null;
   if (managerId === 'winget') {
     return [operation, '--id', packageId, '--exact', '--accept-source-agreements'];
   }
@@ -66,10 +67,45 @@ function buildPackageOperationArgs(
   if (managerId === 'scoop') {
     return [operation === 'upgrade' ? 'update' : operation, packageId];
   }
+  if (managerId === 'choco') {
+    return [operation, packageId];
+  }
   if (managerId === 'mise') {
     return [operation === 'install' ? 'use' : operation, packageId];
   }
   return null;
+}
+
+export function parseScoopList(stdout: string): PackageEntry[] {
+  const entries: PackageEntry[] = [];
+  for (const line of stdout.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || /^Installed apps/i.test(trimmed) || /^Name\s+Version/i.test(trimmed) || /^-{4,}/.test(trimmed)) {
+      continue;
+    }
+    const parts = trimmed.split(/\s+/);
+    const name = parts[0] ?? '';
+    const version = parts[1] ?? 'unknown';
+    if (!name || !isValidPackageId(name)) continue;
+    entries.push({ id: name, name, version, source: 'scoop', installed: true });
+  }
+  return entries;
+}
+
+export function parseChocoList(stdout: string): PackageEntry[] {
+  const entries: PackageEntry[] = [];
+  for (const line of stdout.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || /^Chocolatey\s+v/i.test(trimmed) || /^\d+\s+packages?\s+installed/i.test(trimmed)) {
+      continue;
+    }
+    const parts = trimmed.includes('|') ? trimmed.split('|') : trimmed.split(/\s+/);
+    const name = parts[0]?.trim() ?? '';
+    const version = parts[1]?.trim() ?? 'unknown';
+    if (!name || !isValidPackageId(name)) continue;
+    entries.push({ id: name, name, version, source: 'choco', installed: true });
+  }
+  return entries;
 }
 
 function findExecutableOnPath(names: string[]): string | null {
@@ -268,6 +304,36 @@ export class ToolStoreService {
       return { ok: true, packages: pkgs };
     }
 
+    if (managerId === 'scoop') {
+      const res = await this.runner.run({
+        id: `scoop_list_${Date.now()}`,
+        source: 'package-op',
+        action: 'scoop-list',
+        executable: mgr.executable,
+        args: ['list'],
+        cwd: process.cwd(),
+        timeoutMs: 10_000,
+        readOnly: true,
+      });
+      if (!res.ok) return { ok: false, packages: [], error: res.stderr || 'scoop list failed' };
+      return { ok: true, packages: parseScoopList(res.stdout).slice(0, limit) };
+    }
+
+    if (managerId === 'choco') {
+      const res = await this.runner.run({
+        id: `choco_list_${Date.now()}`,
+        source: 'package-op',
+        action: 'choco-list',
+        executable: mgr.executable,
+        args: ['list', '--local-only', '--limit-output'],
+        cwd: process.cwd(),
+        timeoutMs: 10_000,
+        readOnly: true,
+      });
+      if (!res.ok) return { ok: false, packages: [], error: res.stderr || 'choco list failed' };
+      return { ok: true, packages: parseChocoList(res.stdout).slice(0, limit) };
+    }
+
     if (managerId === 'apt') {
       const res = await this.runner.run({
         id: `dpkg_list_${Date.now()}`,
@@ -353,6 +419,36 @@ export class ToolStoreService {
         return { ok: false, packages: [], error: res.stderr || res.error || 'winget search failed' };
       }
       return { ok: true, packages: parseWingetTable(res.stdout, 'winget', false).slice(0, 30) };
+    }
+
+    if (managerId === 'scoop') {
+      const res = await this.runner.run({
+        id: `scoop_search_${Date.now()}`,
+        source: 'package-op',
+        action: 'scoop-search',
+        executable: mgr.executable,
+        args: ['search', cleanQuery],
+        cwd: process.cwd(),
+        timeoutMs: 15_000,
+        readOnly: true,
+      });
+      if (!res.ok) return { ok: false, packages: [], error: res.stderr || 'scoop search failed' };
+      return { ok: true, packages: parseScoopList(res.stdout).map((p) => ({ ...p, installed: false })).slice(0, 30) };
+    }
+
+    if (managerId === 'choco') {
+      const res = await this.runner.run({
+        id: `choco_search_${Date.now()}`,
+        source: 'package-op',
+        action: 'choco-search',
+        executable: mgr.executable,
+        args: ['search', cleanQuery, '--limit-output'],
+        cwd: process.cwd(),
+        timeoutMs: 15_000,
+        readOnly: true,
+      });
+      if (!res.ok) return { ok: false, packages: [], error: res.stderr || 'choco search failed' };
+      return { ok: true, packages: parseChocoList(res.stdout).map((p) => ({ ...p, installed: false })).slice(0, 30) };
     }
 
     return { ok: false, packages: [], error: `Search adapter for "${managerId}" is unavailable on this platform.` };

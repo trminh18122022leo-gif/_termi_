@@ -10,10 +10,13 @@ import {
   Terminal,
 } from 'lucide-react';
 import type {
+  ApprovalChallenge,
   AuditRecord,
   LocalAgentStatus,
   McpDiscoveryReport,
+  McpStdioProbeResult,
   PromptTemplate,
+  RemoteAiProviderConfig,
   SkillsAndPluginsReport,
   WorkflowDefinition,
 } from '@termi/ecosystem';
@@ -30,8 +33,20 @@ export const AiHubView: React.FC = () => {
   const [agents, setAgents] = useState<LocalAgentStatus[]>([]);
   const [prompts, setPrompts] = useState<PromptTemplate[]>([]);
   const [mcp, setMcp] = useState<McpDiscoveryReport | null>(null);
+  const [remoteAi, setRemoteAi] = useState<RemoteAiProviderConfig | null>(null);
   const [skillsPlugins, setSkillsPlugins] = useState<SkillsAndPluginsReport | null>(null);
   const [auditRecords, setAuditRecords] = useState<AuditRecord[]>([]);
+  const [probeChallenge, setProbeChallenge] = useState<{
+    serverName: string;
+    command: string;
+    args: string[];
+    challenge: ApprovalChallenge;
+  } | null>(null);
+  const [probeResult, setProbeResult] = useState<McpStdioProbeResult | null>(null);
+  const [remoteEndpoint, setRemoteEndpoint] = useState('https://api.openai.com/v1/chat/completions');
+  const [remoteModel, setRemoteModel] = useState('gpt-4o-mini');
+  const [remoteKeyInput, setRemoteKeyInput] = useState('');
+  const [remoteFeedback, setRemoteFeedback] = useState<string | null>(null);
 
   const [draftGoal, setDraftGoal] = useState('');
   const [draftResult, setDraftResult] = useState<{
@@ -45,6 +60,9 @@ export const AiHubView: React.FC = () => {
     setAgents(res.agents);
     setPrompts(res.prompts);
     setMcp(res.mcp);
+    setRemoteAi(res.remoteAi);
+    setRemoteEndpoint(res.remoteAi.endpointUrl);
+    setRemoteModel(res.remoteAi.model);
     setSkillsPlugins(res.skillsAndPlugins);
     setAuditRecords(res.auditRecords);
   };
@@ -70,7 +88,7 @@ export const AiHubView: React.FC = () => {
             <Plug size={13} /> MCP ({mcp?.servers.length ?? 0})
           </button>
           <button type="button" className={`termi-seg-btn ${subTab === 'skills' ? 'is-active' : ''}`} onClick={() => setSubTab('skills')}>
-            <Puzzle size={13} /> Skills & Plugins
+            <Puzzle size={13} /> Local Skills
           </button>
           <button type="button" className={`termi-seg-btn ${subTab === 'audit' ? 'is-active' : ''}`} onClick={() => setSubTab('audit')}>
             <ScrollText size={13} /> Audit ({auditRecords.length})
@@ -80,8 +98,74 @@ export const AiHubView: React.FC = () => {
 
       {subTab === 'agents' && (
         <div className="termi-detail-stack">
-          <div className="termi-info-card">
-            <strong>Privacy & Remote AI Posture:</strong> Remote AI requests are disabled by default. Termi never automatically sends terminal history, files, environment variables, or credentials to any AI provider.
+          <div className="termi-info-card" data-testid="remote-ai-card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <strong>Opt-In Remote AI Provider ({remoteAi?.protectionBackend ?? 'safeStorage'})</strong>
+              <span className={`termi-badge ${remoteAi?.enabled ? 'is-success' : ''}`}>
+                {remoteAi?.enabled ? 'Opt-In Active' : 'Disabled by Default'}
+              </span>
+            </div>
+            <div className="termi-muted-sm">
+              {remoteAi?.privacyNote ??
+                'Remote AI requests are disabled by default. Termi never automatically sends terminal history, files, environment variables, or credentials.'}
+            </div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
+              <input
+                type="text"
+                className="termi-input"
+                style={{ flex: 2, minWidth: 200 }}
+                aria-label="Remote AI HTTPS endpoint"
+                value={remoteEndpoint}
+                onChange={(e) => setRemoteEndpoint(e.target.value)}
+              />
+              <input
+                type="text"
+                className="termi-input"
+                style={{ width: 140 }}
+                aria-label="Remote AI model"
+                value={remoteModel}
+                onChange={(e) => setRemoteModel(e.target.value)}
+              />
+              <input
+                type="password"
+                className="termi-input"
+                style={{ width: 160 }}
+                placeholder={remoteAi?.hasStoredApiKey ? 'Key stored in safeStorage' : 'API key (optional)'}
+                value={remoteKeyInput}
+                onChange={(e) => setRemoteKeyInput(e.target.value)}
+              />
+              <button
+                type="button"
+                className="termi-btn-secondary"
+                onClick={async () => {
+                  const res = await window.termi.ecosystem.ai.remoteConfigure({
+                    enabled: !(remoteAi?.enabled ?? false),
+                    endpointUrl: remoteEndpoint,
+                    model: remoteModel,
+                    apiKey: remoteKeyInput || undefined,
+                  });
+                  setRemoteAi(res.status);
+                  setRemoteKeyInput('');
+                  setRemoteFeedback(res.ok ? `Saved (${res.status.enabled ? 'Enabled' : 'Disabled'}).` : res.error ?? 'Failed');
+                }}
+              >
+                {remoteAi?.enabled ? 'Disable' : 'Save & Enable'}
+              </button>
+              {remoteAi?.hasStoredApiKey && (
+                <button
+                  type="button"
+                  className="termi-btn-secondary"
+                  onClick={async () => {
+                    const st = await window.termi.ecosystem.ai.remoteClearKey();
+                    setRemoteAi(st);
+                    setRemoteFeedback('Stored API key cleared.');
+                  }}
+                >
+                  Clear Key
+                </button>
+              )}
+            </div>
+            {remoteFeedback && <div className="termi-muted-sm">{remoteFeedback}</div>}
           </div>
 
           <div className="termi-setting-group">
@@ -219,10 +303,84 @@ export const AiHubView: React.FC = () => {
                       <span key={wi} style={{ color: 'var(--termi-warning)', fontSize: 11 }}>{w}</span>
                     ))}
                   </div>
+                  {srv.transport === 'stdio' && (
+                    <button
+                      type="button"
+                      className="termi-btn-secondary"
+                      data-testid={`btn-mcp-probe-${srv.name}`}
+                      onClick={async () => {
+                        setProbeResult(null);
+                        const res = await window.termi.ecosystem.ai.mcpPreviewProbe({
+                          serverName: srv.name,
+                          command: srv.commandOrUrl,
+                          args: srv.argsPreview,
+                          cwd,
+                        });
+                        if (res.ok) {
+                          setProbeChallenge({
+                            serverName: srv.name,
+                            command: srv.commandOrUrl,
+                            args: srv.argsPreview,
+                            challenge: res.challenge,
+                          });
+                        }
+                      }}
+                    >
+                      Probe Tools
+                    </button>
+                  )}
                 </div>
               ))
             )}
           </div>
+
+          {probeChallenge && (
+            <div className="termi-info-card" style={{ borderColor: 'var(--termi-accent)' }} data-testid="mcp-probe-approval">
+              <strong>Approve Read-Only MCP Stdio Probe: {probeChallenge.serverName}</strong>
+              <span className="termi-mono-strong" style={{ fontSize: 11 }}>
+                {probeChallenge.challenge.preview.executable} {probeChallenge.challenge.preview.args.join(' ')}
+              </span>
+              <span className="termi-muted-sm">{probeChallenge.challenge.preview.expectedChanges}</span>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  className="termi-btn-primary"
+                  data-testid="btn-mcp-probe-confirm"
+                  onClick={async () => {
+                    const res = await window.termi.ecosystem.ai.mcpExecuteProbe({
+                      serverName: probeChallenge.serverName,
+                      command: probeChallenge.command,
+                      args: probeChallenge.args,
+                      cwd,
+                      approvalToken: probeChallenge.challenge.token,
+                    });
+                    setProbeChallenge(null);
+                    setProbeResult(res);
+                    void load();
+                  }}
+                >
+                  Approve & Probe
+                </button>
+                <button type="button" className="termi-btn-secondary" onClick={() => setProbeChallenge(null)}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+
+          {probeResult && (
+            <div className="termi-info-card" data-testid="mcp-probe-result">
+              <strong>
+                MCP Probe Result ({probeResult.serverName}):{' '}
+                {probeResult.ok ? `${probeResult.tools.length} tools discovered (${probeResult.elapsedMs}ms)` : `Failed — ${probeResult.error}`}
+              </strong>
+              {probeResult.tools.map((tool) => (
+                <div key={tool.name} className="termi-muted-sm">
+                  <code>{tool.name}</code> — {tool.description}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

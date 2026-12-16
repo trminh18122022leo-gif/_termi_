@@ -164,7 +164,7 @@ export class SkillsPluginsService {
       skills,
       plugins,
       isolationLimitationNotice:
-        'Security boundary: Permission manifests are declarative only and do not provide OS/V8 sandboxing. Arbitrary third-party plugin code is blocked from running in Electron main/preload processes.',
+        'v0.1.0 Production Boundary: Verified Local SKILL.md Discovery & reviewed built-in adapters only. Third-party executable plugins are strictly blocked and deferred to v0.2.0 (out-of-process UtilityProcess sandbox) because a manifest alone is not an OS/V8 sandbox.',
     };
   }
 }

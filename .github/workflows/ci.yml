@@ -1,4 +1,4 @@
-name: Termi Cross-Platform Release CI
+name: Termi Windows GA & Optional Cross-Platform CI
 
 on:
   push:
@@ -6,17 +6,66 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      enable_unix_ci:
+        description: 'Also run deferred macOS and Ubuntu verification jobs (off by default for Windows v0.1.0 GA)'
+        required: false
+        default: false
+        type: boolean
 
 jobs:
-  verify-and-package:
-    name: Build, Test & Unsigned RC Package (${{ matrix.os }})
+  windows-ga:
+    name: Windows 11 x64 — Build, Test, Fuses & RC Package
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Production audit (0 critical / 0 high)
+        run: pnpm audit --prod --audit-level=high
+
+      - name: Build all 5 workspace packages
+        run: pnpm build
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Unit & security tests (Vitest)
+        run: pnpm test
+
+      - name: Live Electron E2E tests (Playwright)
+        run: pnpm test:e2e
+
+      - name: Generate icons, Store MSIX logos & CycloneDX SBOM
+        run: |
+          node scripts/generate-icons.mjs
+          node scripts/generate-sbom.mjs
+
+      - name: Package Windows x64 Unsigned RC (with Electron Fuses)
+        run: pnpm package:win:rc
+
+      - name: Verify all 6 Electron Security Fuses on Termi.exe
+        run: pnpm verify:fuses
+
+  unix-deferred-config-check:
+    name: Deferred Unix CI (${{ matrix.os }})
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_unix_ci == true }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
-            packageCmd: pnpm package:win
           - os: macos-14
             packageCmd: pnpm package:mac
           - os: macos-15-intel
@@ -39,20 +88,15 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Typecheck
-        run: pnpm typecheck
+      - name: Build & typecheck
+        run: |
+          pnpm build
+          pnpm typecheck
 
-      - name: Unit & security tests (Vitest)
+      - name: Unit tests
         run: pnpm test
 
-      - name: Production build
-        run: pnpm build
-
-      - name: E2E / GUI acceptance tests (Windows)
-        if: runner.os == 'Windows'
-        run: pnpm test:e2e
-
-      - name: E2E / GUI smoke tests (Ubuntu with Xvfb)
+      - name: E2E / GUI smoke tests (Linux with Xvfb)
         if: runner.os == 'Linux'
         run: xvfb-run --auto-servernum pnpm test:e2e
 
@@ -60,10 +104,7 @@ jobs:
         if: runner.os == 'macOS'
         run: pnpm test:e2e
 
-      - name: Generate CycloneDX SBOM & License Notices
-        run: node scripts/generate-sbom.mjs
-
-      - name: Build unsigned RC packages
+      - name: Build unsigned Unix package
         run: ${{ matrix.packageCmd }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false

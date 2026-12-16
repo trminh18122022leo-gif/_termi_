@@ -19,6 +19,7 @@ import {
   type PersistedWorkspaceLayout,
   type ShellInputContext,
   type ShellProfile,
+  type UpdateDistributionChannel,
 } from '@termi/shared';
 import type { DefaultIntelliSenseBundle } from '@termi/intellisense';
 import type { PlatformAdapter } from '@termi/platform';
@@ -26,6 +27,9 @@ import type { PtyService } from '../pty/pty-service.js';
 import type { SettingsStore } from '../storage/settings-store.js';
 import type { CredentialVaultService } from '../security/credentials.js';
 import { applyWindowThemeChrome, resolveActiveTheme } from '../window.js';
+
+declare const __TERMI_SIGNED_BUILD__: boolean | undefined;
+declare const __TERMI_RELEASE_CHANNEL__: UpdateDistributionChannel | undefined;
 
 export interface StartupTimings {
   processStartMs: number;
@@ -235,19 +239,27 @@ export function registerIpcHandlers(deps: {
     return { ok: true };
   });
 
-  handle(IPC_CHANNELS.SECURITY_GET_STATUS, () => ({
-    credentialProtection: deps.credentialVault.getStatus(),
-    defaultTerminalPolicy: deps.platform.getDefaultTerminalPolicy(),
-    updateIntegrity: evaluateUpdateIntegrityPolicy({
-      isPackaged: app.isPackaged,
-      isSignedBuild: false,
-      isWindowsStore: Boolean((process as NodeJS.Process & { windowsStore?: boolean }).windowsStore),
-    }),
-    sandboxEnabled: true,
-    contextIsolationEnabled: true,
-    nodeIntegrationDisabled: true,
-    telemetryEnabled: false,
-  }));
+  handle(IPC_CHANNELS.SECURITY_GET_STATUS, () => {
+    const isSignedBuild =
+      typeof __TERMI_SIGNED_BUILD__ !== 'undefined' ? Boolean(__TERMI_SIGNED_BUILD__) : false;
+    const releaseChannel =
+      typeof __TERMI_RELEASE_CHANNEL__ !== 'undefined' ? __TERMI_RELEASE_CHANNEL__ : undefined;
+
+    return {
+      credentialProtection: deps.credentialVault.getStatus(),
+      defaultTerminalPolicy: deps.platform.getDefaultTerminalPolicy(),
+      updateIntegrity: evaluateUpdateIntegrityPolicy({
+        isPackaged: app.isPackaged,
+        isSignedBuild,
+        isWindowsStore: Boolean((process as NodeJS.Process & { windowsStore?: boolean }).windowsStore),
+        releaseChannel,
+      }),
+      sandboxEnabled: true,
+      contextIsolationEnabled: true,
+      nodeIntegrationDisabled: true,
+      telemetryEnabled: false,
+    };
+  });
 
   handle(IPC_CHANNELS.DIAGNOSTICS_GET_METRICS, () => {
     const appMetrics = app.getAppMetrics();

@@ -18,7 +18,11 @@
     "bench": "node scripts/benchmark.mjs",
     "bench:intellisense": "node scripts/benchmark-intellisense.mjs",
     "package:dir": "corepack pnpm --filter @termi/desktop package:dir",
-    "package:win": "corepack pnpm --filter @termi/desktop package:win",
+    "package:win": "corepack pnpm --filter @termi/desktop package:win:rc",
+    "package:win:rc": "corepack pnpm --filter @termi/desktop package:win:rc",
+    "package:win:prod": "corepack pnpm --filter @termi/desktop package:win:prod",
+    "package:win:msix": "corepack pnpm --filter @termi/desktop package:win:msix",
+    "verify:fuses": "node scripts/verify-fuses.mjs",
     "package:mac": "corepack pnpm --filter @termi/desktop package:mac",
     "package:linux": "corepack pnpm --filter @termi/desktop package:linux"
   },

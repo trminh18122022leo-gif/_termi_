@@ -15,6 +15,9 @@ async function build() {
   fs.mkdirSync(outPreload, { recursive: true });
   fs.mkdirSync(outResources, { recursive: true });
 
+  const isSignedBuild = process.env.TERMI_SIGNED_BUILD === '1';
+  const releaseChannel = process.env.TERMI_RELEASE_CHANNEL || (isSignedBuild ? 'signed-release' : 'unsigned-rc');
+
   await Promise.all([
     esbuild.build({
       entryPoints: [path.join(rootDir, 'src', 'main', 'index.ts')],
@@ -25,6 +28,10 @@ async function build() {
       target: 'node22',
       sourcemap: true,
       external: ['electron', 'node-pty'],
+      define: {
+        __TERMI_SIGNED_BUILD__: JSON.stringify(isSignedBuild),
+        __TERMI_RELEASE_CHANNEL__: JSON.stringify(releaseChannel),
+      },
       logLevel: 'info',
     }),
     esbuild.build({

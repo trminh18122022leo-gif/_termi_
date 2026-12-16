@@ -11,6 +11,7 @@ import { GpgManagerService } from './identity/gpg-manager.js';
 import { GitCenterService } from './identity/git-center.js';
 import { AiHubService } from './ai/ai-hub.js';
 import { McpManagerService } from './ai/mcp-manager.js';
+import { RemoteAiProviderService, type SecretProtectorAdapter } from './ai/remote-ai-provider.js';
 import { SkillsPluginsService } from './ai/skills-plugins.js';
 
 export * from './execution/types.js';
@@ -26,6 +27,7 @@ export * from './identity/gpg-manager.js';
 export * from './identity/git-center.js';
 export * from './ai/ai-hub.js';
 export * from './ai/mcp-manager.js';
+export * from './ai/remote-ai-provider.js';
 export * from './ai/skills-plugins.js';
 
 export interface TermiEcosystemServices {
@@ -41,10 +43,25 @@ export interface TermiEcosystemServices {
   git: GitCenterService;
   aiHub: AiHubService;
   mcp: McpManagerService;
+  remoteAi: RemoteAiProviderService;
   skillsPlugins: SkillsPluginsService;
 }
 
-export function createTermiEcosystemServices(storageDir?: string): TermiEcosystemServices {
+const DEFAULT_UNAVAILABLE_SECRET_PROTECTOR: SecretProtectorAdapter = {
+  isAvailable: () => false,
+  encrypt: () => {
+    throw new Error('OS secret protection unavailable');
+  },
+  decrypt: () => {
+    throw new Error('OS secret protection unavailable');
+  },
+  getBackendName: () => 'unavailable',
+};
+
+export function createTermiEcosystemServices(
+  storageDir?: string,
+  secretProtector: SecretProtectorAdapter = DEFAULT_UNAVAILABLE_SECRET_PROTECTOR
+): TermiEcosystemServices {
   const policy = new ExecutionPolicyEngine(
     storageDir ? path.join(storageDir, 'audit-log.json') : undefined
   );
@@ -68,6 +85,10 @@ export function createTermiEcosystemServices(storageDir?: string): TermiEcosyste
       storageDir ? path.join(storageDir, 'ai-prompts.json') : undefined
     ),
     mcp: new McpManagerService(policy),
+    remoteAi: new RemoteAiProviderService(
+      secretProtector,
+      storageDir ? path.join(storageDir, 'remote-ai-provider.json') : undefined
+    ),
     skillsPlugins: new SkillsPluginsService(),
   };
 }

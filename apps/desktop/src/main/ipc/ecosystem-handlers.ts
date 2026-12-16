@@ -293,6 +293,7 @@ export function registerEcosystemIpcHandlers(deps: {
       agents,
       prompts: eco.aiHub.listPrompts(),
       mcp: eco.mcp.discoverServers(targetCwd),
+      remoteAi: eco.remoteAi.getStatus(),
       skillsAndPlugins: eco.skillsPlugins.discoverSkillsAndPlugins(targetCwd),
       auditRecords: eco.policy.getAuditRecords(50),
     };
@@ -336,6 +337,49 @@ export function registerEcosystemIpcHandlers(deps: {
       approvalToken: z.string().min(8).max(128),
     }).parse(arg);
     return eco.mcp.applyApprovedProjectMcpRegistration(req);
+  });
+
+  handle('termi:eco:ai:mcpPreviewProbe', (_e, arg) => {
+    const req = z.object({
+      serverName: z.string().min(1).max(64),
+      command: z.string().min(1).max(260),
+      args: z.array(z.string().max(512)).max(24),
+      cwd: z.string().max(1024).optional(),
+    }).parse(arg);
+    return eco.mcp.createMcpProbeApproval({ ...req, cwd: req.cwd || deps.defaultCwd });
+  });
+
+  handle('termi:eco:ai:mcpExecuteProbe', async (_e, arg) => {
+    const req = z.object({
+      serverName: z.string().min(1).max(64),
+      command: z.string().min(1).max(260),
+      args: z.array(z.string().max(512)).max(24),
+      cwd: z.string().max(1024).optional(),
+      approvalToken: z.string().min(8).max(128),
+      timeoutMs: z.number().int().min(1000).max(15_000).optional(),
+    }).parse(arg);
+    return eco.mcp.executeApprovedMcpStdioProbe({ ...req, cwd: req.cwd || deps.defaultCwd });
+  });
+
+  handle('termi:eco:ai:remoteStatus', () => eco.remoteAi.getStatus());
+
+  handle('termi:eco:ai:remoteConfigure', (_e, arg) => {
+    const req = z.object({
+      enabled: z.boolean(),
+      endpointUrl: z.string().min(8).max(512),
+      model: z.string().min(1).max(120),
+      apiKey: z.string().max(512).optional(),
+    }).parse(arg);
+    return eco.remoteAi.configure(req);
+  });
+
+  handle('termi:eco:ai:remoteClearKey', () => eco.remoteAi.clearApiKey());
+
+  handle('termi:eco:ai:remoteExplain', async (_e, arg) => {
+    const req = z.object({
+      commandLine: z.string().min(1).max(1000),
+    }).parse(arg);
+    return eco.remoteAi.requestCommandExplanation(req.commandLine);
   });
 
   handle('termi:eco:audit:list', () => ({

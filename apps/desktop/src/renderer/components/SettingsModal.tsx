@@ -718,6 +718,33 @@ export const SettingsModal: React.FC = () => {
 
                     <div className="termi-setting-row">
                       <div className="termi-setting-row-text">
+                        <span className="termi-setting-label">
+                          Scrollback Buffer ({settings.terminal.scrollback.toLocaleString()} lines)
+                        </span>
+                        <span className="termi-setting-desc">
+                          Lower values reduce per-session renderer RAM without interrupting running shells.
+                        </span>
+                      </div>
+                      <select
+                        className="termi-select"
+                        data-testid="select-scrollback"
+                        value={String(settings.terminal.scrollback)}
+                        onChange={(e) =>
+                          void updateSettings({
+                            terminal: { scrollback: Number(e.target.value) },
+                          })
+                        }
+                      >
+                        <option value="1000">1,000 lines (Low Memory)</option>
+                        <option value="2500">2,500 lines</option>
+                        <option value="5000">5,000 lines (Default)</option>
+                        <option value="10000">10,000 lines</option>
+                        <option value="25000">25,000 lines</option>
+                      </select>
+                    </div>
+
+                    <div className="termi-setting-row">
+                      <div className="termi-setting-row-text">
                         <span className="termi-setting-label">{t.settings.copyOnSelect}</span>
                         <span className="termi-setting-desc">{t.settings.copyOnSelectDesc}</span>
                       </div>

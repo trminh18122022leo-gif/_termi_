@@ -333,7 +333,8 @@ export class TerminalInstanceManager {
 
     if (!alreadyOpened) {
       managed.terminal.open(managed.hostRoot);
-      this.configureRendererEngine(managed, settings.terminal.rendererPreference);
+      const effectivePref = settings.performanceMode ? 'dom' : settings.terminal.rendererPreference;
+      this.configureRendererEngine(managed, effectivePref);
     }
 
     this.fit(sessionId);
@@ -562,7 +563,8 @@ export class TerminalInstanceManager {
       t.options.smoothScrollDuration = settings.reducedMotion || settings.performanceMode ? 0 : 90;
 
       if (t.element) {
-        this.configureRendererEngine(managed, settings.terminal.rendererPreference);
+        const effectivePref = settings.performanceMode ? 'dom' : settings.terminal.rendererPreference;
+        this.configureRendererEngine(managed, effectivePref);
         this.fit(managed.sessionId);
       }
     }

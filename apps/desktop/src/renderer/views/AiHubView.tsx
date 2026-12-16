@@ -1,0 +1,293 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Bot,
+  Copy,
+  CornerDownLeft,
+  Plug,
+  Puzzle,
+  ScrollText,
+  Sparkles,
+  Terminal,
+} from 'lucide-react';
+import type {
+  AuditRecord,
+  LocalAgentStatus,
+  McpDiscoveryReport,
+  PromptTemplate,
+  SkillsAndPluginsReport,
+  WorkflowDefinition,
+} from '@termi/ecosystem';
+import { useTermiStore } from '../store/useTermiStore.js';
+
+export const AiHubView: React.FC = () => {
+  const activeSession = useTermiStore((s) => s.getActiveSession());
+  const launchCommandInNewTab = useTermiStore((s) => s.launchCommandInNewTab);
+  const insertCommandIntoTerminal = useTermiStore((s) => s.insertCommandIntoTerminal);
+  const setActiveView = useTermiStore((s) => s.setActiveView);
+  const cwd = activeSession?.cwd || '';
+
+  const [subTab, setSubTab] = useState<'agents' | 'mcp' | 'skills' | 'audit'>('agents');
+  const [agents, setAgents] = useState<LocalAgentStatus[]>([]);
+  const [prompts, setPrompts] = useState<PromptTemplate[]>([]);
+  const [mcp, setMcp] = useState<McpDiscoveryReport | null>(null);
+  const [skillsPlugins, setSkillsPlugins] = useState<SkillsAndPluginsReport | null>(null);
+  const [auditRecords, setAuditRecords] = useState<AuditRecord[]>([]);
+
+  const [draftGoal, setDraftGoal] = useState('');
+  const [draftResult, setDraftResult] = useState<{
+    sourceLabel: string;
+    draft: WorkflowDefinition;
+    reviewNote: string;
+  } | null>(null);
+
+  const load = async (force = false) => {
+    const res = await window.termi.ecosystem.ai.overview(cwd, force);
+    setAgents(res.agents);
+    setPrompts(res.prompts);
+    setMcp(res.mcp);
+    setSkillsPlugins(res.skillsAndPlugins);
+    setAuditRecords(res.auditRecords);
+  };
+
+  useEffect(() => {
+    void load();
+  }, [cwd]);
+
+  return (
+    <div className="termi-module-view" data-testid="view-ai-hub">
+      <div className="termi-module-header">
+        <div>
+          <h2 className="termi-module-title">AI Hub, MCP & Integrations</h2>
+          <p className="termi-module-sub">
+            Local CLI agent discovery & launching, offline prompt library, read-only MCP config inspection, and capability-based Skills/Plugins. Zero background uploads or fabricated usage metrics.
+          </p>
+        </div>
+        <div className="termi-segmented">
+          <button type="button" className={`termi-seg-btn ${subTab === 'agents' ? 'is-active' : ''}`} onClick={() => setSubTab('agents')}>
+            <Bot size={13} /> Agents & Prompts
+          </button>
+          <button type="button" className={`termi-seg-btn ${subTab === 'mcp' ? 'is-active' : ''}`} onClick={() => setSubTab('mcp')}>
+            <Plug size={13} /> MCP ({mcp?.servers.length ?? 0})
+          </button>
+          <button type="button" className={`termi-seg-btn ${subTab === 'skills' ? 'is-active' : ''}`} onClick={() => setSubTab('skills')}>
+            <Puzzle size={13} /> Skills & Plugins
+          </button>
+          <button type="button" className={`termi-seg-btn ${subTab === 'audit' ? 'is-active' : ''}`} onClick={() => setSubTab('audit')}>
+            <ScrollText size={13} /> Audit ({auditRecords.length})
+          </button>
+        </div>
+      </div>
+
+      {subTab === 'agents' && (
+        <div className="termi-detail-stack">
+          <div className="termi-info-card">
+            <strong>Privacy & Remote AI Posture:</strong> Remote AI requests are disabled by default. Termi never automatically sends terminal history, files, environment variables, or credentials to any AI provider.
+          </div>
+
+          <div className="termi-setting-group">
+            <h4 className="termi-setting-group-title">
+              Discovered Local CLI Agents ({agents.filter((a) => a.installed).length}/{agents.length})
+            </h4>
+            <div className="termi-runtime-grid">
+              {agents.map((ag) => (
+                <div key={ag.id} className="termi-metric-tile" style={{ gap: 6 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ fontWeight: 600 }}>{ag.name}</span>
+                    <span className={`termi-badge ${ag.installed ? 'is-success' : ''}`}>
+                      {ag.installed ? ag.integrationMode : 'Not installed'}
+                    </span>
+                  </div>
+                  <span className="termi-muted-sm">{ag.version ?? ag.note}</span>
+                  {ag.installed && (
+                    <div style={{ display: 'flex', gap: 6, marginTop: 2 }}>
+                      <button
+                        type="button"
+                        className="termi-btn-secondary"
+                        onClick={() => void launchCommandInNewTab(ag.launchCommand, cwd)}
+                      >
+                        <Terminal size={12} /> Launch in New Tab
+                      </button>
+                      <button
+                        type="button"
+                        className="termi-btn-secondary"
+                        onClick={() => insertCommandIntoTerminal(ag.launchCommand)}
+                      >
+                        <CornerDownLeft size={12} /> Insert
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="termi-setting-group">
+            <h4 className="termi-setting-group-title">Offline Workflow Drafter (Requires Explicit Approval)</h4>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input
+                type="text"
+                className="termi-input"
+                style={{ flex: 1 }}
+                placeholder="Describe a task (e.g. check git status and run tests)..."
+                value={draftGoal}
+                onChange={(e) => setDraftGoal(e.target.value)}
+              />
+              <button
+                type="button"
+                className="termi-btn-primary"
+                disabled={!draftGoal.trim()}
+                onClick={async () => {
+                  const res = await window.termi.ecosystem.ai.draftWorkflow(draftGoal, cwd);
+                  setDraftResult(res);
+                }}
+              >
+                <Sparkles size={12} /> Draft Workflow
+              </button>
+            </div>
+            {draftResult && (
+              <div className="termi-info-card">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <strong>{draftResult.draft.name}</strong>
+                  <span className="termi-badge">{draftResult.sourceLabel}</span>
+                </div>
+                <div className="termi-muted-sm">{draftResult.reviewNote}</div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="termi-btn-primary"
+                    onClick={async () => {
+                      await window.termi.ecosystem.workflows.save(draftResult.draft);
+                      setDraftResult(null);
+                      setActiveView('workflows');
+                    }}
+                  >
+                    Save Draft to Automation Studio
+                  </button>
+                  <button type="button" className="termi-btn-secondary" onClick={() => setDraftResult(null)}>
+                    Discard
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="termi-setting-group">
+            <h4 className="termi-setting-group-title">Prompt Library ({prompts.length})</h4>
+            {prompts.map((p) => (
+              <div key={p.id} className="termi-setting-row">
+                <div className="termi-setting-row-text">
+                  <span className="termi-setting-label">{p.title}</span>
+                  <span className="termi-setting-desc">{p.prompt}</span>
+                </div>
+                <button
+                  type="button"
+                  className="termi-btn-secondary"
+                  onClick={() => void navigator.clipboard.writeText(p.prompt)}
+                >
+                  <Copy size={12} /> Copy
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {subTab === 'mcp' && mcp && (
+        <div className="termi-detail-stack" data-testid="ai-mcp-panel">
+          <div className="termi-info-card">{mcp.securityPolicy}</div>
+          <div className="termi-setting-group">
+            <h4 className="termi-setting-group-title">Discovered MCP Servers ({mcp.servers.length})</h4>
+            {mcp.servers.length === 0 ? (
+              <div className="termi-info-card">No MCP server definitions found in scanned project/user config files.</div>
+            ) : (
+              mcp.servers.map((srv, idx) => (
+                <div key={`${srv.name}-${idx}`} className="termi-setting-row">
+                  <div className="termi-setting-row-text">
+                    <span className="termi-setting-label">
+                      {srv.name} <span className="termi-badge">{srv.transport}</span>{' '}
+                      <span className="termi-badge">{srv.scope}</span>
+                    </span>
+                    <span className="termi-mono-strong" style={{ fontSize: 11 }}>
+                      {srv.commandOrUrl} {srv.argsPreview.join(' ')}
+                    </span>
+                    {srv.envVarNames.length > 0 && (
+                      <span className="termi-muted-sm">
+                        Env keys (values hidden): {srv.envVarNames.map((e) => e.name).join(', ')}
+                      </span>
+                    )}
+                    {srv.securityWarnings.map((w, wi) => (
+                      <span key={wi} style={{ color: 'var(--termi-warning)', fontSize: 11 }}>{w}</span>
+                    ))}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {subTab === 'skills' && skillsPlugins && (
+        <div className="termi-detail-stack" data-testid="ai-skills-panel">
+          <div className="termi-info-card" style={{ borderColor: 'var(--termi-warning)' }}>
+            {skillsPlugins.isolationLimitationNotice}
+          </div>
+
+          <div className="termi-setting-group">
+            <h4 className="termi-setting-group-title">Reviewed Built-in Adapters ({skillsPlugins.plugins.length})</h4>
+            {skillsPlugins.plugins.map((pl) => (
+              <div key={pl.id} className="termi-setting-row">
+                <div className="termi-setting-row-text">
+                  <span className="termi-setting-label">{pl.name} v{pl.version}</span>
+                  <span className="termi-setting-desc">{pl.description}</span>
+                </div>
+                <span className="termi-badge is-success">{pl.capabilities.join(' · ')}</span>
+              </div>
+            ))}
+          </div>
+
+          <div className="termi-setting-group">
+            <h4 className="termi-setting-group-title">Discovered Local Skills ({skillsPlugins.skills.length})</h4>
+            {skillsPlugins.skills.slice(0, 16).map((sk) => (
+              <div key={sk.sourcePath} className="termi-setting-row">
+                <div className="termi-setting-row-text">
+                  <span className="termi-setting-label">{sk.name}</span>
+                  <span className="termi-setting-desc">{sk.description}</span>
+                </div>
+                <span className="termi-badge">{sk.scope}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {subTab === 'audit' && (
+        <div className="termi-detail-stack" data-testid="ai-audit-panel">
+          <div className="termi-setting-group">
+            <h4 className="termi-setting-group-title">Execution Audit Log (Redacted)</h4>
+            {auditRecords.length === 0 ? (
+              <div className="termi-info-card">No state-changing ecosystem operations recorded in this session yet.</div>
+            ) : (
+              auditRecords.map((rec) => (
+                <div key={rec.id} className="termi-setting-row">
+                  <div className="termi-setting-row-text">
+                    <span className="termi-setting-label">
+                      [{rec.source}] {rec.action}
+                    </span>
+                    <span className="termi-mono-strong" style={{ fontSize: 11 }}>
+                      {rec.executable} {rec.argsPreview}
+                    </span>
+                  </div>
+                  <span className={`termi-badge ${rec.ok ? 'is-success' : 'is-error'}`}>
+                    {rec.approved ? (rec.ok ? 'OK' : `Exit ${rec.exitCode ?? '-'}`) : 'Denied'}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default AiHubView;

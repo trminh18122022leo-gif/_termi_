@@ -1,6 +1,7 @@
 import React from 'react';
 import { CheckCircle2, Cpu, Folder, Lock, ShieldCheck, Terminal, XCircle } from 'lucide-react';
 import { useTermiStore } from '../store/useTermiStore.js';
+import { useI18n } from '../i18n/messages.js';
 
 export const StatusBar: React.FC = () => {
   const settings = useTermiStore((s) => s.settings);
@@ -8,6 +9,7 @@ export const StatusBar: React.FC = () => {
   const activeTheme = useTermiStore((s) => s.getActiveTheme());
   const rendererEngines = useTermiStore((s) => s.rendererEngines);
   const setSettingsOpen = useTermiStore((s) => s.setSettingsOpen);
+  const t = useI18n();
 
   if (settings.focusMode) return null;
 
@@ -15,16 +17,16 @@ export const StatusBar: React.FC = () => {
 
   const isMode = settings.intellisense.mode;
   const integrationLabel = !activeSession
-    ? 'Idle'
+    ? t.statusbar.idle
     : activeSession.isSecretInput
-      ? 'Secret Input Safe'
+      ? t.statusbar.secretSafe
       : activeSession.isAlternateScreen
-        ? 'Alternate Screen'
+        ? t.statusbar.alternateScreen
         : isMode === 'off'
-          ? 'IntelliSense Off'
+          ? t.statusbar.intellisenseOff
           : activeSession.shellIntegrationActive
             ? `IntelliSense · ${isMode === 'smart' ? 'Smart' : 'Basic'}`
-            : 'Native PTY';
+            : t.statusbar.nativePty;
 
   return (
     <footer className="termi-statusbar" data-testid="statusbar">

@@ -3,11 +3,13 @@ import { app, BrowserWindow, nativeTheme } from 'electron';
 import { IPC_CHANNELS, type ShellProfile } from '@termi/shared';
 import { createPlatformAdapter } from '@termi/platform';
 import { createDefaultIntelliSenseEngine, type DefaultIntelliSenseBundle } from '@termi/intellisense';
+import { createTermiEcosystemServices, type TermiEcosystemServices } from '@termi/ecosystem';
 import { PtyService } from './pty/pty-service.js';
 import { SettingsStore } from './storage/settings-store.js';
 import { CredentialVaultService } from './security/credentials.js';
 import { applyWindowThemeChrome, createMainWindow, resolveActiveTheme } from './window.js';
 import { registerIpcHandlers, type StartupTimings } from './ipc/handlers.js';
+import { registerEcosystemIpcHandlers } from './ipc/ecosystem-handlers.js';
 
 const processStartMs = Date.now();
 const startupTimings: StartupTimings = {
@@ -35,6 +37,7 @@ const credentialVault = new CredentialVaultService();
 let mainWindow: BrowserWindow | null = null;
 let ptyService: PtyService | null = null;
 let intellisense: DefaultIntelliSenseBundle | null = null;
+let ecosystem: TermiEcosystemServices | null = null;
 let settingsStore: SettingsStore | null = null;
 let cachedShells: ShellProfile[] | null = null;
 
@@ -80,6 +83,7 @@ async function bootstrap(): Promise<void> {
   intellisense = createDefaultIntelliSenseEngine({
     historyStoragePath: path.join(app.getPath('userData'), 'command-history.json'),
   });
+  ecosystem = createTermiEcosystemServices(app.getPath('userData'));
 
   ptyService = new PtyService(platform, getShellScriptsDir(), {
     onData: (evt) => sendToRenderer(IPC_CHANNELS.EVT_PTY_DATA, evt),
@@ -90,6 +94,7 @@ async function bootstrap(): Promise<void> {
     onMeta: (evt) => sendToRenderer(IPC_CHANNELS.EVT_PTY_META, evt),
     onCommandExecuted: ({ commandLine, cwd }) => {
       intellisense?.historyProvider.recordCommand(commandLine, cwd);
+      ecosystem?.workflows.onTerminalCommandExecuted(commandLine, cwd);
     },
     onContextInvalidated: (cwd) => {
       intellisense?.gitProvider.invalidateCache(cwd);
@@ -112,6 +117,15 @@ async function bootstrap(): Promise<void> {
     getDiscoveredShells,
     startupTimings,
     devServerUrl,
+    rendererHtmlPath,
+  });
+
+  registerEcosystemIpcHandlers({
+    getMainWindow: () => mainWindow,
+    ecosystem,
+    defaultCwd: platform.getDefaultCwd(),
+    devServerUrl,
+    rendererHtmlPath,
   });
 
   mainWindow = createMainWindow({

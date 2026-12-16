@@ -1322,6 +1322,8 @@ textarea:focus-visible,
   display: flex;
   flex-direction: column;
   gap: 3px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .termi-metric-label {
@@ -1334,4 +1336,200 @@ textarea:focus-visible,
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--termi-text-primary);
+}
+
+/* Phase 3 Ecosystem Lazy-Loaded Workspace Views */
+.termi-module-loading {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--termi-text-muted);
+  font-size: 13px;
+}
+
+.termi-module-view {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 18px 22px;
+  overflow-y: auto;
+  background: var(--termi-bg);
+  gap: 14px;
+}
+
+.termi-module-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--termi-border-subtle);
+}
+
+.termi-module-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--termi-text-primary);
+}
+
+.termi-module-sub {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--termi-text-muted);
+  max-width: 680px;
+}
+
+.termi-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: var(--radius-md);
+  background: var(--termi-surface);
+  border: 1px solid var(--termi-border-subtle);
+}
+
+.termi-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--termi-text-secondary);
+  transition: background-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard);
+}
+
+.termi-seg-btn:hover {
+  color: var(--termi-text-primary);
+}
+
+.termi-seg-btn.is-active {
+  background: var(--termi-elevated);
+  color: var(--termi-text-primary);
+  box-shadow: 0 0 0 1px var(--termi-border-subtle);
+}
+
+.termi-module-split {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 310px 1fr;
+  gap: 16px;
+}
+
+.termi-module-list-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.termi-module-detail-col {
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.termi-detail-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.termi-search-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--termi-border-subtle);
+  background: var(--termi-surface);
+}
+
+.termi-search-field input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none !important;
+  background: transparent;
+  font-size: 12.5px;
+  color: var(--termi-text-primary);
+}
+
+.termi-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.termi-list-card {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 11px;
+  border-radius: var(--radius-md);
+  background: var(--termi-surface);
+  border: 1px solid var(--termi-border-subtle);
+  text-align: left;
+  transition: border-color var(--dur-fast) var(--ease-standard),
+    background-color var(--dur-fast) var(--ease-standard);
+}
+
+.termi-list-card:hover {
+  background: var(--termi-elevated);
+}
+
+.termi-list-card.is-active {
+  background: var(--termi-elevated);
+  border-color: var(--termi-accent);
+}
+
+.termi-mono-strong {
+  font-family: var(--termi-font-mono);
+  font-weight: 600;
+  color: var(--termi-text-primary);
+}
+
+.termi-muted-sm {
+  font-size: 11.5px;
+  color: var(--termi-text-muted);
+}
+
+.termi-code-block {
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--termi-bg);
+  border: 1px solid var(--termi-border-subtle);
+  font-family: var(--termi-font-mono);
+  font-size: 11.5px;
+  color: var(--termi-text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+
+.termi-runtime-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+.termi-btn-secondary.is-recording {
+  border-color: var(--termi-error);
+  color: var(--termi-error);
 }

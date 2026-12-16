@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { BrowserWindow, nativeTheme } from 'electron';
 import type { TermiTheme } from '@termi/shared';
 import type { PlatformAdapter } from '@termi/platform';
@@ -75,15 +76,27 @@ export function createMainWindow(options: {
 
   const win = new BrowserWindow(browserWindowOptions);
 
-  // Strict navigation & window creation lockdown
+  // Strict navigation, webview, and permission lockdown
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-attach-webview', (event) => {
+    event.preventDefault();
+  });
   win.webContents.on('will-navigate', (event, targetUrl) => {
     const allowedPrefix = options.rendererUrl
       ? options.rendererUrl
-      : `file://${path.dirname(options.rendererHtmlPath).replace(/\\/g, '/')}`;
+      : pathToFileURL(path.dirname(options.rendererHtmlPath)).href;
     if (!targetUrl.startsWith(allowedPrefix)) {
       event.preventDefault();
     }
+  });
+
+  // Deny unneeded browser device/sensor/external permissions from renderer
+  win.webContents.session.setPermissionRequestHandler((_webContents, permission, callback) => {
+    const allowedPermissions = new Set(['clipboard-sanitized-write']);
+    callback(allowedPermissions.has(permission));
+  });
+  win.webContents.session.setPermissionCheckHandler((_webContents, permission) => {
+    return permission === 'clipboard-sanitized-write';
   });
 
   // Restrictive Content Security Policy via response headers (works in dev & file://)
@@ -117,6 +130,7 @@ export function createMainWindow(options: {
       responseHeaders: {
         ...details.responseHeaders,
         'Content-Security-Policy': [cspDirectives],
+        'X-Content-Type-Options': ['nosniff'],
       },
     });
   });

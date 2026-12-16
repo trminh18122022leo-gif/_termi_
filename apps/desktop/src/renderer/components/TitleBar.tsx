@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useTermiStore } from '../store/useTermiStore.js';
 import { collectLeafPanes } from '../terminal/paneTree.js';
+import { useI18n } from '../i18n/messages.js';
 
 export const TitleBar: React.FC = () => {
   const appInfo = useTermiStore((s) => s.appInfo);
@@ -30,6 +31,7 @@ export const TitleBar: React.FC = () => {
   const updateSettings = useTermiStore((s) => s.updateSettings);
   const setCommandPaletteOpen = useTermiStore((s) => s.setCommandPaletteOpen);
   const setSettingsOpen = useTermiStore((s) => s.setSettingsOpen);
+  const t = useI18n();
 
   const isWin = appInfo?.platform === 'win32';
   const isMac = appInfo?.platform === 'darwin';
@@ -139,7 +141,7 @@ export const TitleBar: React.FC = () => {
             <DropdownMenu.Portal>
               <DropdownMenu.Content className="termi-dropdown-content" sideOffset={6} align="start">
                 <DropdownMenu.Label className="termi-dropdown-label">
-                  Installed Shells
+                  {t.titlebar.installedShells}
                 </DropdownMenu.Label>
                 {profiles.map((profile) => (
                   <DropdownMenu.Item
@@ -149,7 +151,7 @@ export const TitleBar: React.FC = () => {
                   >
                     <span>{profile.name}</span>
                     {profile.isDefault && (
-                      <span className="termi-kbd">default</span>
+                      <span className="termi-kbd">{t.titlebar.defaultBadge}</span>
                     )}
                   </DropdownMenu.Item>
                 ))}
@@ -193,7 +195,7 @@ export const TitleBar: React.FC = () => {
               onClick={() => setCommandPaletteOpen(true)}
             >
               <Search size={12} />
-              <span>Commands</span>
+              <span>{t.titlebar.commandsBtn}</span>
               <span className="termi-kbd">{isMac ? '⌘K' : 'Ctrl+K'}</span>
             </button>
           </>

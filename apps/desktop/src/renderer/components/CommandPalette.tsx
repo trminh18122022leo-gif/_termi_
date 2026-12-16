@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useTermiStore } from '../store/useTermiStore.js';
 import { terminalManager } from '../terminal/TerminalInstanceManager.js';
+import { useI18n } from '../i18n/messages.js';
 
 interface PaletteAction {
   id: string;
@@ -41,7 +42,9 @@ export const CommandPalette: React.FC = () => {
   const closePane = useTermiStore((s) => s.closePane);
   const updateSettings = useTermiStore((s) => s.updateSettings);
   const setSettingsOpen = useTermiStore((s) => s.setSettingsOpen);
+  const setActiveView = useTermiStore((s) => s.setActiveView);
   const openSearchForActivePane = useTermiStore((s) => s.openSearchForActivePane);
+  const t = useI18n();
 
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -159,6 +162,41 @@ export const CommandPalette: React.FC = () => {
         icon: <Terminal size={14} />,
         run: () => updateSettings({ intellisense: { mode: 'off' } }),
       },
+      {
+        id: 'nav-terminal',
+        label: 'Go to Terminal Workspace',
+        category: 'Navigation',
+        icon: <Terminal size={14} />,
+        run: () => setActiveView('terminal'),
+      },
+      {
+        id: 'nav-commands',
+        label: 'Open Command Intelligence & Error Doctor',
+        category: 'Navigation',
+        icon: <Search size={14} />,
+        run: () => setActiveView('commands'),
+      },
+      {
+        id: 'nav-workflows',
+        label: 'Open Automation Studio (Workflows)',
+        category: 'Navigation',
+        icon: <Zap size={14} />,
+        run: () => setActiveView('workflows'),
+      },
+      {
+        id: 'nav-devtools',
+        label: 'Open Developer Tools, Environments & Git/SSH/GPG',
+        category: 'Navigation',
+        icon: <Settings size={14} />,
+        run: () => setActiveView('devtools'),
+      },
+      {
+        id: 'nav-ai-hub',
+        label: 'Open AI Hub, MCP & Skills/Plugins',
+        category: 'Navigation',
+        icon: <Terminal size={14} />,
+        run: () => setActiveView('ai-hub'),
+      },
     ];
 
     if (activeTab) {
@@ -246,13 +284,13 @@ export const CommandPalette: React.FC = () => {
           aria-describedby={undefined}
           data-testid="command-palette"
         >
-          <Dialog.Title style={{ display: 'none' }}>Command Palette</Dialog.Title>
+          <Dialog.Title style={{ display: 'none' }}>{t.palette.title}</Dialog.Title>
           <div className="termi-palette-input-row">
             <Search size={15} style={{ color: 'var(--termi-text-muted)' }} />
             <input
               ref={inputRef}
               className="termi-palette-input"
-              placeholder="Type a command, shell profile, or theme..."
+              placeholder={t.palette.placeholder}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
@@ -277,7 +315,7 @@ export const CommandPalette: React.FC = () => {
           <div className="termi-palette-list" role="listbox">
             {filtered.length === 0 ? (
               <div style={{ padding: '20px 12px', textAlign: 'center', color: 'var(--termi-text-muted)' }}>
-                No matching commands.
+                {t.palette.noMatches}
               </div>
             ) : (
               filtered.map((item, idx) => (

@@ -1,0 +1,73 @@
+import path from 'node:path';
+import { ExecutionPolicyEngine } from './execution/policy-engine.js';
+import { SafeProcessRunner } from './execution/safe-runner.js';
+import { CommandIntelligenceService } from './commands/command-intelligence.js';
+import { ToolStoreService } from './devtools/tool-store.js';
+import { EnvironmentManagerService } from './devtools/environment-manager.js';
+import { WorkspaceInspectorService } from './devtools/workspace-inspector.js';
+import { WorkflowEngineService } from './workflows/workflow-engine.js';
+import { SshManagerService } from './identity/ssh-manager.js';
+import { GpgManagerService } from './identity/gpg-manager.js';
+import { GitCenterService } from './identity/git-center.js';
+import { AiHubService } from './ai/ai-hub.js';
+import { McpManagerService } from './ai/mcp-manager.js';
+import { SkillsPluginsService } from './ai/skills-plugins.js';
+
+export * from './execution/types.js';
+export * from './execution/policy-engine.js';
+export * from './execution/safe-runner.js';
+export * from './commands/command-intelligence.js';
+export * from './devtools/tool-store.js';
+export * from './devtools/environment-manager.js';
+export * from './devtools/workspace-inspector.js';
+export * from './workflows/workflow-engine.js';
+export * from './identity/ssh-manager.js';
+export * from './identity/gpg-manager.js';
+export * from './identity/git-center.js';
+export * from './ai/ai-hub.js';
+export * from './ai/mcp-manager.js';
+export * from './ai/skills-plugins.js';
+
+export interface TermiEcosystemServices {
+  policy: ExecutionPolicyEngine;
+  runner: SafeProcessRunner;
+  commands: CommandIntelligenceService;
+  toolStore: ToolStoreService;
+  environments: EnvironmentManagerService;
+  workspace: WorkspaceInspectorService;
+  workflows: WorkflowEngineService;
+  ssh: SshManagerService;
+  gpg: GpgManagerService;
+  git: GitCenterService;
+  aiHub: AiHubService;
+  mcp: McpManagerService;
+  skillsPlugins: SkillsPluginsService;
+}
+
+export function createTermiEcosystemServices(storageDir?: string): TermiEcosystemServices {
+  const policy = new ExecutionPolicyEngine(
+    storageDir ? path.join(storageDir, 'audit-log.json') : undefined
+  );
+  const runner = new SafeProcessRunner(policy);
+
+  return {
+    policy,
+    runner,
+    commands: new CommandIntelligenceService(
+      storageDir ? path.join(storageDir, 'favorite-commands.json') : undefined
+    ),
+    toolStore: new ToolStoreService(policy, runner),
+    environments: new EnvironmentManagerService(runner),
+    workspace: new WorkspaceInspectorService(runner),
+    workflows: new WorkflowEngineService(policy, runner, storageDir),
+    ssh: new SshManagerService(policy, runner),
+    gpg: new GpgManagerService(runner),
+    git: new GitCenterService(policy, runner),
+    aiHub: new AiHubService(
+      runner,
+      storageDir ? path.join(storageDir, 'ai-prompts.json') : undefined
+    ),
+    mcp: new McpManagerService(policy),
+    skillsPlugins: new SkillsPluginsService(),
+  };
+}

@@ -1,50 +1,42 @@
-# Termi — Your Command Universe
+# Termi — Your command universe
 
-**Intelligent Command-Line IDE** built as a secure, local-first, cross-platform Electron desktop terminal with an Apple-inspired Graphite Glass interface.
+**Intelligent Command-Line IDE** built with Electron, React, TypeScript, `xterm.js` v6, and `node-pty`.
 
-> **Phase 1 Status:** Foundation, real PTY terminal core, tabs/split panes, Themer-inspired theme engine, IntelliSense-ready shell integration architecture, security hardening, automated tests, and cross-platform packaging configuration.
+Termi combines a real OS pseudo-terminal (ConPTY on Windows, Unix PTY on macOS/Linux), a restrained Apple-inspired **Graphite Glass** interface, local IDE-quality **IntelliSense**, and an integrated developer productivity ecosystem — strictly local-first, with zero telemetry and zero modification to your existing system terminals.
 
-## Key Capabilities (Phase 1)
-- **Real OS Pseudo-Terminals:** Connects every session to an actual PTY (`node-pty` with ConPTY on Windows, Unix PTY on macOS/Linux) with bounded output queues, flow-control backpressure, and Termi-owned process tree cleanup.
-- **Automatic Shell Discovery:** Discovers installed shells without auto-installing missing software or modifying system defaults (Windows: PowerShell 7, Windows PowerShell, Command Prompt, Git Bash, installed WSL distros; macOS/Linux: Zsh, Bash, Fish, POSIX sh).
-- **Tabs & Split Panes:** Unlimited tabs, recursive horizontal/vertical splits with interactive drag dividers, keyboard navigation, and workspace layout restoration (geometry, profiles, and directories — never faking live process state).
-- **GPU Rendering + Tested Fallback:** `@xterm/xterm` v6 with `@xterm/addon-webgl` (WebGL2 glyph atlas) and automatic + user-selectable DOM renderer fallback, Unicode 11, UTF-8, Vietnamese text, and IME support.
-- **Apple Design + Graphite Glass UI:** Platform-adaptive title bar (native Windows 11 Snap Layouts via `titleBarOverlay`, native macOS traffic lights via `hiddenInset`, Linux frame fallback), compact collapsible sidebar, Spotlight-style Command Palette (`Ctrl+K` / `Ctrl+Shift+P`), Clean Mode, Focus Mode, Reduced Motion, and Performance Mode.
-- **Themer-Inspired Theme Engine:** 7 built-in validated themes (`Graphite Glass`, `Porcelain Light`, `Midnight Glass`, `Tokyo Night`, `Nord`, `Pure OLED`, `High Contrast`), live preview, follow-system appearance, JSON-only import/export (`TermiTheme` v1 & `ThemerColorSet`), and zero PTY interruption on theme switches.
-- **IntelliSense Architecture Foundation:** Session-only, reversible OSC 133 / OSC 633 / OSC 7 parser, alternate-screen detection, secret-prompt suspension, and typed Phase 2 completion provider contracts — never modifying persistent user shell dotfiles.
-- **Strict Security & Coexistence:** `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, restrictive CSP, Zod-validated IPC with `senderFrame` verification, OS-backed `safeStorage` wrapper, zero telemetry, and **never** alters Windows Terminal or OS default-terminal settings.
+## Key Capabilities
+- **Real Terminal Core:** Native `node-pty` sessions across PowerShell 7, Windows PowerShell, CMD, Git Bash, WSL, Zsh, Bash, and Fish; WebGL2 GPU rendering with tested DOM fallback; recursive vertical/horizontal split panes; UTF-8, Unicode 11, Vietnamese text, IME, and full-screen TUI/REPL compatibility.
+- **IDE-Quality IntelliSense (`@termi/intellisense`):** Sub-millisecond cached local completion (`p50 < 1 ms`) across commands, declarative CLI specs, flags, CWD paths (with spaces & Unicode), `.git` refs, `package.json`/`pyproject.toml` scripts, safe env var names, sanitized local history, and snippets — with cursor-anchored popup, ghost text, docs flyout, and `OSC 133/633` input-ownership safety.
+- **Developer Productivity Ecosystem (`@termi/ecosystem`):**
+  - **Command Intelligence:** Offline curated library, command inspector, risk badges, cross-shell translation with behavioral caveats, Error Doctor, and insert-only terminal injection.
+  - **Developer Tools & Project DNA:** Package-manager adapters (WinGet, Scoop, Choco, Brew, APT, DNF, Pacman, mise), 21 local runtime probes, static Project DNA, and safe read-only Workspace File/Port/Process inspectors.
+  - **Automation Studio:** Versioned DAG workflow engine with typed parameters, bounded concurrency, timeouts, retries, mandatory pre-execution approval preview, cancellation, and Command Recorder.
+  - **Security, Identity & Git:** Native OpenSSH public-key/agent manager (never exposing private keys), GnuPG `--with-colons` full-fingerprint inspection, and Git Center with approved repo-local signing configuration.
+  - **AI Hub, MCP & Skills:** Local CLI agent discovery (`Claude Code`, `Codex CLI`, `Gemini CLI`, `OpenCode`, `AutoTask`, `Ollama`), Prompt Library, draft-only Workflow Drafter, read-only MCP config inspection with secret masking, and strict blocking of untrusted third-party plugins.
+- **Appearance Studio & Localization:** 7 built-in Themer-inspired themes, live Custom Palette Studio with WCAG contrast checks, JSON-only import/export, read-only Windows Terminal scheme copy, English (`en`) and Vietnamese (`vi`) UI localization, Clean Mode, Focus Mode, Reduced Motion, and Performance Mode.
 
-## Quick Start
+## Platform Verification Status (`v0.1.0-rc.1`)
 
-Requires Node.js >= 20 (`corepack` included).
+| Platform | Arch | Build | Unit & E2E Tests | Packaging | Signing |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Windows 11** | `x64` | `PASS` | `PASS` (34 unit / 13 E2E) | `PASS` (Unsigned RC NSIS + Portable) | `NOT RUN` (Unsigned RC) |
+| **macOS** | `arm64` / `x64` | `NOT RUN` | `NOT RUN` | Configured (`.dmg`/`.zip`) | `NOT RUN` (No Apple Dev ID) |
+| **Ubuntu 24.04** | `x64` | `NOT RUN` | `NOT RUN` | Configured (`AppImage`/`.deb`/`.rpm`) | `NOT RUN` |
 
-```bash
-# Install workspace dependencies
+## Development Commands (Inside `C:\termi`)
+```powershell
 corepack pnpm install
-
-# Build all workspaces (shared, platform, desktop)
 corepack pnpm build
-
-# Launch Termi in development mode (Vite HMR + Electron)
-corepack pnpm dev
-
-# Run unit tests (Vitest)
-corepack pnpm test
-
-# Run real Electron E2E acceptance suite (Playwright)
-corepack pnpm test:e2e
-
-# Run real performance benchmarks
-corepack pnpm bench
+corepack pnpm typecheck
+corepack pnpm test        # Vitest unit & security hardening suites (34 tests)
+corepack pnpm test:e2e    # Playwright live Electron acceptance suites (13 tests)
+corepack pnpm bench       # Terminal startup, memory, latency & throughput benchmarks
+corepack pnpm bench:intellisense
+corepack pnpm dev         # Vite HMR + Electron dev mode
 ```
 
-## Documentation
-- [AGENTS.md](./AGENTS.md) — Mandatory global development contract
-- [PRODUCT_SPEC.md](./PRODUCT_SPEC.md) — Product scope, principles, and non-goals
-- [ARCHITECTURE.md](./ARCHITECTURE.md) — Monorepo design, repository research, dependency/license decisions, IntelliSense foundation
-- [DESIGN_SYSTEM.md](./DESIGN_SYSTEM.md) — Graphite Glass tokens, typography, motion, and Themer-inspired theme schema
-- [SECURITY.md](./SECURITY.md) — Electron hardening, initial threat model, and Optional Default Terminal Policy
-- [FEATURE_MATRIX.md](./FEATURE_MATRIX.md) — Verified feature status and test evidence
-- [ROADMAP.md](./ROADMAP.md) — Phase 1–4 progression
-- [HANDOFF.md](./HANDOFF.md) — Launch commands, key decisions, and Phase 2 handoff
-- [reports/PHASE_01.md](./reports/PHASE_01.md) — Concise Phase 1 verification report & real screenshots
+## Governing & Release Documentation
+- [AGENTS.md](AGENTS.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
+- [SECURITY.md](SECURITY.md) · [PRIVACY.md](PRIVACY.md) · [INSTALL.md](INSTALL.md) · [CHANGELOG.md](CHANGELOG.md)
+- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) · [FEATURE_MATRIX.md](FEATURE_MATRIX.md) · [HANDOFF.md](HANDOFF.md)
+- Phase Reports: [PHASE_01.md](reports/PHASE_01.md) · [PHASE_02.md](reports/PHASE_02.md) · [PHASE_03.md](reports/PHASE_03.md) · [PHASE_04.md](reports/PHASE_04.md)

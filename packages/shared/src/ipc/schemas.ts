@@ -3,6 +3,9 @@ import { TermiThemeSchema } from '../themes/schema.js';
 
 export const AppearanceModeSchema = z.enum(['system', 'dark', 'light']);
 
+export const LocaleSchema = z.enum(['en', 'vi']);
+export type AppLocale = z.infer<typeof LocaleSchema>;
+
 export const IntelliSenseModeSchema = z.enum(['off', 'basic', 'smart']);
 
 export const IntelliSenseSettingsSchema = z.object({
@@ -20,6 +23,7 @@ export type IntelliSenseSettings = z.infer<typeof IntelliSenseSettingsSchema>;
 
 export const UserSettingsSchema = z.object({
   schemaVersion: z.literal(1).default(1),
+  locale: LocaleSchema.default('en'),
   appearanceMode: AppearanceModeSchema.default('dark'),
   themeId: z.string().min(1).max(64).default('graphite-glass'),
   darkThemeId: z.string().min(1).max(64).default('graphite-glass'),
@@ -60,6 +64,7 @@ export type UserSettings = z.infer<typeof UserSettingsSchema>;
 
 export const DEFAULT_USER_SETTINGS: UserSettings = UserSettingsSchema.parse({
   schemaVersion: 1,
+  locale: 'en',
   appearanceMode: 'dark',
   themeId: 'graphite-glass',
   darkThemeId: 'graphite-glass',
@@ -97,6 +102,7 @@ export const DEFAULT_USER_SETTINGS: UserSettings = UserSettingsSchema.parse({
 });
 
 export const PartialUserSettingsSchema = z.object({
+  locale: LocaleSchema.optional(),
   appearanceMode: AppearanceModeSchema.optional(),
   themeId: z.string().min(1).max(64).optional(),
   darkThemeId: z.string().min(1).max(64).optional(),

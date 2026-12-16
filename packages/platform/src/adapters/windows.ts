@@ -257,7 +257,7 @@ export class WindowsPlatformAdapter implements PlatformAdapter {
       platformMechanism:
         'Windows Delegation Console (HKCU\\Console\\%%Startup + MSIX/COM ITerminalHandoff) — requires packaged identity and explicit user choice in Windows Settings; ConPTY alone does not make an app eligible.',
       policyStatement:
-        'Termi never modifies Windows Terminal, PowerShell, CMD, or HKCU\\Console\\%%Startup. Default-terminal integration is disabled in Phase 1.',
+        'Termi never modifies Windows Terminal, PowerShell, CMD, or HKCU\\Console\\%%Startup. Default-terminal integration is intentionally disabled in this release candidate.',
     };
   }
 

@@ -15,6 +15,12 @@ import {
   X,
 } from 'lucide-react';
 import { useTermiStore } from '../store/useTermiStore.js';
+import { useI18n } from '../i18n/messages.js';
+import {
+  contrastRatio,
+  exportThemeToWindowsTerminalScheme,
+  type AppLocale,
+} from '@termi/shared';
 import type { DiagnosticsMetricsResponse, IntelliSenseMetricsResponse } from '../../preload/index.js';
 
 const FONT_PRESETS = [
@@ -42,6 +48,7 @@ export const SettingsModal: React.FC = () => {
   const setPreviewThemeId = useTermiStore((s) => s.setPreviewThemeId);
   const importThemeJson = useTermiStore((s) => s.importThemeJson);
   const deleteCustomTheme = useTermiStore((s) => s.deleteCustomTheme);
+  const t = useI18n();
 
   const [importText, setImportText] = useState('');
   const [importFeedback, setImportFeedback] = useState<{
@@ -49,6 +56,12 @@ export const SettingsModal: React.FC = () => {
     messages: string[];
   } | null>(null);
   const [exportCopied, setExportCopied] = useState(false);
+  const [wtCopied, setWtCopied] = useState(false);
+  const [studioName, setStudioName] = useState('Studio Slate');
+  const [studioMode, setStudioMode] = useState<'dark' | 'light'>('dark');
+  const [studioBg, setStudioBg] = useState('#11161F');
+  const [studioFg, setStudioFg] = useState('#E8EDF7');
+  const [studioAccent, setStudioAccent] = useState('#8CB4FF');
   const [metrics, setMetrics] = useState<DiagnosticsMetricsResponse | null>(null);
   const [isMetrics, setIsMetrics] = useState<IntelliSenseMetricsResponse | null>(null);
   const [historyClearedNote, setHistoryClearedNote] = useState(false);
@@ -97,6 +110,54 @@ export const SettingsModal: React.FC = () => {
     }
   };
 
+  const handleExportWindowsTerminal = async () => {
+    const snippet = exportThemeToWindowsTerminalScheme(activeTheme);
+    await navigator.clipboard.writeText(snippet);
+    setWtCopied(true);
+    setTimeout(() => setWtCopied(false), 1800);
+  };
+
+  const handleGenerateCustomTheme = async () => {
+    const slug =
+      studioName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'custom-studio';
+    const isDark = studioMode === 'dark';
+    const colorSet = {
+      id: `studio-${slug}`,
+      name: studioName.trim() || 'Custom Studio',
+      author: 'Termi Appearance Studio',
+      appearance: studioMode,
+      colors: {
+        shade0: studioBg.toUpperCase(),
+        shade7: studioFg.toUpperCase(),
+        accent0: isDark ? '#F28B9A' : '#C93B4B',
+        accent1: isDark ? '#E9A77C' : '#C4682E',
+        accent2: isDark ? '#E4BD83' : '#9F7422',
+        accent3: isDark ? '#92D5AC' : '#257B4C',
+        accent4: isDark ? '#83D1D8' : '#1E7A85',
+        accent5: studioAccent.toUpperCase(),
+        accent6: isDark ? '#C3A8F2' : '#6A4BC2',
+        accent7: isDark ? '#E89DC8' : '#A93D7B',
+      },
+    };
+    const res = await importThemeJson(JSON.stringify(colorSet));
+    if (res.ok) {
+      setImportFeedback({
+        type: 'ok',
+        messages: [
+          `Generated and applied "${colorSet.name}" without interrupting active PTYs.`,
+          ...res.warnings,
+        ],
+      });
+    } else {
+      setImportFeedback({ type: 'error', messages: res.errors });
+    }
+  };
+
+  const studioContrast = contrastRatio(studioFg, studioBg);
+
   return (
     <Dialog.Root open={open} onOpenChange={(next) => setSettingsOpen(next)}>
       <Dialog.Portal>
@@ -107,11 +168,11 @@ export const SettingsModal: React.FC = () => {
           data-testid="settings-modal"
         >
           <div className="termi-settings-header">
-            <Dialog.Title className="termi-settings-title">Preferences</Dialog.Title>
+            <Dialog.Title className="termi-settings-title">{t.settings.title}</Dialog.Title>
             <button
               type="button"
               className="termi-icon-btn"
-              aria-label="Close Settings"
+              aria-label={t.settings.close}
               onClick={() => setSettingsOpen(false)}
             >
               <X size={16} />
@@ -126,7 +187,7 @@ export const SettingsModal: React.FC = () => {
                 onClick={() => setSettingsOpen(true, 'appearance')}
               >
                 <Palette size={15} />
-                Appearance & Themes
+                {t.settings.tabAppearance}
               </button>
               <button
                 type="button"
@@ -134,7 +195,7 @@ export const SettingsModal: React.FC = () => {
                 onClick={() => setSettingsOpen(true, 'terminal')}
               >
                 <Terminal size={15} />
-                Terminal & Profiles
+                {t.settings.tabTerminal}
               </button>
               <button
                 type="button"
@@ -142,7 +203,7 @@ export const SettingsModal: React.FC = () => {
                 onClick={() => setSettingsOpen(true, 'intellisense')}
               >
                 <Sparkles size={15} />
-                IntelliSense
+                {t.settings.tabIntellisense}
               </button>
               <button
                 type="button"
@@ -150,7 +211,7 @@ export const SettingsModal: React.FC = () => {
                 onClick={() => setSettingsOpen(true, 'security')}
               >
                 <Shield size={15} />
-                Shell & Security
+                {t.settings.tabSecurity}
               </button>
               <button
                 type="button"
@@ -158,7 +219,7 @@ export const SettingsModal: React.FC = () => {
                 onClick={() => setSettingsOpen(true, 'diagnostics')}
               >
                 <Activity size={15} />
-                Shortcuts & Diagnostics
+                {t.settings.tabDiagnostics}
               </button>
             </nav>
 
@@ -166,13 +227,32 @@ export const SettingsModal: React.FC = () => {
               {settingsTab === 'appearance' && (
                 <>
                   <section className="termi-setting-group">
-                    <h3 className="termi-setting-group-title">Themes (Live Preview · Zero PTY Reset)</h3>
+                    <h3 className="termi-setting-group-title">{t.settings.languageSection}</h3>
                     <div className="termi-setting-row">
                       <div className="termi-setting-row-text">
-                        <span className="termi-setting-label">Follow System Appearance</span>
-                        <span className="termi-setting-desc">
-                          Automatically switch between your chosen dark and light themes with OS settings.
-                        </span>
+                        <span className="termi-setting-label">{t.settings.languageLabel}</span>
+                        <span className="termi-setting-desc">{t.settings.languageDesc}</span>
+                      </div>
+                      <select
+                        className="termi-select"
+                        data-testid="select-locale"
+                        value={settings.locale ?? 'en'}
+                        onChange={(e) =>
+                          void updateSettings({ locale: e.target.value as AppLocale })
+                        }
+                      >
+                        <option value="en">English</option>
+                        <option value="vi">Tiếng Việt</option>
+                      </select>
+                    </div>
+                  </section>
+
+                  <section className="termi-setting-group">
+                    <h3 className="termi-setting-group-title">{t.settings.themesTitle}</h3>
+                    <div className="termi-setting-row">
+                      <div className="termi-setting-row-text">
+                        <span className="termi-setting-label">{t.settings.followSystem}</span>
+                        <span className="termi-setting-desc">{t.settings.followSystemDesc}</span>
                       </div>
                       <Switch.Root
                         className="termi-switch"
@@ -298,14 +378,12 @@ export const SettingsModal: React.FC = () => {
                   </section>
 
                   <section className="termi-setting-group">
-                    <h3 className="termi-setting-group-title">Interface Modes & Motion</h3>
+                    <h3 className="termi-setting-group-title">{t.settings.modesTitle}</h3>
 
                     <div className="termi-setting-row">
                       <div className="termi-setting-row-text">
-                        <span className="termi-setting-label">Clean Mode</span>
-                        <span className="termi-setting-desc">
-                          Hides secondary toolbar chrome and pane headers for a quieter workspace.
-                        </span>
+                        <span className="termi-setting-label">{t.settings.cleanMode}</span>
+                        <span className="termi-setting-desc">{t.settings.cleanModeDesc}</span>
                       </div>
                       <Switch.Root
                         className="termi-switch"
@@ -318,10 +396,8 @@ export const SettingsModal: React.FC = () => {
 
                     <div className="termi-setting-row">
                       <div className="termi-setting-row-text">
-                        <span className="termi-setting-label">Focus Mode</span>
-                        <span className="termi-setting-desc">
-                          Devotes the entire window exclusively to the terminal viewport.
-                        </span>
+                        <span className="termi-setting-label">{t.settings.focusMode}</span>
+                        <span className="termi-setting-desc">{t.settings.focusModeDesc}</span>
                       </div>
                       <Switch.Root
                         className="termi-switch"
@@ -334,10 +410,8 @@ export const SettingsModal: React.FC = () => {
 
                     <div className="termi-setting-row">
                       <div className="termi-setting-row-text">
-                        <span className="termi-setting-label">Reduced Motion</span>
-                        <span className="termi-setting-desc">
-                          Disables UI transitions, smooth scrolling, and cursor blinking.
-                        </span>
+                        <span className="termi-setting-label">{t.settings.reducedMotion}</span>
+                        <span className="termi-setting-desc">{t.settings.reducedMotionDesc}</span>
                       </div>
                       <Switch.Root
                         className="termi-switch"
@@ -351,10 +425,8 @@ export const SettingsModal: React.FC = () => {
 
                     <div className="termi-setting-row">
                       <div className="termi-setting-row-text">
-                        <span className="termi-setting-label">Performance Mode</span>
-                        <span className="termi-setting-desc">
-                          Uses opaque surfaces with zero blur and minimal transition overhead.
-                        </span>
+                        <span className="termi-setting-label">{t.settings.performanceMode}</span>
+                        <span className="termi-setting-desc">{t.settings.performanceModeDesc}</span>
                       </div>
                       <Switch.Root
                         className="termi-switch"
@@ -370,11 +442,9 @@ export const SettingsModal: React.FC = () => {
                     <div className="termi-setting-row">
                       <div className="termi-setting-row-text">
                         <span className="termi-setting-label">
-                          Surface Opacity ({Math.round(settings.terminal.opacity * 100)}%)
+                          {t.settings.surfaceOpacity} ({Math.round(settings.terminal.opacity * 100)}%)
                         </span>
-                        <span className="termi-setting-desc">
-                          Adjust overlay surface translucency (72% – 100%).
-                        </span>
+                        <span className="termi-setting-desc">{t.settings.surfaceOpacityDesc}</span>
                       </div>
                       <input
                         type="range"
@@ -391,8 +461,71 @@ export const SettingsModal: React.FC = () => {
                   </section>
 
                   <section className="termi-setting-group">
+                    <h3 className="termi-setting-group-title">{t.settings.customStudioTitle}</h3>
+                    <div className="termi-info-card" style={{ gap: 10 }}>
+                      <div style={{ fontSize: 11.5, color: 'var(--termi-text-muted)' }}>
+                        {t.settings.customStudioDesc}
+                      </div>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                        <input
+                          type="text"
+                          className="termi-input"
+                          style={{ width: 150 }}
+                          aria-label="Custom theme name"
+                          value={studioName}
+                          onChange={(e) => setStudioName(e.target.value)}
+                        />
+                        <select
+                          className="termi-select"
+                          aria-label="Custom theme appearance"
+                          value={studioMode}
+                          onChange={(e) => {
+                            const nextMode = e.target.value as 'dark' | 'light';
+                            setStudioMode(nextMode);
+                            if (nextMode === 'light') {
+                              setStudioBg('#F5F7FA');
+                              setStudioFg('#181E29');
+                              setStudioAccent('#3567D6');
+                            } else {
+                              setStudioBg('#11161F');
+                              setStudioFg('#E8EDF7');
+                              setStudioAccent('#8CB4FF');
+                            }
+                          }}
+                        >
+                          <option value="dark">Dark</option>
+                          <option value="light">Light</option>
+                        </select>
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5 }}>
+                          BG <input type="color" value={studioBg} onChange={(e) => setStudioBg(e.target.value)} />
+                        </label>
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5 }}>
+                          FG <input type="color" value={studioFg} onChange={(e) => setStudioFg(e.target.value)} />
+                        </label>
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5 }}>
+                          Accent <input type="color" value={studioAccent} onChange={(e) => setStudioAccent(e.target.value)} />
+                        </label>
+                        <span
+                          className={`termi-badge ${studioContrast >= 4.5 ? 'is-success' : 'is-warning'}`}
+                          data-testid="studio-contrast-badge"
+                        >
+                          WCAG {studioContrast}:1
+                        </span>
+                        <button
+                          type="button"
+                          className="termi-btn-primary"
+                          data-testid="btn-generate-theme"
+                          onClick={() => void handleGenerateCustomTheme()}
+                        >
+                          {t.settings.generateApply}
+                        </button>
+                      </div>
+                    </div>
+                  </section>
+
+                  <section className="termi-setting-group">
                     <h3 className="termi-setting-group-title">
-                      Theme Import / Export (JSON-Only · Themer ColorSet Compatible)
+                      {t.settings.importExportTitle}
                     </h3>
                     <textarea
                       className="termi-textarea"
@@ -407,7 +540,7 @@ export const SettingsModal: React.FC = () => {
                         onClick={() => void handleImport()}
                       >
                         <Upload size={13} />
-                        Validate & Import JSON
+                        {t.settings.validateImport}
                       </button>
                       <button
                         type="button"
@@ -415,7 +548,16 @@ export const SettingsModal: React.FC = () => {
                         onClick={() => void handleExport()}
                       >
                         {exportCopied ? <Check size={13} /> : <Download size={13} />}
-                        {exportCopied ? 'Copied Active Theme JSON' : 'Export Active Theme JSON'}
+                        {exportCopied ? t.settings.copiedTermiJson : t.settings.exportTermiJson}
+                      </button>
+                      <button
+                        type="button"
+                        className="termi-btn-secondary"
+                        data-testid="btn-export-wt"
+                        onClick={() => void handleExportWindowsTerminal()}
+                      >
+                        {wtCopied ? <Check size={13} /> : <Download size={13} />}
+                        {wtCopied ? t.settings.copiedWtJson : t.settings.exportWtJson}
                       </button>
                       <button
                         type="button"
@@ -423,7 +565,7 @@ export const SettingsModal: React.FC = () => {
                         onClick={() => void resetSettings()}
                       >
                         <RotateCcw size={13} />
-                        Reset Preferences
+                        {t.settings.resetPrefs}
                       </button>
                     </div>
                     {importFeedback && (
@@ -448,14 +590,12 @@ export const SettingsModal: React.FC = () => {
               {settingsTab === 'terminal' && (
                 <>
                   <section className="termi-setting-group">
-                    <h3 className="termi-setting-group-title">Typography & Cursor</h3>
+                    <h3 className="termi-setting-group-title">{t.settings.typographyTitle}</h3>
 
                     <div className="termi-setting-row">
                       <div className="termi-setting-row-text">
-                        <span className="termi-setting-label">Terminal Font Family</span>
-                        <span className="termi-setting-desc">
-                          Uses installed monospace fonts; never bundles proprietary fonts.
-                        </span>
+                        <span className="termi-setting-label">{t.settings.fontFamily}</span>
+                        <span className="termi-setting-desc">{t.settings.fontFamilyDesc}</span>
                       </div>
                       <select
                         className="termi-select"
@@ -518,7 +658,7 @@ export const SettingsModal: React.FC = () => {
 
                     <div className="termi-setting-row">
                       <div className="termi-setting-row-text">
-                        <span className="termi-setting-label">Cursor Style</span>
+                        <span className="termi-setting-label">{t.settings.cursorStyle}</span>
                       </div>
                       <select
                         className="termi-select"
@@ -539,10 +679,24 @@ export const SettingsModal: React.FC = () => {
 
                     <div className="termi-setting-row">
                       <div className="termi-setting-row-text">
-                        <span className="termi-setting-label">Rendering Engine</span>
-                        <span className="termi-setting-desc">
-                          WebGL2 GPU glyph atlas with automatic DOM fallback on context loss.
-                        </span>
+                        <span className="termi-setting-label">{t.settings.cursorBlink}</span>
+                        <span className="termi-setting-desc">{t.settings.cursorBlinkDesc}</span>
+                      </div>
+                      <Switch.Root
+                        className="termi-switch"
+                        checked={settings.terminal.cursorBlink}
+                        onCheckedChange={(checked) =>
+                          void updateSettings({ terminal: { cursorBlink: checked } })
+                        }
+                      >
+                        <Switch.Thumb className="termi-switch-thumb" />
+                      </Switch.Root>
+                    </div>
+
+                    <div className="termi-setting-row">
+                      <div className="termi-setting-row-text">
+                        <span className="termi-setting-label">{t.settings.renderingEngine}</span>
+                        <span className="termi-setting-desc">{t.settings.renderingEngineDesc}</span>
                       </div>
                       <select
                         className="termi-select"
@@ -564,10 +718,8 @@ export const SettingsModal: React.FC = () => {
 
                     <div className="termi-setting-row">
                       <div className="termi-setting-row-text">
-                        <span className="termi-setting-label">Copy on Select</span>
-                        <span className="termi-setting-desc">
-                          Automatically copy highlighted terminal text to the clipboard.
-                        </span>
+                        <span className="termi-setting-label">{t.settings.copyOnSelect}</span>
+                        <span className="termi-setting-desc">{t.settings.copyOnSelectDesc}</span>
                       </div>
                       <Switch.Root
                         className="termi-switch"
@@ -582,14 +734,12 @@ export const SettingsModal: React.FC = () => {
                   </section>
 
                   <section className="termi-setting-group">
-                    <h3 className="termi-setting-group-title">Default Profile & Working Directory</h3>
+                    <h3 className="termi-setting-group-title">{t.settings.defaultProfileTitle}</h3>
 
                     <div className="termi-setting-row">
                       <div className="termi-setting-row-text">
-                        <span className="termi-setting-label">Default Shell Profile</span>
-                        <span className="termi-setting-desc">
-                          Discovered automatically from installed shells on this system.
-                        </span>
+                        <span className="termi-setting-label">{t.settings.defaultShellProfile}</span>
+                        <span className="termi-setting-desc">{t.settings.defaultShellDesc}</span>
                       </div>
                       <select
                         className="termi-select"
@@ -611,7 +761,7 @@ export const SettingsModal: React.FC = () => {
 
                     <div className="termi-setting-row">
                       <div className="termi-setting-row-text">
-                        <span className="termi-setting-label">Default Working Directory</span>
+                        <span className="termi-setting-label">{t.settings.defaultWorkingDir}</span>
                         <span className="termi-setting-desc">
                           Leave blank to start in {appInfo?.defaultCwd ?? 'your home directory'}.
                         </span>
@@ -630,10 +780,8 @@ export const SettingsModal: React.FC = () => {
 
                     <div className="termi-setting-row">
                       <div className="termi-setting-row-text">
-                        <span className="termi-setting-label">Restore Workspace Layout</span>
-                        <span className="termi-setting-desc">
-                          Reopens saved tabs, split panes, profiles, and directories on launch (does not restore terminated processes).
-                        </span>
+                        <span className="termi-setting-label">{t.settings.restoreLayout}</span>
+                        <span className="termi-setting-desc">{t.settings.restoreLayoutDesc}</span>
                       </div>
                       <Switch.Root
                         className="termi-switch"
@@ -681,7 +829,7 @@ export const SettingsModal: React.FC = () => {
 
                     <div className="termi-info-card">
                       <div>
-                        <strong>AI Enhanced Mode (Phase 4 Interface):</strong> Not active in Phase 2. Normal local completion never makes network or AI requests.
+                        <strong>AI Enhanced Mode (Opt-In Interface):</strong> Disabled by default in this release candidate. Normal local completion never makes network or AI requests.
                       </div>
                     </div>
                   </section>
@@ -861,7 +1009,7 @@ export const SettingsModal: React.FC = () => {
                   </section>
 
                   <section className="termi-setting-group">
-                    <h3 className="termi-setting-group-title">Security & Privacy Posture</h3>
+                    <h3 className="termi-setting-group-title">{t.settings.securityPostureTitle}</h3>
                     <div className="termi-info-card">
                       <div>
                         <strong>Renderer Isolation:</strong>{' '}
@@ -886,7 +1034,25 @@ export const SettingsModal: React.FC = () => {
 
                   <section className="termi-setting-group">
                     <h3 className="termi-setting-group-title">
-                      Optional Default Terminal Policy (Read-Only in Phase 1)
+                      {t.settings.updateIntegrityTitle}
+                    </h3>
+                    <div className="termi-info-card" data-testid="update-integrity-card">
+                      <div>
+                        <strong>Channel:</strong>{' '}
+                        {securityStatus?.updateIntegrity?.channel ?? 'unknown'} ·{' '}
+                        <strong>Auto-Update:</strong>{' '}
+                        {securityStatus?.updateIntegrity?.autoUpdateEnabled ? 'Enabled' : 'Disabled'}
+                      </div>
+                      <div>{securityStatus?.updateIntegrity?.reason}</div>
+                      <div style={{ color: 'var(--termi-text-muted)', fontSize: 11.5 }}>
+                        Trusted release source: {securityStatus?.updateIntegrity?.trustedReleaseHost}
+                      </div>
+                    </div>
+                  </section>
+
+                  <section className="termi-setting-group">
+                    <h3 className="termi-setting-group-title">
+                      {t.settings.defaultTerminalPolicyTitle}
                     </h3>
                     <div className="termi-info-card">
                       <div>{securityStatus?.defaultTerminalPolicy.policyStatement}</div>
@@ -901,7 +1067,7 @@ export const SettingsModal: React.FC = () => {
               {settingsTab === 'diagnostics' && (
                 <>
                   <section className="termi-setting-group">
-                    <h3 className="termi-setting-group-title">Keyboard Shortcuts</h3>
+                    <h3 className="termi-setting-group-title">{t.settings.shortcutsTitle}</h3>
                     <div className="termi-info-card" style={{ gap: 8 }}>
                       {appInfo &&
                         [
@@ -940,7 +1106,7 @@ export const SettingsModal: React.FC = () => {
                       }}
                     >
                       <h3 className="termi-setting-group-title">
-                        Runtime Telemetry (Real Measured Process Metrics)
+                        {t.settings.telemetryTitle}
                       </h3>
                       <button
                         type="button"
@@ -948,7 +1114,7 @@ export const SettingsModal: React.FC = () => {
                         style={{ height: 26, padding: '0 8px' }}
                         onClick={() => void refreshMetrics()}
                       >
-                        Refresh
+                        {t.settings.refresh}
                       </button>
                     </div>
 

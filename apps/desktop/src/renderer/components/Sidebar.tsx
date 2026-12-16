@@ -1,5 +1,7 @@
 import React from 'react';
 import {
+  BookOpen,
+  Bot,
   Eye,
   Moon,
   Plus,
@@ -7,9 +9,12 @@ import {
   SlidersHorizontal,
   Sun,
   Terminal,
+  Workflow,
+  Wrench,
 } from 'lucide-react';
-import { useTermiStore } from '../store/useTermiStore.js';
+import { useTermiStore, type TermiStoreState } from '../store/useTermiStore.js';
 import { collectLeafPanes } from '../terminal/paneTree.js';
+import { useI18n } from '../i18n/messages.js';
 
 function shortPath(fullPath: string): string {
   if (!fullPath) return '~';
@@ -24,12 +29,23 @@ export const Sidebar: React.FC = () => {
   const sessions = useTermiStore((s) => s.sessions);
   const profiles = useTermiStore((s) => s.profiles);
   const settings = useTermiStore((s) => s.settings);
+  const activeView = useTermiStore((s) => s.activeView);
   const activeTheme = useTermiStore((s) => s.getActiveTheme());
 
   const focusPane = useTermiStore((s) => s.focusPane);
   const createTab = useTermiStore((s) => s.createTab);
   const updateSettings = useTermiStore((s) => s.updateSettings);
   const setSettingsOpen = useTermiStore((s) => s.setSettingsOpen);
+  const setActiveView = useTermiStore((s) => s.setActiveView);
+  const t = useI18n();
+
+  const navItems: Array<{ id: TermiStoreState['activeView']; label: string; icon: React.ReactNode }> = [
+    { id: 'terminal', label: t.nav.terminal, icon: <Terminal size={14} /> },
+    { id: 'commands', label: t.nav.commands, icon: <BookOpen size={14} /> },
+    { id: 'workflows', label: t.nav.workflows, icon: <Workflow size={14} /> },
+    { id: 'devtools', label: t.nav.devtools, icon: <Wrench size={14} /> },
+    { id: 'ai-hub', label: t.nav.aiHub, icon: <Bot size={14} /> },
+  ];
 
   const collapsed = settings.sidebarCollapsed || settings.focusMode;
 
@@ -56,7 +72,29 @@ export const Sidebar: React.FC = () => {
       <div className="termi-sidebar-scroll">
         <div>
           <div className="termi-sidebar-section-label">
-            <span>Sessions</span>
+            <span>{t.nav.workspace}</span>
+          </div>
+          <nav className="termi-sidebar-list" aria-label="Main Workspace Navigation">
+            {navItems.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                data-testid={`nav-${item.id}`}
+                className={`termi-sidebar-item ${activeView === item.id ? 'is-active' : ''}`}
+                onClick={() => setActiveView(item.id)}
+              >
+                <span style={{ display: 'inline-flex', color: activeView === item.id ? 'var(--termi-accent)' : 'var(--termi-text-muted)' }}>
+                  {item.icon}
+                </span>
+                <span className="termi-sidebar-item-title">{item.label}</span>
+              </button>
+            ))}
+          </nav>
+        </div>
+
+        <div>
+          <div className="termi-sidebar-section-label">
+            <span>{t.nav.sessions}</span>
             <span>{Object.keys(sessions).length}</span>
           </div>
           <div className="termi-sidebar-list">
@@ -70,7 +108,10 @@ export const Sidebar: React.FC = () => {
                     key={leaf.id}
                     type="button"
                     className={`termi-sidebar-item ${isSelected ? 'is-active' : ''}`}
-                    onClick={() => focusPane(tab.id, leaf.id)}
+                    onClick={() => {
+                      setActiveView('terminal');
+                      focusPane(tab.id, leaf.id);
+                    }}
                   >
                     <Terminal size={14} style={{ flexShrink: 0, color: isSelected ? 'var(--termi-accent)' : 'var(--termi-text-muted)' }} />
                     <div className="termi-sidebar-item-main">
@@ -94,7 +135,7 @@ export const Sidebar: React.FC = () => {
 
         <div>
           <div className="termi-sidebar-section-label">
-            <span>Shell Profiles</span>
+            <span>{t.nav.shellProfiles}</span>
             <span>{profiles.length}</span>
           </div>
           <div className="termi-sidebar-list">
@@ -104,13 +145,16 @@ export const Sidebar: React.FC = () => {
                 type="button"
                 className="termi-sidebar-item"
                 data-testid={`profile-launch-${profile.id}`}
-                onClick={() => void createTab({ profileId: profile.id })}
+                onClick={() => {
+                  setActiveView('terminal');
+                  void createTab({ profileId: profile.id });
+                }}
               >
                 <Plus size={13} style={{ flexShrink: 0, color: 'var(--termi-text-muted)' }} />
                 <div className="termi-sidebar-item-main">
                   <span className="termi-sidebar-item-title">{profile.name}</span>
                   <span className="termi-sidebar-item-sub">
-                    {profile.shellIntegrationSupported ? 'OSC ready' : 'Native PTY'}
+                    {profile.shellIntegrationSupported ? t.nav.oscReady : t.nav.nativePty}
                   </span>
                 </div>
               </button>

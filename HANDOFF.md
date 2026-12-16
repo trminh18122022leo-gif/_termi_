@@ -1,49 +1,64 @@
-# HANDOFF.md — Termi Phase 2 → Phase 3 Handoff
+# HANDOFF.md — Termi Final Audit & Release Candidate (`v0.1.0-rc.1`) Handoff
 
-## 1. Exact Local Commands (Run Inside `C:\termi`)
+## 1. Exact Build, Test & Launch Instructions (Run Inside `C:\termi`)
 Always `cd C:\termi` first (do not run from `C:\Users\Admin`):
 
 ```powershell
 cd C:\termi
 
-# Install / link workspaces
+# 1. Install locked workspace dependencies
 corepack pnpm install
 
-# Typecheck all 4 packages (@termi/shared, @termi/intellisense, @termi/platform, @termi/desktop)
-corepack pnpm typecheck
-
-# Full production build
+# 2. Build all 5 workspace packages (@termi/shared, @termi/intellisense, @termi/ecosystem, @termi/platform, @termi/desktop)
 corepack pnpm build
 
-# Launch Termi in development mode (Vite HMR on 127.0.0.1:5173 + Electron)
-corepack pnpm dev
+# 3. Typecheck all 5 workspace packages
+corepack pnpm typecheck
 
-# Launch built production Electron app directly
-corepack pnpm --filter @termi/desktop start
-
-# Run all Vitest unit tests (24 tests across 4 suites)
+# 4. Run all Vitest unit & security hardening suites (36 tests across 6 suites)
 corepack pnpm test
 
-# Run all live Electron Playwright E2E acceptance suites (8 tests: Phase 1 + Phase 2)
+# 5. Run all live Electron 39 Playwright E2E acceptance suites (13 tests across 4 suites)
 corepack pnpm test:e2e
 
-# Run real benchmarks (Phase 1 terminal + Phase 2 IntelliSense)
+# 6. Run real terminal & IntelliSense benchmarks
 corepack pnpm bench
 corepack pnpm bench:intellisense
 
-# Build unsigned unpacked Windows desktop directory (release/win-unpacked/Termi.exe)
+# 7. Regenerate icons, CycloneDX 1.5 SBOM, and THIRD_PARTY_NOTICES.md
+node scripts/generate-icons.mjs
+node scripts/generate-sbom.mjs
+
+# 8. Build unsigned Windows x64 RC packages (NSIS Setup + Portable + win-unpacked)
 $env:CSC_IDENTITY_AUTO_DISCOVERY = 'false'
-corepack pnpm package:dir
+corepack pnpm package:win
+
+# 9. Launch built app (source build or packaged unsigned RC binary)
+corepack pnpm --filter @termi/desktop start
+# OR packaged binary directly:
+.\release\win-unpacked\Termi.exe
+
+# 10. Development mode (Vite HMR on 127.0.0.1:5173 + Electron)
+corepack pnpm dev
 ```
 
-## 2. Key Phase 2 Architecture Decisions
-- **Clean Renderer/Main Separation (`@termi/intellisense/parser`):** All filesystem, `.git`, `package.json`, `PATH`, and history providers execute in the Electron main process behind Zod + `senderFrame`-validated IPC (`termi:intellisense:query`). The sandboxed renderer imports only pure string/edit helpers from `@termi/intellisense/parser` (zero Node modules).
-- **Zero-Subprocess Contextual Providers:** `GitContextProvider` parses `.git/HEAD`, `refs/heads`, `refs/tags`, `packed-refs`, and `.git/config` via read-only `fs.promises`, and `ProjectScriptsProvider` parses `package.json` / `pyproject.toml` read-only — achieving sub-millisecond p50 completion latency without executing project code or git hooks.
-- **Authoritative Input Ownership (`OSC 133;B` → `OSC 133;C`):** `termi-pwsh-integration.ps1` wraps `PSConsoleHostReadLine` per-session (never modifying `$PROFILE`) to emit `OSC 633;E` and `OSC 133;C`. `CommandBufferTracker` immediately yields control on `Enter`, `OSC 133;C`, `Up/Down`, `Ctrl+R`, native `Tab`, alternate-screen, or secret prompts so Vim, Nano, Node/Python REPLs, AI CLIs, SSH, and password prompts work unmodified.
-- **Safe Non-Executing Insertion:** Accepting a suggestion via `Tab` (or `ArrowRight` for inline ghost text at end of line) computes minimal cursor/backspace/text writes and never appends `\r` or executes commands.
+## 2. Verified Release Candidate Artifact Locations (`release/`)
+All current binaries are explicitly **unsigned release-candidate (`unsigned-rc`)** artifacts for Windows 11 x64 (`autoUpdateEnabled: false`):
+- **Per-User NSIS Installer:** `release/Termi-0.1.0-win-x64-setup-unsigned-rc.exe` (`109.9 MB`)
+  - SHA-256: `e0300e23cf9796db9e56545b22652f14abef95a4eccbc997d87259691ae10ad0`
+- **Portable Executable:** `release/Termi-0.1.0-win-x64-portable-unsigned-rc.exe` (`98.3 MB`)
+  - SHA-256: `2bcb8d1143001e54875281f27b1e5e72412cd31eec3527474a916602e4b85a7d`
+- **Unpacked Packaged App:** `release/win-unpacked/Termi.exe` (verified via live packaged smoke test)
+- **Checksums:** `release/SHA256SUMS.txt`
+- **SBOM & Compliance:** `reports/sbom.cdx.json` (454 components), `THIRD_PARTY_NOTICES.md`, `PRIVACY.md`, `SECURITY.md`, `INSTALL.md`, `CHANGELOG.md`, `reports/FINAL_AUDIT.md`.
 
-## 3. Next Milestone (Phase 3 — Workflows, Tool Store, Environments, Git, SSH & GPG)
-1. Implement **Automation Studio** with explicit command preview and mandatory user approval (never auto-executing imported workflows).
-2. Implement **Project DNA**, **Environment/Runtime Manager**, **Library Manager**, and **Developer Tool Store** using read-only discovery + explicitly confirmed mutations.
-3. Implement **Git Center**, **SSH Manager**, and **GPG Manager** leveraging Phase 1's `CredentialVaultService` (`safeStorage`) and OS agent forwarding without exposing private key material.
-4. Execute `.github/workflows/ci.yml` on macOS (`macos-14`, `macos-15-intel`) and Ubuntu (`ubuntu-24.04`) runners to verify Unix PTY and Bash/Zsh/Fish integration end to end.
+## 3. Remaining Release Blockers (Honest Status)
+1. **Cross-Platform CI (`HIGH`):** macOS (`arm64`/`x64`) and Ubuntu `24.04` builds, GUI smoke tests, and packaging have not been executed yet because this host is Windows 11 x64 and remote push was not authorized.
+2. **Code Signing, Notarization & MSIX (`HIGH`):** Production Authenticode certificate, Apple Developer ID + `notarytool` notarization, and Microsoft Store Publisher/MSIX WACK certification require explicit user authorization and credentials.
+3. **Clean-VM Installer QA (`MEDIUM`):** `Termi-0.1.0-win-x64-setup-unsigned-rc.exe` install → launch → uninstall should be verified in a clean Windows 11 VM before distributing externally.
+4. **Post-RC Hardening (`MEDIUM`):** Migrate `zod` to `>=4.6.6`, evaluate `electron@42+` with Electron Fuses across all 3 OSes, profile idle RAM (`369.5 MB` vs `200 MB` target), and build out-of-process `UtilityProcess` sandboxing before enabling third-party plugins.
+
+## 4. Recommended Next Steps
+1. Authorize pushing `C:\termi` to GitHub and trigger `.github/workflows/ci.yml` across Windows, macOS (`macos-14`, `macos-15-intel`), and Ubuntu `24.04`.
+2. Run a clean-VM Windows NSIS install/uninstall QA pass and confirm zero modification to Windows Terminal or `HKCU:\Console\%%Startup`.
+3. Provision official signing certificates and complete trademark/store-name reservation for "Termi" (`dev.termi.desktop`) prior to GA publication.

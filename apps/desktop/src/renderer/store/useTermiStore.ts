@@ -53,6 +53,7 @@ export interface TermiStoreState {
   commandPaletteOpen: boolean;
   settingsOpen: boolean;
   settingsTab: 'appearance' | 'terminal' | 'intellisense' | 'security' | 'diagnostics';
+  activeView: 'terminal' | 'commands' | 'workflows' | 'devtools' | 'ai-hub';
   statusBanner: string | null;
 
   initialize: () => Promise<void>;
@@ -77,6 +78,9 @@ export interface TermiStoreState {
 
   setCommandPaletteOpen: (open: boolean) => void;
   setSettingsOpen: (open: boolean, tab?: TermiStoreState['settingsTab']) => void;
+  setActiveView: (view: TermiStoreState['activeView']) => void;
+  insertCommandIntoTerminal: (command: string) => void;
+  launchCommandInNewTab: (command: string, cwd?: string) => Promise<void>;
   openSearchForActivePane: () => void;
   closeSearch: () => void;
   setStatusBanner: (msg: string | null) => void;
@@ -282,6 +286,7 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
   commandPaletteOpen: false,
   settingsOpen: false,
   settingsTab: 'appearance',
+  activeView: 'terminal',
   statusBanner: null,
 
   getActiveTheme: () => resolveThemeFromState(get()),
@@ -872,8 +877,52 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
       applyThemeCssVariables(nextTheme, get().settings);
       terminalManager.applyThemeAndSettings(nextTheme, get().settings);
       const sess = get().getActiveSession();
-      if (sess) requestAnimationFrame(() => terminalManager.focus(sess.sessionId));
+      if (sess && get().activeView === 'terminal') {
+        requestAnimationFrame(() => terminalManager.focus(sess.sessionId));
+      }
     }
+  },
+
+  setActiveView: (view) => {
+    set({ activeView: view });
+    if (view === 'terminal') {
+      const sess = get().getActiveSession();
+      if (sess) {
+        requestAnimationFrame(() => {
+          terminalManager.fit(sess.sessionId);
+          terminalManager.focus(sess.sessionId);
+        });
+      }
+    } else {
+      useIntelliSenseStore.getState().dismiss();
+    }
+  },
+
+  insertCommandIntoTerminal: (command) => {
+    const clean = command.replace(/[\r\n]+/g, ' ').trim();
+    if (!clean) return;
+    set({ activeView: 'terminal' });
+    const sess = get().getActiveSession();
+    if (!sess) return;
+    // Insert text into prompt WITHOUT trailing CR/LF (never auto-executes)
+    void window.termi.pty.write(sess.sessionId, clean);
+    requestAnimationFrame(() => {
+      terminalManager.fit(sess.sessionId);
+      terminalManager.focus(sess.sessionId);
+    });
+  },
+
+  launchCommandInNewTab: async (command, cwd) => {
+    const clean = command.replace(/[\r\n]+/g, ' ').trim();
+    if (!clean) return;
+    set({ activeView: 'terminal' });
+    await get().createTab({ cwd });
+    const sess = get().getActiveSession();
+    if (!sess) return;
+    setTimeout(() => {
+      void window.termi.pty.write(sess.sessionId, `${clean}\r`);
+      terminalManager.focus(sess.sessionId);
+    }, 650);
   },
 
   openSearchForActivePane: () => {

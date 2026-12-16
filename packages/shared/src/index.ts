@@ -5,5 +5,6 @@ export * from './themes/presets.js';
 export * from './intellisense/contracts.js';
 export * from './intellisense/osc-parser.js';
 export * from './security/policies.js';
+export * from './security/update-integrity.js';
 export * from './extensions/contracts.js';
 export * from './ipc/schemas.js';

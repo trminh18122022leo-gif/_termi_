@@ -207,3 +207,34 @@ export function parseAndValidateThemeJson(rawJson: string): ThemeValidationResul
     warnings: [],
   };
 }
+
+/**
+ * Generates a read-only Windows Terminal color scheme JSON snippet for manual export.
+ * Termi NEVER writes to or modifies external Windows Terminal configuration files.
+ */
+export function exportThemeToWindowsTerminalScheme(theme: TermiTheme): string {
+  const scheme = {
+    name: `Termi — ${theme.meta.name}`,
+    background: theme.terminal.background,
+    foreground: theme.terminal.foreground,
+    cursorColor: theme.terminal.cursor,
+    selectionBackground: theme.terminal.selectionBackground.slice(0, 7),
+    black: theme.terminal.ansi.black,
+    red: theme.terminal.ansi.red,
+    green: theme.terminal.ansi.green,
+    yellow: theme.terminal.ansi.yellow,
+    blue: theme.terminal.ansi.blue,
+    purple: theme.terminal.ansi.magenta,
+    cyan: theme.terminal.ansi.cyan,
+    white: theme.terminal.ansi.white,
+    brightBlack: theme.terminal.ansi.brightBlack,
+    brightRed: theme.terminal.ansi.brightRed,
+    brightGreen: theme.terminal.ansi.brightGreen,
+    brightYellow: theme.terminal.ansi.brightYellow,
+    brightBlue: theme.terminal.ansi.brightBlue,
+    brightPurple: theme.terminal.ansi.brightMagenta,
+    brightCyan: theme.terminal.ansi.brightCyan,
+    brightWhite: theme.terminal.ansi.brightWhite,
+  };
+  return JSON.stringify(scheme, null, 2);
+}

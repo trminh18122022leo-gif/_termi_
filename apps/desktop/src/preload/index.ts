@@ -7,9 +7,41 @@ import {
   type ShellProfile,
   type TerminalSessionInfo,
   type TermiTheme,
+  type UpdateIntegrityStatus,
   type UserSettings,
 } from '@termi/shared';
 import type { KeyboardConventions, WindowBehaviorConfig, DefaultTerminalPolicyInfo } from '@termi/platform';
+import type {
+  ApprovalChallenge,
+  AuditRecord,
+  CommandInspectionResult,
+  CommandLibraryEntry,
+  CommandTranslationResult,
+  ErrorDoctorDiagnosis,
+  ExecutionResult,
+  FavoriteCommand,
+  GitRepositoryOverview,
+  GpgOverview,
+  ListeningPortEntry,
+  LocalAgentStatus,
+  LocalProcessEntry,
+  McpDiscoveryReport,
+  PackageEntry,
+  PackageManagerId,
+  PackageManagerStatus,
+  PathDiagnosticEntry,
+  ProjectDnaReport,
+  PromptTemplate,
+  RuntimeInfo,
+  SafeFilePreview,
+  SkillsAndPluginsReport,
+  SshOverview,
+  ToolCollection,
+  WorkflowDefinition,
+  WorkflowExecutionPreview,
+  WorkflowRunRecord,
+  WorkspaceFileEntry,
+} from '@termi/ecosystem';
 
 export interface AppInfoResponse {
   name: string;
@@ -57,6 +89,7 @@ export interface SecurityStatusResponse {
     policyNote: string;
   };
   defaultTerminalPolicy: DefaultTerminalPolicyInfo;
+  updateIntegrity: UpdateIntegrityStatus;
   sandboxEnabled: boolean;
   contextIsolationEnabled: boolean;
   nodeIntegrationDisabled: boolean;
@@ -177,6 +210,126 @@ export interface TermiPreloadApi {
     clearHistory(): Promise<{ ok: boolean; entryCount: number }>;
     getMetrics(): Promise<IntelliSenseMetricsResponse>;
   };
+  ecosystem: {
+    commands: {
+      search(query?: string, category?: string): Promise<{ entries: CommandLibraryEntry[] }>;
+      inspect(commandLine: string, shellKind?: string): Promise<CommandInspectionResult>;
+      translate(commandLine: string, targetShell: 'pwsh' | 'bash' | 'cmd'): Promise<CommandTranslationResult>;
+      diagnoseError(errorText: string, exitCode?: number | null): Promise<ErrorDoctorDiagnosis>;
+      listFavorites(): Promise<{ favorites: FavoriteCommand[] }>;
+      addFavorite(title: string, command: string, tags?: string[]): Promise<{ ok: boolean; favorite?: FavoriteCommand; error?: string }>;
+      removeFavorite(id: string): Promise<{ ok: boolean }>;
+    };
+    devtools: {
+      getManagers(forceRefresh?: boolean): Promise<{
+        managers: PackageManagerStatus[];
+        collections: ToolCollection[];
+        pathDiagnostics: { entries: PathDiagnosticEntry[]; missingCount: number; duplicateCount: number };
+      }>;
+      listInstalled(managerId: PackageManagerId, limit?: number): Promise<{ ok: boolean; packages: PackageEntry[]; error?: string }>;
+      searchPackages(managerId: PackageManagerId, query: string): Promise<{ ok: boolean; packages: PackageEntry[]; error?: string }>;
+      previewPackageOp(req: {
+        managerId: PackageManagerId;
+        operation: 'install' | 'upgrade' | 'uninstall';
+        packageId: string;
+        cwd?: string;
+      }): Promise<{ ok: true; challenge: ApprovalChallenge } | { ok: false; error: string }>;
+      executePackageOp(req: {
+        managerId: PackageManagerId;
+        operation: 'install' | 'upgrade' | 'uninstall';
+        packageId: string;
+        cwd?: string;
+        approvalToken: string;
+      }): Promise<ExecutionResult>;
+      getEnvironments(cwd?: string, forceRefresh?: boolean): Promise<{ runtimes: RuntimeInfo[]; projectDna: ProjectDnaReport }>;
+      exportManifest(cwd?: string): Promise<{ json: string }>;
+      listDir(rootDir: string, relPath?: string): Promise<{ ok: boolean; cwd: string; entries: WorkspaceFileEntry[]; error?: string }>;
+      previewFile(rootDir: string, relPath: string): Promise<SafeFilePreview>;
+      listPorts(): Promise<{ ok: boolean; ports: ListeningPortEntry[]; error?: string }>;
+      listProcesses(): Promise<{ ok: boolean; processes: LocalProcessEntry[]; error?: string }>;
+    };
+    workflows: {
+      list(): Promise<{
+        workflows: WorkflowDefinition[];
+        history: WorkflowRunRecord[];
+        recording: { recording: boolean; commands: Array<{ command: string; cwd: string; timestamp: number }> };
+      }>;
+      save(wf: WorkflowDefinition): Promise<{ ok: boolean; workflow?: WorkflowDefinition; errors: string[] }>;
+      delete(id: string): Promise<{ ok: boolean }>;
+      importJson(rawJson: string): Promise<{ ok: boolean; workflow?: WorkflowDefinition; errors: string[] }>;
+      exportJson(id: string): Promise<{ json: string | null }>;
+      prepare(workflowId: string, cwd?: string, inputParams?: Record<string, string>): Promise<
+        { ok: true; preview: WorkflowExecutionPreview } | { ok: false; error: string }
+      >;
+      execute(req: {
+        workflowId: string;
+        cwd?: string;
+        inputParams?: Record<string, string>;
+        approvalToken: string;
+      }): Promise<{ ok: boolean; run?: WorkflowRunRecord; error?: string }>;
+      cancel(runId: string): Promise<{ ok: boolean }>;
+      setRecording(enabled: boolean): Promise<{ recording: boolean; count: number }>;
+      saveRecorded(name: string): Promise<{ ok: boolean; workflow?: WorkflowDefinition; errors: string[] }>;
+    };
+    identity: {
+      sshOverview(): Promise<SshOverview>;
+      sshPreviewKeygen(req: { keyName: string; comment: string; algorithm?: 'ed25519' | 'rsa' }): Promise<
+        { ok: true; challenge: ApprovalChallenge; targetPath: string } | { ok: false; error: string }
+      >;
+      sshExecuteKeygen(req: {
+        keyName: string;
+        comment: string;
+        algorithm?: 'ed25519' | 'rsa';
+        passphrase?: string;
+        approvalToken: string;
+      }): Promise<{ ok: boolean; publicKeyPath?: string; error?: string }>;
+      gpgOverview(): Promise<GpgOverview>;
+      gpgExportPublic(fingerprint: string): Promise<{ ok: boolean; armoredPublicKey?: string; error?: string }>;
+      gitInspect(cwd?: string): Promise<GitRepositoryOverview>;
+      gitPreviewSigning(req: {
+        repoRoot: string;
+        format: 'openpgp' | 'ssh';
+        signingKey: string;
+        enableCommitSigning: boolean;
+      }): Promise<{ ok: true; challenge: ApprovalChallenge; commands: string[][] } | { ok: false; error: string }>;
+      gitApplySigning(req: {
+        repoRoot: string;
+        format: 'openpgp' | 'ssh';
+        signingKey: string;
+        enableCommitSigning: boolean;
+        approvalToken: string;
+      }): Promise<{ ok: boolean; error?: string }>;
+    };
+    ai: {
+      overview(cwd?: string, forceRefresh?: boolean): Promise<{
+        agents: LocalAgentStatus[];
+        prompts: PromptTemplate[];
+        mcp: McpDiscoveryReport;
+        skillsAndPlugins: SkillsAndPluginsReport;
+        auditRecords: AuditRecord[];
+      }>;
+      addPrompt(title: string, prompt: string, category?: PromptTemplate['category']): Promise<{ ok: boolean; template?: PromptTemplate; error?: string }>;
+      removePrompt(id: string): Promise<{ ok: boolean }>;
+      draftWorkflow(goal: string, cwd?: string): Promise<{
+        sourceLabel: string;
+        draft: WorkflowDefinition;
+        reviewNote: string;
+      }>;
+      mcpPreviewRegister(req: { projectCwd: string; serverName: string; command: string; args: string[] }): Promise<
+        { ok: true; challenge: ApprovalChallenge } | { ok: false; error: string }
+      >;
+      mcpApplyRegister(req: {
+        projectCwd: string;
+        serverName: string;
+        command: string;
+        args: string[];
+        approvalToken: string;
+      }): Promise<{ ok: boolean; filePath?: string; error?: string }>;
+    };
+    audit: {
+      list(): Promise<{ records: AuditRecord[] }>;
+    };
+  };
 }
 
 function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
@@ -240,6 +393,63 @@ const api: TermiPreloadApi = {
     query: (req) => ipcRenderer.invoke(IPC_CHANNELS.INTELLISENSE_QUERY, req),
     clearHistory: () => ipcRenderer.invoke(IPC_CHANNELS.INTELLISENSE_CLEAR_HISTORY),
     getMetrics: () => ipcRenderer.invoke(IPC_CHANNELS.INTELLISENSE_GET_METRICS),
+  },
+  ecosystem: {
+    commands: {
+      search: (query = '', category) => ipcRenderer.invoke('termi:eco:commands:search', { query, category }),
+      inspect: (commandLine, shellKind = 'pwsh') => ipcRenderer.invoke('termi:eco:commands:inspect', { commandLine, shellKind }),
+      translate: (commandLine, targetShell) => ipcRenderer.invoke('termi:eco:commands:translate', { commandLine, targetShell }),
+      diagnoseError: (errorText, exitCode) => ipcRenderer.invoke('termi:eco:commands:diagnoseError', { errorText, exitCode }),
+      listFavorites: () => ipcRenderer.invoke('termi:eco:commands:listFavorites'),
+      addFavorite: (title, command, tags) => ipcRenderer.invoke('termi:eco:commands:addFavorite', { title, command, tags }),
+      removeFavorite: (id) => ipcRenderer.invoke('termi:eco:commands:removeFavorite', { id }),
+    },
+    devtools: {
+      getManagers: (forceRefresh) => ipcRenderer.invoke('termi:eco:devtools:managers', { forceRefresh }),
+      listInstalled: (managerId, limit) => ipcRenderer.invoke('termi:eco:devtools:listInstalled', { managerId, limit }),
+      searchPackages: (managerId, query) => ipcRenderer.invoke('termi:eco:devtools:searchPackages', { managerId, query }),
+      previewPackageOp: (req) => ipcRenderer.invoke('termi:eco:devtools:previewPackageOp', req),
+      executePackageOp: (req) => ipcRenderer.invoke('termi:eco:devtools:executePackageOp', req),
+      getEnvironments: (cwd, forceRefresh) => ipcRenderer.invoke('termi:eco:devtools:environments', { cwd, forceRefresh }),
+      exportManifest: (cwd) => ipcRenderer.invoke('termi:eco:devtools:exportManifest', { cwd }),
+      listDir: (rootDir, relPath = '') => ipcRenderer.invoke('termi:eco:workspace:listDir', { rootDir, relPath }),
+      previewFile: (rootDir, relPath) => ipcRenderer.invoke('termi:eco:workspace:previewFile', { rootDir, relPath }),
+      listPorts: () => ipcRenderer.invoke('termi:eco:workspace:ports'),
+      listProcesses: () => ipcRenderer.invoke('termi:eco:workspace:processes'),
+    },
+    workflows: {
+      list: () => ipcRenderer.invoke('termi:eco:workflows:list'),
+      save: (wf) => ipcRenderer.invoke('termi:eco:workflows:save', wf),
+      delete: (id) => ipcRenderer.invoke('termi:eco:workflows:delete', { id }),
+      importJson: (rawJson) => ipcRenderer.invoke('termi:eco:workflows:importJson', { rawJson }),
+      exportJson: (id) => ipcRenderer.invoke('termi:eco:workflows:exportJson', { id }),
+      prepare: (workflowId, cwd, inputParams) => ipcRenderer.invoke('termi:eco:workflows:prepare', { workflowId, cwd, inputParams }),
+      execute: (req) => ipcRenderer.invoke('termi:eco:workflows:execute', req),
+      cancel: (runId) => ipcRenderer.invoke('termi:eco:workflows:cancel', { runId }),
+      setRecording: (enabled) => ipcRenderer.invoke('termi:eco:workflows:setRecording', { enabled }),
+      saveRecorded: (name) => ipcRenderer.invoke('termi:eco:workflows:saveRecorded', { name }),
+    },
+    identity: {
+      sshOverview: () => ipcRenderer.invoke('termi:eco:identity:sshOverview'),
+      sshPreviewKeygen: (req) => ipcRenderer.invoke('termi:eco:identity:sshPreviewKeygen', req),
+      sshExecuteKeygen: (req) => ipcRenderer.invoke('termi:eco:identity:sshExecuteKeygen', req),
+      gpgOverview: () => ipcRenderer.invoke('termi:eco:identity:gpgOverview'),
+      gpgExportPublic: (fingerprint) => ipcRenderer.invoke('termi:eco:identity:gpgExportPublic', { fingerprint }),
+      gitInspect: (cwd) => ipcRenderer.invoke('termi:eco:identity:gitInspect', { cwd }),
+      gitPreviewSigning: (req) => ipcRenderer.invoke('termi:eco:identity:gitPreviewSigning', req),
+      gitApplySigning: (req) => ipcRenderer.invoke('termi:eco:identity:gitApplySigning', req),
+    },
+    ai: {
+      overview: (cwd, forceRefresh) => ipcRenderer.invoke('termi:eco:ai:overview', { cwd, forceRefresh }),
+      addPrompt: (title, prompt, category) => ipcRenderer.invoke('termi:eco:ai:addPrompt', { title, prompt, category }),
+      removePrompt: (id) => ipcRenderer.invoke('termi:eco:ai:removePrompt', { id }),
+      draftWorkflow: (goal, cwd) => ipcRenderer.invoke('termi:eco:ai:draftWorkflow', { goal, cwd }),
+      mcpPreviewRegister: (req) => ipcRenderer.invoke('termi:eco:ai:mcpPreviewRegister', req),
+      mcpApplyRegister: (req) => ipcRenderer.invoke('termi:eco:ai:mcpApplyRegister', req),
+    },
+    audit: {
+      list: () => ipcRenderer.invoke('termi:eco:audit:list'),
+    },
   },
 };
 

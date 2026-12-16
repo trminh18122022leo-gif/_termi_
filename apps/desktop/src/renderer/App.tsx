@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import { Minimize2 } from 'lucide-react';
 import { useTermiStore } from './store/useTermiStore.js';
 import { TitleBar } from './components/TitleBar.js';
@@ -8,6 +8,11 @@ import { StatusBar } from './components/StatusBar.js';
 import { CommandPalette } from './components/CommandPalette.js';
 import { SettingsModal } from './components/SettingsModal.js';
 
+const CommandsView = lazy(() => import('./views/CommandsView.js'));
+const WorkflowsView = lazy(() => import('./views/WorkflowsView.js'));
+const DevToolsView = lazy(() => import('./views/DevToolsView.js'));
+const AiHubView = lazy(() => import('./views/AiHubView.js'));
+
 export const App: React.FC = () => {
   const initialize = useTermiStore((s) => s.initialize);
   const initialized = useTermiStore((s) => s.initialized);
@@ -15,6 +20,7 @@ export const App: React.FC = () => {
   const tabs = useTermiStore((s) => s.tabs);
   const activeTabId = useTermiStore((s) => s.activeTabId);
   const settings = useTermiStore((s) => s.settings);
+  const activeView = useTermiStore((s) => s.activeView);
 
   const createTab = useTermiStore((s) => s.createTab);
   const splitActivePane = useTermiStore((s) => s.splitActivePane);
@@ -28,6 +34,10 @@ export const App: React.FC = () => {
   useEffect(() => {
     void initialize();
   }, [initialize]);
+
+  useEffect(() => {
+    document.documentElement.lang = settings.locale ?? 'en';
+  }, [settings.locale]);
 
   // Global keyboard shortcuts (never intercept IME composition)
   useEffect(() => {
@@ -153,7 +163,7 @@ export const App: React.FC = () => {
         <Sidebar />
         <main className="termi-viewport" aria-label="Terminal Workspace">
           {tabs.map((tab) => {
-            const isVisible = tab.id === activeTabId;
+            const isVisible = activeView === 'terminal' && tab.id === activeTabId;
             return (
               <div
                 key={tab.id}
@@ -173,6 +183,15 @@ export const App: React.FC = () => {
               </div>
             );
           })}
+
+          {activeView !== 'terminal' && (
+            <Suspense fallback={<div className="termi-module-loading">Loading view...</div>}>
+              {activeView === 'commands' && <CommandsView />}
+              {activeView === 'workflows' && <WorkflowsView />}
+              {activeView === 'devtools' && <DevToolsView />}
+              {activeView === 'ai-hub' && <AiHubView />}
+            </Suspense>
+          )}
         </main>
       </div>
 

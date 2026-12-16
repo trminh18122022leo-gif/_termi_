@@ -1,5 +1,8 @@
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { app, ipcMain, nativeTheme, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import {
+  evaluateUpdateIntegrityPolicy,
   IPC_CHANNELS,
   IntelliSenseQueryRequestSchema,
   OpenExternalUrlSchema,
@@ -41,7 +44,12 @@ export function registerIpcHandlers(deps: {
   getDiscoveredShells: () => Promise<ShellProfile[]>;
   startupTimings: StartupTimings;
   devServerUrl?: string;
+  rendererHtmlPath?: string;
 }): void {
+  const expectedFileOriginPrefix = deps.rendererHtmlPath
+    ? pathToFileURL(path.dirname(deps.rendererHtmlPath)).href
+    : 'file://';
+
   const validateSender = (event: IpcMainInvokeEvent): void => {
     const win = deps.getMainWindow();
     if (!win || win.isDestroyed() || event.sender !== win.webContents) {
@@ -52,7 +60,7 @@ export function registerIpcHandlers(deps: {
       if (!frameUrl.startsWith(deps.devServerUrl)) {
         throw new Error(`Unauthorized IPC origin: ${frameUrl}`);
       }
-    } else if (!frameUrl.startsWith('file://')) {
+    } else if (!frameUrl.startsWith(expectedFileOriginPrefix)) {
       throw new Error(`Unauthorized IPC origin: ${frameUrl}`);
     }
   };
@@ -230,6 +238,11 @@ export function registerIpcHandlers(deps: {
   handle(IPC_CHANNELS.SECURITY_GET_STATUS, () => ({
     credentialProtection: deps.credentialVault.getStatus(),
     defaultTerminalPolicy: deps.platform.getDefaultTerminalPolicy(),
+    updateIntegrity: evaluateUpdateIntegrityPolicy({
+      isPackaged: app.isPackaged,
+      isSignedBuild: false,
+      isWindowsStore: Boolean((process as NodeJS.Process & { windowsStore?: boolean }).windowsStore),
+    }),
     sandboxEnabled: true,
     contextIsolationEnabled: true,
     nodeIntegrationDisabled: true,

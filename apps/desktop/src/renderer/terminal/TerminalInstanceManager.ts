@@ -618,25 +618,7 @@ export class TerminalInstanceManager {
     const wantWebgl = preference !== 'dom';
 
     if (!wantWebgl) {
-      managed.imageAddonRequested = false;
-    managed.ligaturesAddonRequested = false;
-    if (managed.imageAddon) {
-      try {
-        managed.imageAddon.dispose();
-      } catch {
-        // Ignore
-      }
-      managed.imageAddon = null;
-    }
-    if (managed.ligaturesAddon) {
-      try {
-        managed.ligaturesAddon.dispose();
-      } catch {
-        // Ignore
-      }
-      managed.ligaturesAddon = null;
-    }
-    if (managed.webglAddon) {
+      if (managed.webglAddon) {
         try {
           managed.webglAddon.dispose();
         } catch {
@@ -649,24 +631,6 @@ export class TerminalInstanceManager {
       return;
     }
 
-    managed.imageAddonRequested = false;
-    managed.ligaturesAddonRequested = false;
-    if (managed.imageAddon) {
-      try {
-        managed.imageAddon.dispose();
-      } catch {
-        // Ignore
-      }
-      managed.imageAddon = null;
-    }
-    if (managed.ligaturesAddon) {
-      try {
-        managed.ligaturesAddon.dispose();
-      } catch {
-        // Ignore
-      }
-      managed.ligaturesAddon = null;
-    }
     if (managed.webglAddon) {
       this.engineChangeListener?.(managed.sessionId, 'webgl');
       return;

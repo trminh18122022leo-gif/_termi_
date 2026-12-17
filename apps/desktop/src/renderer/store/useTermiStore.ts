@@ -607,11 +607,9 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
               !session.isSecretInput &&
               session.shellIntegrationActive
           );
-          const { state: nextBuf, shouldQuery, triggerChar } = commandBufferTracker.applyUserInput(
-            sessionId,
-            data,
-            eligiblePrompt
-          );
+          const { state: nextBuf, shouldQuery, triggerChar, ignored } =
+            commandBufferTracker.applyUserInput(sessionId, data, eligiblePrompt);
+          if (ignored) return;
           if (
             state.settings.intellisense.mode === 'off' ||
             !shouldQuery ||
@@ -747,7 +745,7 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
         ) {
           commandBufferTracker.onExecutionStarted(meta.sessionId);
           useIntelliSenseStore.getState().dismiss(meta.sessionId);
-        } else if (meta.promptState === 'command') {
+        } else if (meta.promptState === 'command' || meta.osc133Marker === 'B') {
           commandBufferTracker.onPromptReady(meta.sessionId);
           useIntelliSenseStore.getState().dismiss(meta.sessionId);
         }

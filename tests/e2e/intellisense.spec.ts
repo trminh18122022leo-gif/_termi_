@@ -206,7 +206,16 @@ test.describe('Termi Phase 2 IntelliSense Live Electron Acceptance Suite', () =>
     await page.keyboard.press('Control+c');
     await page.waitForTimeout(150);
     await waitForPtySubstring(page, sessionId, '.exit\r', path.basename(projectDir));
-    await page.waitForTimeout(500);
+    await expect
+      .poll(
+        async () => {
+          const { sessions } = await page.evaluate(() => window.termi.pty.list());
+          return sessions.find((s) => s.sessionId === sessionId)?.promptState;
+        },
+        { timeout: 5000 }
+      )
+      .toBe('command');
+    await page.waitForTimeout(250);
 
     // 3. Verify Settings -> IntelliSense tab UI & capture screenshot
     await page.click('[data-testid="btn-settings"]');

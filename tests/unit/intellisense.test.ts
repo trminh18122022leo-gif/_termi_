@@ -4,6 +4,10 @@ import {
   evaluateIntelliSenseEligibility,
   type ShellInputContext,
 } from '../../packages/shared/src/index.js';
+import {
+  CommandBufferTracker,
+  isTerminalProtocolResponse,
+} from '../../apps/desktop/src/renderer/intellisense/CommandBufferTracker.js';
 
 describe('IntelliSense Shell Integration Architecture (OSC 133/633 & Eligibility)', () => {
   it('parses OSC 133/633 prompt, CWD, exit code, and command line markers', () => {
@@ -103,5 +107,43 @@ describe('IntelliSense Shell Integration Architecture (OSC 133/633 & Eligibility
       evaluateIntelliSenseEligibility(altCtx, { intelliSenseEnabled: true, modalOpen: false })
         .suspendReason
     ).toBe('alternate-screen');
+  });
+
+  it('ignores terminal protocol responses without poisoning CommandBufferTracker confidence', () => {
+    expect(isTerminalProtocolResponse('\x1b[I')).toBe(true);
+    expect(isTerminalProtocolResponse('\x1b[O')).toBe(true);
+    expect(isTerminalProtocolResponse('\x1b[14;32R')).toBe(true);
+    expect(isTerminalProtocolResponse('\x1b[?1;2c')).toBe(true);
+    expect(isTerminalProtocolResponse('\x1b[0n')).toBe(true);
+    expect(isTerminalProtocolResponse('\x1b[?1004;1$y')).toBe(true);
+    expect(isTerminalProtocolResponse('\x1b]11;rgb:1010/1212/1616\x1b\\')).toBe(true);
+    expect(isTerminalProtocolResponse('\x1b[O\x1b[I')).toBe(true);
+
+    const tracker = new CommandBufferTracker();
+    tracker.onPromptReady('s1');
+
+    for (const proto of ['\x1b[O', '\x1b[14;32R', '\x1b[I']) {
+      const res = tracker.applyUserInput('s1', proto, true);
+      expect(res.ignored).toBe(true);
+      expect(res.shouldQuery).toBe(false);
+      expect(res.state.confidence).toBe('authoritative');
+    }
+
+    let lastRes = tracker.applyUserInput('s1', 'd', true);
+    for (const ch of 'ocker co') {
+      lastRes = tracker.applyUserInput('s1', ch, true);
+    }
+    expect(lastRes.state.line).toBe('docker co');
+    expect(lastRes.state.confidence).toBe('authoritative');
+    expect(lastRes.shouldQuery).toBe(true);
+
+    const realAlt = tracker.applyUserInput('s1', '\x1bb', true);
+    expect(realAlt.ignored).toBeUndefined();
+    expect(realAlt.state.confidence).toBe('uncertain');
+
+    tracker.onPromptReady('s1');
+    const standaloneEsc = tracker.applyUserInput('s1', '\x1b', true);
+    expect(standaloneEsc.ignored).toBeUndefined();
+    expect(standaloneEsc.state.confidence).toBe('uncertain');
   });
 });

@@ -1,6 +1,18 @@
 import type { CompletionItem } from '@termi/shared';
 import { computeInsertionEdit } from '@termi/intellisense/parser';
 
+const TERMINAL_PROTOCOL_RESPONSE_RE =
+  /^(?:\x1b\[[IO]|\x1b\[\??\d+;\d+R|\x1b\[0n|\x1b\[[?>=]?[\d;]*c|\x1b\[\??\d+;\d+\$y|\x1b\]\d+;[^\x07\x1b]*(?:\x07|\x1b\\)|\x1bP(?:>\||[01]\+r)[^\x1b]*\x1b\\|\x1b\[[468];\d+;\d+t)+$/;
+
+/**
+ * Identifies automated terminal emulator protocol responses (focus reporting,
+ * cursor position reports, DA/DECRPM, OSC color replies, DCS replies) that
+ * xterm.js emits through `onData` and must NEVER taint shell command tracking.
+ */
+export function isTerminalProtocolResponse(data: string): boolean {
+  return data.length > 0 && TERMINAL_PROTOCOL_RESPONSE_RE.test(data);
+}
+
 export type BufferConfidence = 'authoritative' | 'uncertain';
 
 export interface TrackedBufferState {
@@ -86,7 +98,10 @@ export class CommandBufferTracker {
     sessionId: string,
     data: string,
     eligiblePrompt: boolean
-  ): { state: TrackedBufferState; shouldQuery: boolean; triggerChar?: string } {
+  ): { state: TrackedBufferState; shouldQuery: boolean; triggerChar?: string; ignored?: boolean } {
+    if (isTerminalProtocolResponse(data)) {
+      return { state: this.getState(sessionId), shouldQuery: false, ignored: true };
+    }
     if (!eligiblePrompt) {
       const next = this.onExecutionStarted(sessionId);
       return { state: next, shouldQuery: false };

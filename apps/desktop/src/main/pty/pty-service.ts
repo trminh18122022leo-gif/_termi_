@@ -121,14 +121,30 @@ export class PtyService {
       ...(options.deepPsReadLineSync ? { TERMI_DEEP_PSREADLINE: '1' } : {}),
     });
 
-    const ptyProc = pty.spawn(executable, spawnArgs, {
+    const basePtyOpts = {
       name: 'xterm-256color',
       cols: options.cols,
       rows: options.rows,
       cwd: resolvedCwd,
       env,
-      useConpty: process.platform === 'win32' ? true : undefined,
-    });
+    };
+    let ptyProc: pty.IPty;
+    if (process.platform === 'win32') {
+      try {
+        ptyProc = pty.spawn(executable, spawnArgs, {
+          ...basePtyOpts,
+          useConpty: true,
+          useConptyDll: true,
+        });
+      } catch {
+        ptyProc = pty.spawn(executable, spawnArgs, {
+          ...basePtyOpts,
+          useConpty: true,
+        });
+      }
+    } else {
+      ptyProc = pty.spawn(executable, spawnArgs, basePtyOpts);
+    }
 
     const info: TerminalSessionInfo = {
       sessionId,

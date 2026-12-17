@@ -105,7 +105,7 @@ $uninstallerExe = Join-Path $installDir "Uninstall Termi.exe"
 $startMenuLnk = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Termi.lnk"
 $uninstallReg = Get-ChildItem "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall" -ErrorAction SilentlyContinue |
   ForEach-Object { Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue } |
-  Where-Object { $_.DisplayName -eq "Termi" } |
+  Where-Object { ($_.DisplayName -eq "Termi" -or $_.DisplayName -like "Termi *") } |
   Select-Object -First 1
 
 if ((Test-Path $installedExe) -and (Test-Path $uninstallerExe) -and ($null -ne $uninstallReg)) {
@@ -140,8 +140,15 @@ if ($stillRunning -and $leaked.Count -eq 0) {
 }
 
 # Step 5: Unattended uninstall + zero residue + zero diff in Windows Terminal / Console\%%Startup
-$uninstProc = Start-Process -FilePath $uninstallerExe -ArgumentList "/S" -Wait -PassThru
-Start-Sleep -Seconds 3
+$uninstProc = Start-Process -FilePath $uninstallerExe -ArgumentList "/currentuser", "/S" -Wait -PassThru
+for ($i = 0; $i -lt 15; $i++) {
+  $stillReg = Get-ChildItem "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall" -ErrorAction SilentlyContinue |
+    ForEach-Object { Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue } |
+    Where-Object { $_.DisplayName -eq "Termi" -or $_.DisplayName -like "Termi *" } |
+    Select-Object -First 1
+  if ((-not (Test-Path $installedExe)) -and ($null -eq $stillReg)) { break }
+  Start-Sleep -Seconds 1
+}
 
 $afterConsole = Get-ConsoleStartupSnapshot
 $afterWt = Get-WindowsTerminalSettingsHash
@@ -151,7 +158,7 @@ $exeRemoved = -not (Test-Path $installedExe)
 $lnkRemoved = -not (Test-Path $startMenuLnk)
 $regAfter = Get-ChildItem "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall" -ErrorAction SilentlyContinue |
   ForEach-Object { Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue } |
-  Where-Object { $_.DisplayName -eq "Termi" } |
+  Where-Object { ($_.DisplayName -eq "Termi" -or $_.DisplayName -like "Termi *") } |
   Select-Object -First 1
 $regRemoved = ($null -eq $regAfter)
 
@@ -161,7 +168,7 @@ if ($uninstProc.ExitCode -eq 0 -and $exeRemoved -and $lnkRemoved -and $regRemove
   Add-StepResult "silent-uninstall-and-residue" "FAIL" "exit=$($uninstProc.ExitCode) exeRemoved=$exeRemoved lnkRemoved=$lnkRemoved regRemoved=$regRemoved consoleMatch=$consoleMatch wtMatch=$wtMatch"
 }
 
-$allPass = ($steps | Where-Object { $_.status -ne "PASS" }).Count -eq 0
+$allPass = @($steps | Where-Object { $_.status -ne "PASS" }).Count -eq 0
 $result = [ordered]@{
   mode          = "clean-vm-full"
   timestamp     = (Get-Date).ToString("o")
@@ -180,3 +187,5 @@ $result | ConvertTo-Json -Depth 6 | Out-File -Encoding utf8 -FilePath $ReportOut
 $result | ConvertTo-Json -Depth 6
 
 if (-not $allPass) { exit 1 }
+
+

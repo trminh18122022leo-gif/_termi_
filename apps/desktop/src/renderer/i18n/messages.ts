@@ -87,6 +87,17 @@ export interface UiMessages {
     nativePty: string;
     changeTheme: string;
   };
+  activity: {
+    download: string;
+    install: string;
+    build: string;
+    test: string;
+    git: string;
+    running: string;
+    paused: string;
+    completed: string;
+    failed: string;
+  };
   settings: {
     title: string;
     close: string;
@@ -131,6 +142,8 @@ export interface UiMessages {
     typographyTitle: string;
     fontFamily: string;
     fontFamilyDesc: string;
+    fontWeightLigatures: string;
+    fontWeightLigaturesDesc: string;
     cursorStyle: string;
     cursorBlink: string;
     cursorBlinkDesc: string;
@@ -138,6 +151,18 @@ export interface UiMessages {
     renderingEngineDesc: string;
     copyOnSelect: string;
     copyOnSelectDesc: string;
+    preWarmTray: string;
+    preWarmTrayDesc: string;
+    sixelImages: string;
+    sixelImagesDesc: string;
+    deepPsReadLine: string;
+    deepPsReadLineDesc: string;
+    dynamicSpecsTitle: string;
+    dynamicSpecsDesc: string;
+    indexLocalClis: string;
+    communitySpecSyncTitle: string;
+    communitySpecSyncDesc: string;
+    syncSpecBundle: string;
     defaultProfileTitle: string;
     defaultShellProfile: string;
     defaultShellDesc: string;
@@ -259,6 +284,17 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       nativePty: 'Native PTY',
       changeTheme: 'Change Theme',
     },
+    activity: {
+      download: 'Downloading',
+      install: 'Installing',
+      build: 'Building',
+      test: 'Testing',
+      git: 'Syncing Git',
+      running: 'Running',
+      paused: 'Paused',
+      completed: 'Done',
+      failed: 'Exit',
+    },
     settings: {
       title: 'Preferences',
       close: 'Close Settings',
@@ -308,6 +344,8 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       typographyTitle: 'Typography, Cursor & Interaction',
       fontFamily: 'Terminal Font Family',
       fontFamilyDesc: 'Uses installed monospace fonts; never bundles proprietary fonts.',
+      fontWeightLigatures: 'Font Weight & Ligatures',
+      fontWeightLigaturesDesc: 'Adjust monospace weight and toggle programming ligatures live (disabled in Performance Mode).',
       cursorStyle: 'Cursor Style',
       cursorBlink: 'Cursor Blink',
       cursorBlinkDesc: 'Blinks the terminal caret when focused (automatically disabled in Reduced Motion).',
@@ -315,6 +353,23 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       renderingEngineDesc: 'WebGL2 GPU glyph atlas with automatic DOM fallback on context loss.',
       copyOnSelect: 'Copy on Select',
       copyOnSelectDesc: 'Automatically copy highlighted terminal text to the clipboard.',
+      preWarmTray: 'Keep Pre-Warmed in System Tray',
+      preWarmTrayDesc:
+        'Opt-in instant launch: closing the last window hides Termi to the tray instead of exiting (use Tray → Quit to exit completely).',
+      sixelImages: 'Sixel & Inline Images (Memory-Bounded)',
+      sixelImagesDesc:
+        'Enables Sixel / iTerm2 inline graphics live with strict 4 MP / 32 MB anti-DoS caps (disabled in Performance Mode).',
+      deepPsReadLine: 'Deep PowerShell Buffer Sync (PSReadLine)',
+      deepPsReadLineDesc:
+        'Session-only opt-in hook syncing PowerShell Up/Down history recall to IntelliSense via OSC 633;P;BufferB64 (never edits $PROFILE).',
+      dynamicSpecsTitle: 'Dynamic Local CLI & PowerShell Specs',
+      dynamicSpecsDesc:
+        'Safely inspects installed allowlisted CLI tools (--help, shell: false) and read-only PowerShell cmdlets with local mtime caching.',
+      indexLocalClis: 'Index Local CLIs',
+      communitySpecSyncTitle: 'Opt-In Community Spec / TLDR Bundle Sync',
+      communitySpecSyncDesc:
+        'Downloads a user-specified HTTPS JSON spec bundle verified by constant-time SHA-256 (zero network calls at startup).',
+      syncSpecBundle: 'Verify & Sync',
       defaultProfileTitle: 'Default Profile, Startup & Quake Mode',
       defaultShellProfile: 'Default Shell Profile',
       defaultShellDesc: 'Discovered automatically from installed shells on this system.',
@@ -437,6 +492,17 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       nativePty: 'PTY nguyên bản',
       changeTheme: 'Đổi giao diện',
     },
+    activity: {
+      download: 'Đang tải xuống',
+      install: 'Đang cài đặt',
+      build: 'Đang biên dịch',
+      test: 'Đang kiểm thử',
+      git: 'Đang đồng bộ Git',
+      running: 'Đang thực thi',
+      paused: 'Tạm dừng',
+      completed: 'Hoàn tất',
+      failed: 'Lỗi mã',
+    },
     settings: {
       title: 'Tùy chỉnh',
       close: 'Đóng cài đặt',
@@ -486,6 +552,8 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       typographyTitle: 'Phông chữ, Con trỏ & Tương tác',
       fontFamily: 'Phông chữ Terminal',
       fontFamilyDesc: 'Sử dụng phông chữ monospace có sẵn trên máy; không đóng gói phông độc quyền.',
+      fontWeightLigatures: 'Độ đậm chữ & Ligatures',
+      fontWeightLigaturesDesc: 'Điều chỉnh độ đậm chữ và bật/tắt ghép ký tự lập trình trực tiếp (tự tắt ở Chế độ hiệu năng).',
       cursorStyle: 'Kiểu con trỏ',
       cursorBlink: 'Nhấp nháy con trỏ',
       cursorBlinkDesc: 'Nhấp nháy con trỏ khi đang chọn (tự tắt khi bật Giảm chuyển động).',
@@ -493,6 +561,23 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       renderingEngineDesc: 'WebGL2 GPU kèm tự động chuyển về DOM khi mất ngữ cảnh đồ họa.',
       copyOnSelect: 'Tự sao chép khi bôi đen',
       copyOnSelectDesc: 'Tự động đưa văn bản bôi đen trong terminal vào bảng tạm.',
+      preWarmTray: 'Giữ sẵn nền ở khay hệ thống (System Tray)',
+      preWarmTrayDesc:
+        'Tùy chọn mở tức thì: đóng cửa sổ cuối sẽ ẩn Termi vào khay thay vì thoát (chọn Tray → Quit để thoát hẳn).',
+      sixelImages: 'Ảnh nội tuyến Sixel / iTerm2 (Giới hạn RAM)',
+      sixelImagesDesc:
+        'Bật/tắt trực tiếp hiển thị đồ họa Sixel / iTerm2 với giới hạn chống DoS 4 MP / 32 MB (tự tắt ở Chế độ hiệu năng).',
+      deepPsReadLine: 'Đồng bộ bộ đệm PowerShell sâu (PSReadLine)',
+      deepPsReadLineDesc:
+        'Hook tự chọn chỉ có hiệu lực theo phiên đồng bộ phím Lên/Xuống PowerShell qua OSC 633;P;BufferB64 (không sửa $PROFILE).',
+      dynamicSpecsTitle: 'Tự lập chỉ mục CLI & PowerShell trên máy',
+      dynamicSpecsDesc:
+        'Quét an toàn các công cụ CLI trong danh sách cho phép (--help, shell: false) và PowerShell cmdlet kèm cache theo mtime.',
+      indexLocalClis: 'Quét CLI trên máy',
+      communitySpecSyncTitle: 'Đồng bộ gói Spec / TLDR cộng đồng (Tự chọn)',
+      communitySpecSyncDesc:
+        'Tải gói JSON từ URL HTTPS do bạn chỉ định và xác thực toàn vẹn SHA-256 (không gọi mạng khi khởi động).',
+      syncSpecBundle: 'Xác thực & Đồng bộ',
       defaultProfileTitle: 'Hồ sơ mặc định, Khởi động & Chế độ Quake',
       defaultShellProfile: 'Hồ sơ Shell mặc định',
       defaultShellDesc: 'Tự động phát hiện từ các shell đã cài trên hệ thống.',

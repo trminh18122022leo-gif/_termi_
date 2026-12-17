@@ -575,14 +575,31 @@ export class WindowManager {
 
     if (this.tray) return;
     try {
-      const candidates = [
-        path.join(process.resourcesPath || '', 'icon.png'),
-        path.resolve(__dirname, '..', '..', 'build-resources', 'icon.png'),
-        path.resolve(__dirname, '..', '..', 'build-resources', 'icon.ico'),
-      ];
+      const candidates =
+        process.platform === 'win32'
+          ? [
+              path.join(process.resourcesPath || '', 'icon.ico'),
+              path.join(process.resourcesPath || '', 'icon.png'),
+              path.resolve(__dirname, '..', '..', 'build-resources', 'icon.ico'),
+              path.resolve(__dirname, '..', '..', 'build-resources', 'icon.png'),
+            ]
+          : [
+              path.join(process.resourcesPath || '', 'icon.png'),
+              path.resolve(__dirname, '..', '..', 'build-resources', 'icon.png'),
+            ];
       const iconPath = candidates.find((p) => fs.existsSync(p));
       const icon = iconPath ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty();
       const tray = new Tray(icon);
+      if (icon.isEmpty()) {
+        void app
+          .getFileIcon(process.execPath, { size: 'small' })
+          .then((fallbackIcon) => {
+            if (!fallbackIcon.isEmpty() && this.tray === tray) {
+              tray.setImage(fallbackIcon);
+            }
+          })
+          .catch(() => {});
+      }
       tray.setToolTip('Termi — Instant Launch Ready');
       tray.setContextMenu(
         Menu.buildFromTemplate([

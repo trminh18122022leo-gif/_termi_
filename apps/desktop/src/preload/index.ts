@@ -113,6 +113,7 @@ export interface PtyMetaPayload {
   exitCode?: number | null;
   promptState?: TerminalSessionInfo['promptState'];
   osc133Marker?: 'A' | 'B' | 'C' | 'D';
+  activeCommand?: string;
   liveBuffer?: string;
   liveCursor?: number;
   progress?: TerminalProgressState;

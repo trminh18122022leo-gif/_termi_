@@ -79,8 +79,39 @@ interface DynamicSpecDiskCache {
 }
 
 const DEFAULT_LOCAL_TTL_MS = 24 * 60 * 60 * 1000;
+const FAILED_PROBE_TTL_MS = 10 * 60 * 1000;
 const MAX_BUNDLE_BYTES = 2 * 1024 * 1024;
 const HELP_TIMEOUT_MS = 2000;
+
+async function readResponseWithLimit(resp: Response, maxBytes: number): Promise<Buffer> {
+  const declaredLen = Number(resp.headers.get('content-length') ?? '0');
+  if (Number.isFinite(declaredLen) && declaredLen > maxBytes) {
+    throw new Error(`Response exceeds maximum allowed size (${maxBytes} bytes).`);
+  }
+  if (!resp.body) {
+    const ab = await resp.arrayBuffer();
+    if (ab.byteLength > maxBytes) {
+      throw new Error(`Response exceeds maximum allowed size (${maxBytes} bytes).`);
+    }
+    return Buffer.from(ab);
+  }
+  const reader = resp.body.getReader();
+  const chunks: Buffer[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error(`Response exceeds maximum allowed size (${maxBytes} bytes).`);
+      }
+      chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+    }
+  }
+  return Buffer.concat(chunks, total);
+}
 
 function computePathHash(): string {
   return crypto
@@ -340,6 +371,7 @@ export class DynamicLocalSpecProvider implements CompletionProvider {
   private entries = new Map<string, CachedDynamicSpecEntry>();
   private pathHash: string = computePathHash();
   private readonly inflightLocalProbes = new Set<string>();
+  private readonly failedProbes = new Map<string, number>();
 
   constructor(cacheFilePath?: string) {
     this.cachePath = cacheFilePath ?? null;
@@ -426,8 +458,24 @@ export class DynamicLocalSpecProvider implements CompletionProvider {
       return { ok: false, reason: `Binary "${commandName}" is not in the safe local --help allowlist.` };
     }
 
+    const currentPathHash = computePathHash();
+    if (currentPathHash !== this.pathHash) {
+      this.pathHash = currentPathHash;
+      this.failedProbes.clear();
+    }
+
+    if (force) {
+      this.failedProbes.delete(lower);
+    } else {
+      const failedAt = this.failedProbes.get(lower);
+      if (failedAt && Date.now() - failedAt < FAILED_PROBE_TTL_MS) {
+        return { ok: false, cached: true, reason: `Binary "${lower}" recently unavailable (negative-cached).` };
+      }
+    }
+
     const resolved = resolveBinaryOnPath(lower);
     if (!resolved) {
+      this.failedProbes.set(lower, Date.now());
       return { ok: false, reason: `Binary "${lower}" not found on PATH.` };
     }
 
@@ -456,9 +504,11 @@ export class DynamicLocalSpecProvider implements CompletionProvider {
           const text = (stdout || stderr || '').toString();
           const parsed = parseCliHelpOutput(lower, text);
           if (!parsed) {
+            this.failedProbes.set(lower, Date.now());
             resolve({ ok: false, reason: `Could not parse structured flags/subcommands from ${lower} --help.` });
             return;
           }
+          this.failedProbes.delete(lower);
           this.entries.set(lower, {
             spec: parsed,
             source: 'local-help',
@@ -546,14 +596,14 @@ export class DynamicLocalSpecProvider implements CompletionProvider {
     try {
       const resp = await fetch(urlCheck.url.href, {
         method: 'GET',
+        redirect: 'error',
         signal: controller.signal,
         headers: { Accept: 'application/json' },
       });
       if (!resp.ok) {
         return { ok: false, error: `HTTP ${resp.status} fetching spec bundle.` };
       }
-      const arrayBuf = await resp.arrayBuffer();
-      const rawBuf = Buffer.from(arrayBuf);
+      const rawBuf = await readResponseWithLimit(resp, MAX_BUNDLE_BYTES);
       const verified = verifyAndParseSignedSpecBundle(rawBuf, options.expectedSha256);
       if (!verified.ok) {
         return { ok: false, error: verified.error };
@@ -600,8 +650,15 @@ export class DynamicLocalSpecProvider implements CompletionProvider {
     const cached = this.entries.get(lowerCmd);
 
     // Opportunistically trigger a single background local --help index for allowlisted binaries
-    // without EVER blocking the current keystroke completion budget.
-    if (!cached && ALLOWED_LOCAL_HELP_BINARIES.has(lowerCmd) && !this.inflightLocalProbes.has(lowerCmd)) {
+    // without EVER blocking the current keystroke completion budget (respecting negative-cache TTL).
+    const failedAt = this.failedProbes.get(lowerCmd);
+    const isNegativeCached = Boolean(failedAt && Date.now() - failedAt < FAILED_PROBE_TTL_MS);
+    if (
+      !cached &&
+      !isNegativeCached &&
+      ALLOWED_LOCAL_HELP_BINARIES.has(lowerCmd) &&
+      !this.inflightLocalProbes.has(lowerCmd)
+    ) {
       this.inflightLocalProbes.add(lowerCmd);
       void this.indexLocalCliHelp(lowerCmd).finally(() => {
         this.inflightLocalProbes.delete(lowerCmd);

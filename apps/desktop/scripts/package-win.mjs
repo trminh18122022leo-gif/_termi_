@@ -119,8 +119,12 @@ if (mode === 'msix') {
   if (!env.WIN_CSC_LINK) {
     env.CSC_IDENTITY_AUTO_DISCOVERY = 'false';
   }
+  const identityName = env.WIN_STORE_IDENTITY_NAME || 'dev.termi.desktop';
   const publisher = env.WIN_STORE_PUBLISHER || 'CN=TermiContributors';
-  console.log(`[package-win:msix] Building Windows Store MSIX/AppX package (publisher=${publisher}, autoUpdate disabled)...`);
+  const publisherDisplayName = env.WIN_STORE_PUBLISHER_DISPLAY_NAME || 'Termi Contributors';
+  console.log(
+    `[package-win:msix] Building Windows Store MSIX/AppX package (identity=${identityName}, publisher=${publisher}, autoUpdate disabled)...`
+  );
   runStep(process.execPath, [path.join(__dirname, 'build-electron.mjs')], env);
   runStep(viteBin, ['build'], env);
   runStep(
@@ -131,7 +135,9 @@ if (mode === 'msix') {
       '--x64',
       '--config',
       './electron-builder.yml',
+      `-c.appx.identityName=${identityName}`,
       `-c.appx.publisher=${publisher}`,
+      `-c.appx.publisherDisplayName=${publisherDisplayName}`,
     ],
     env
   );

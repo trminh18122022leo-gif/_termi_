@@ -19,6 +19,7 @@ const EMPTY_COMMAND_MARKS: CommandBlockMark[] = [];
 import { useIntelliSenseStore } from '../intellisense/useIntelliSenseStore.js';
 import { terminalManager } from '../terminal/TerminalInstanceManager.js';
 import { IntelliSensePopup } from './IntelliSensePopup.js';
+import { CommandActivityOverlay } from './CommandActivityOverlay.js';
 import { useI18n } from '../i18n/messages.js';
 
 interface TerminalPaneProps {
@@ -57,6 +58,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
   const searchOpenSessionId = useTermiStore((s) => s.searchOpenSessionId);
   const searchStats = useTermiStore((s) => s.searchStats[sessionId]);
   const commandMarks = useTermiStore((s) => s.commandMarks[sessionId] ?? EMPTY_COMMAND_MARKS);
+  const sessionActivity = useTermiStore((s) => s.sessionActivity[sessionId]);
   const markMode = useTermiStore((s) => s.markMode);
   const bellFlashSessionId = useTermiStore((s) => s.bellFlashSessionId);
   const isGhostText = useIntelliSenseStore((s) =>
@@ -198,7 +200,11 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
       data-broadcast={String(broadcastInput)}
       data-zoomed={String(isZoomed)}
       onMouseDown={() => {
-        if (!isActive) focusPane(tabId, paneId);
+        if (!isActive) {
+          focusPane(tabId, paneId);
+        } else {
+          terminalManager.focus(sessionId);
+        }
       }}
       onWheel={(e) => {
         if (e.ctrlKey) {
@@ -443,6 +449,14 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
         )}
 
         <div ref={containerRef} className="termi-pane-terminal-wrap" />
+
+        <CommandActivityOverlay
+          activity={sessionActivity}
+          progress={session?.progress}
+          isAlternateScreen={session?.isAlternateScreen}
+          isSecretInput={session?.isSecretInput}
+          cleanMode={settings.cleanMode}
+        />
 
         {showRetroOverlay && <div className="termi-retro-crt-overlay" aria-hidden="true" />}
 

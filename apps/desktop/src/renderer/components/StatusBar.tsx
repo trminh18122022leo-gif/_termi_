@@ -1,11 +1,14 @@
 import React from 'react';
-import { CheckCircle2, Cpu, Folder, Lock, ShieldCheck, Terminal, XCircle } from 'lucide-react';
+import { CheckCircle2, Cpu, Download, Folder, Loader2, Lock, ShieldCheck, Terminal, XCircle } from 'lucide-react';
 import { useTermiStore } from '../store/useTermiStore.js';
 import { useI18n } from '../i18n/messages.js';
 
 export const StatusBar: React.FC = () => {
   const settings = useTermiStore((s) => s.settings);
   const activeSession = useTermiStore((s) => s.getActiveSession());
+  const activeActivity = useTermiStore((s) =>
+    activeSession ? s.sessionActivity[activeSession.sessionId] : undefined
+  );
   const activeTheme = useTermiStore((s) => s.getActiveTheme());
   const rendererEngines = useTermiStore((s) => s.rendererEngines);
   const setSettingsOpen = useTermiStore((s) => s.setSettingsOpen);
@@ -43,14 +46,45 @@ export const StatusBar: React.FC = () => {
           </span>
         )}
 
-        {activeSession && activeSession.exitCode !== null && (
+        {activeSession &&
+          !activeSession.isAlternateScreen &&
+          !activeSession.isSecretInput &&
+          (activeActivity?.phase === 'running' ||
+            (activeSession.progress && activeSession.progress.state !== 'none')) ? (
           <span
-            className={`termi-badge ${activeSession.exitCode === 0 ? 'is-success' : 'is-error'}`}
-            data-testid="status-exit-code"
+            className={`termi-badge ${
+              activeSession.progress?.state === 'error'
+                ? 'is-error'
+                : activeSession.progress?.state === 'paused'
+                  ? 'is-warning'
+                  : 'is-running'
+            }`}
+            data-testid="status-activity"
           >
-            {activeSession.exitCode === 0 ? <CheckCircle2 size={10} /> : <XCircle size={10} />}
-            exit {activeSession.exitCode}
+            {activeActivity?.kind === 'download' ? (
+              <Download size={10} className="termi-act-icon-download" />
+            ) : (
+              <Loader2 size={10} className="termi-act-icon-spin" />
+            )}
+            {t.activity[activeActivity?.kind ?? 'running']}
+            {activeSession.progress &&
+            (activeSession.progress.state === 'normal' ||
+              activeSession.progress.state === 'error' ||
+              activeSession.progress.state === 'paused')
+              ? ` · ${Math.round(activeSession.progress.value)}%`
+              : ''}
           </span>
+        ) : (
+          activeSession &&
+          activeSession.exitCode !== null && (
+            <span
+              className={`termi-badge ${activeSession.exitCode === 0 ? 'is-success' : 'is-error'}`}
+              data-testid="status-exit-code"
+            >
+              {activeSession.exitCode === 0 ? <CheckCircle2 size={10} /> : <XCircle size={10} />}
+              exit {activeSession.exitCode}
+            </span>
+          )
         )}
       </div>
 

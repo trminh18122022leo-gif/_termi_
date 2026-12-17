@@ -4,8 +4,6 @@ import { SearchAddon } from '@xterm/addon-search';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebglAddon } from '@xterm/addon-webgl';
-import { ImageAddon } from '@xterm/addon-image';
-import { LigaturesAddon } from '@xterm/addon-ligatures';
 import {
   redactSensitiveBufferLines,
   type CommandBlockMark,
@@ -28,6 +26,10 @@ interface ManagedTerminal {
   fitAddon: FitAddon;
   searchAddon: SearchAddon;
   webglAddon: WebglAddon | null;
+  imageAddon: { dispose(): void } | null;
+  imageAddonRequested: boolean;
+  ligaturesAddon: { dispose(): void } | null;
+  ligaturesAddonRequested: boolean;
   hostRoot: HTMLDivElement;
   engine: RendererEngine;
   lastDpr: number;
@@ -261,25 +263,6 @@ export class TerminalInstanceManager {
     terminal.loadAddon(webLinksAddon);
     terminal.unicode.activeVersion = '11';
 
-    // M7.3: Sixel & iTerm2 inline image protocol with strict memory/pixel anti-DoS bounds
-    if (settings.terminal.sixelImages !== false && !settings.performanceMode) {
-      try {
-        const imageAddon = new ImageAddon({
-          enableSizeReports: true,
-          pixelLimit: 4_194_304, // Max 4 MP per image (prevents image-bomb DoS)
-          sixelSupport: true,
-          sixelScrolling: true,
-          sixelPaletteLimit: 256,
-          storageLimit: 32, // Max 32 MB total image buffer per terminal
-          showPlaceholder: true,
-          iipSupport: true,
-        });
-        terminal.loadAddon(imageAddon);
-      } catch {
-        // Non-fatal if canvas/image decoding unavailable in headless mode
-      }
-    }
-
     const disposables: Array<{ dispose(): void }> = [];
 
     // Local file path Ctrl+Click link provider (e.g. src/app.ts:42:10 or C:\termi\README.md)
@@ -448,6 +431,10 @@ export class TerminalInstanceManager {
       fitAddon,
       searchAddon,
       webglAddon: null,
+      imageAddon: null,
+      imageAddonRequested: false,
+      ligaturesAddon: null,
+      ligaturesAddonRequested: false,
       hostRoot,
       engine: 'dom',
       lastDpr: window.devicePixelRatio || 1,
@@ -539,20 +526,89 @@ export class TerminalInstanceManager {
     if (!alreadyOpened) {
       managed.terminal.open(managed.hostRoot);
       const ov = managed.profileId ? settings.profileOverrides?.[managed.profileId] : undefined;
+      const wantSixel = settings.terminal.sixelImages !== false && !settings.performanceMode;
       const wantLigatures = (ov?.fontLigatures ?? settings.terminal.fontLigatures) && !settings.performanceMode;
-      if (wantLigatures) {
-        try {
-          managed.terminal.loadAddon(new LigaturesAddon());
-        } catch {
-          // Graceful fallback if font lacks ligature tables
-        }
-      }
+      this.syncOptionalAddons(managed, wantSixel, wantLigatures);
       const effectivePref = settings.performanceMode ? 'dom' : settings.terminal.rendererPreference;
       this.configureRendererEngine(managed, effectivePref);
     }
 
     this.fit(sessionId);
     return managed.engine;
+  }
+
+  private syncOptionalAddons(
+    managed: ManagedTerminal,
+    wantSixel: boolean,
+    wantLigatures: boolean
+  ): void {
+    managed.imageAddonRequested = wantSixel;
+    if (!wantSixel) {
+      if (managed.imageAddon) {
+        try {
+          managed.imageAddon.dispose();
+        } catch {
+          // Ignore
+        }
+        managed.imageAddon = null;
+      }
+    } else if (!managed.imageAddon) {
+      void import('@xterm/addon-image')
+        .then(({ ImageAddon }) => {
+          if (!managed.imageAddonRequested || managed.imageAddon || !this.instances.has(managed.sessionId)) {
+            return;
+          }
+          try {
+            const addon = new ImageAddon({
+              enableSizeReports: true,
+              pixelLimit: 4_194_304, // Max 4 MP per image (prevents image-bomb DoS)
+              sixelSupport: true,
+              sixelScrolling: true,
+              sixelPaletteLimit: 256,
+              storageLimit: 32, // Max 32 MB total image buffer per terminal
+              showPlaceholder: true,
+              iipSupport: true,
+            });
+            managed.terminal.loadAddon(addon);
+            managed.imageAddon = addon;
+          } catch {
+            // Non-fatal in headless mode
+          }
+        })
+        .catch(() => {});
+    }
+
+    managed.ligaturesAddonRequested = wantLigatures;
+    if (!wantLigatures) {
+      if (managed.ligaturesAddon) {
+        try {
+          managed.ligaturesAddon.dispose();
+        } catch {
+          // Ignore
+        }
+        managed.ligaturesAddon = null;
+      }
+    } else if (!managed.ligaturesAddon && managed.terminal.element) {
+      void import('@xterm/addon-ligatures')
+        .then(({ LigaturesAddon }) => {
+          if (
+            !managed.ligaturesAddonRequested ||
+            managed.ligaturesAddon ||
+            !this.instances.has(managed.sessionId) ||
+            !managed.terminal.element
+          ) {
+            return;
+          }
+          try {
+            const addon = new LigaturesAddon();
+            managed.terminal.loadAddon(addon);
+            managed.ligaturesAddon = addon;
+          } catch {
+            // Graceful fallback if font lacks ligature tables
+          }
+        })
+        .catch(() => {});
+    }
   }
 
   private configureRendererEngine(
@@ -562,7 +618,25 @@ export class TerminalInstanceManager {
     const wantWebgl = preference !== 'dom';
 
     if (!wantWebgl) {
-      if (managed.webglAddon) {
+      managed.imageAddonRequested = false;
+    managed.ligaturesAddonRequested = false;
+    if (managed.imageAddon) {
+      try {
+        managed.imageAddon.dispose();
+      } catch {
+        // Ignore
+      }
+      managed.imageAddon = null;
+    }
+    if (managed.ligaturesAddon) {
+      try {
+        managed.ligaturesAddon.dispose();
+      } catch {
+        // Ignore
+      }
+      managed.ligaturesAddon = null;
+    }
+    if (managed.webglAddon) {
         try {
           managed.webglAddon.dispose();
         } catch {
@@ -575,6 +649,24 @@ export class TerminalInstanceManager {
       return;
     }
 
+    managed.imageAddonRequested = false;
+    managed.ligaturesAddonRequested = false;
+    if (managed.imageAddon) {
+      try {
+        managed.imageAddon.dispose();
+      } catch {
+        // Ignore
+      }
+      managed.imageAddon = null;
+    }
+    if (managed.ligaturesAddon) {
+      try {
+        managed.ligaturesAddon.dispose();
+      } catch {
+        // Ignore
+      }
+      managed.ligaturesAddon = null;
+    }
     if (managed.webglAddon) {
       this.engineChangeListener?.(managed.sessionId, 'webgl');
       return;
@@ -930,6 +1022,9 @@ export class TerminalInstanceManager {
       t.options.smoothScrollDuration = settings.reducedMotion || settings.performanceMode ? 0 : 90;
 
       if (t.element) {
+        const wantSixel = settings.terminal.sixelImages !== false && !settings.performanceMode;
+        const wantLigatures = (ov?.fontLigatures ?? settings.terminal.fontLigatures) && !settings.performanceMode;
+        this.syncOptionalAddons(managed, wantSixel, wantLigatures);
         const effectivePref = settings.performanceMode ? 'dom' : settings.terminal.rendererPreference;
         this.configureRendererEngine(managed, effectivePref);
         this.fit(managed.sessionId);
@@ -1083,6 +1178,24 @@ export class TerminalInstanceManager {
       } catch {
         // Ignore
       }
+    }
+    managed.imageAddonRequested = false;
+    managed.ligaturesAddonRequested = false;
+    if (managed.imageAddon) {
+      try {
+        managed.imageAddon.dispose();
+      } catch {
+        // Ignore
+      }
+      managed.imageAddon = null;
+    }
+    if (managed.ligaturesAddon) {
+      try {
+        managed.ligaturesAddon.dispose();
+      } catch {
+        // Ignore
+      }
+      managed.ligaturesAddon = null;
     }
     if (managed.webglAddon) {
       try {

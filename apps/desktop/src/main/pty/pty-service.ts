@@ -35,6 +35,7 @@ export interface PtyMetaEvent {
   exitCode?: number | null;
   promptState?: TerminalSessionInfo['promptState'];
   osc133Marker?: 'A' | 'B' | 'C' | 'D';
+  activeCommand?: string;
   liveBuffer?: string;
   liveCursor?: number;
   progress?: TerminalProgressState;
@@ -201,6 +202,8 @@ export class PtyService {
         this.callbacks.onContextInvalidated?.(metaEvent.cwd);
       }
       if (metaEvent.commandLine && !managed.info.isSecretInput) {
+        update.activeCommand = metaEvent.commandLine;
+        dirty = true;
         this.callbacks.onCommandExecuted?.({
           sessionId: managed.info.sessionId,
           commandLine: metaEvent.commandLine,

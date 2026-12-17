@@ -206,6 +206,7 @@ export class RemoteAiProviderService {
 
       const res = await fetch(urlCheck.url, {
         method: 'POST',
+        redirect: 'error',
         headers,
         signal: controller.signal,
         body: JSON.stringify({
@@ -230,7 +231,37 @@ export class RemoteAiProviderService {
         return { ok: false, error: `Provider HTTP ${res.status}` };
       }
 
-      const data = (await res.json()) as {
+      const maxAiBytes = 256 * 1024;
+      const declaredLen = Number(res.headers.get('content-length') ?? '0');
+      if (Number.isFinite(declaredLen) && declaredLen > maxAiBytes) {
+        return { ok: false, error: 'Provider response exceeded maximum 256 KB safety limit.' };
+      }
+      let rawText = '';
+      if (res.body) {
+        const reader = res.body.getReader();
+        const chunks: Buffer[] = [];
+        let total = 0;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) {
+            total += value.byteLength;
+            if (total > maxAiBytes) {
+              await reader.cancel().catch(() => {});
+              return { ok: false, error: 'Provider response exceeded maximum 256 KB safety limit.' };
+            }
+            chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+          }
+        }
+        rawText = Buffer.concat(chunks, total).toString('utf8');
+      } else {
+        rawText = await res.text();
+        if (Buffer.byteLength(rawText, 'utf8') > maxAiBytes) {
+          return { ok: false, error: 'Provider response exceeded maximum 256 KB safety limit.' };
+        }
+      }
+
+      const data = JSON.parse(rawText) as {
         choices?: Array<{ message?: { content?: string } }>;
         response?: string;
       };

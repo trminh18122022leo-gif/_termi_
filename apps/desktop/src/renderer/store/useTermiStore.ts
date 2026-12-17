@@ -1,8 +1,10 @@
 import { create } from 'zustand';
 import {
   BUILTIN_THEMES,
+  classifyCommandActivity,
   DEFAULT_USER_SETTINGS,
   GRAPHITE_GLASS_THEME,
+  type CommandActivityKind,
   type CommandBlockMark,
   type PaneNode,
   type PartialUserSettings,
@@ -58,6 +60,19 @@ export const TAB_COLOR_PRESETS = [
   '#FF9E64',
 ] as const;
 
+export interface SessionExecutionActivity {
+  phase: 'running' | 'completed';
+  kind: CommandActivityKind;
+  commandPreview: string;
+  startedAt: number;
+  finishedAt?: number;
+  durationMs?: number;
+  exitCode?: number | null;
+  hadProgress?: boolean;
+}
+
+const activityClearTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
 export interface TermiStoreState {
   initialized: boolean;
   appInfo: AppInfoResponse | null;
@@ -82,6 +97,7 @@ export interface TermiStoreState {
   sessions: Record<string, TerminalSessionInfo>;
   rendererEngines: Record<string, RendererEngine>;
   commandMarks: Record<string, CommandBlockMark[]>;
+  sessionActivity: Record<string, SessionExecutionActivity>;
   bellFlashSessionId: string | null;
   searchOpenSessionId: string | null;
   searchStats: Record<string, SearchMatchStats>;
@@ -424,6 +440,7 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
   sessions: {},
   rendererEngines: {},
   commandMarks: {},
+  sessionActivity: {},
   bellFlashSessionId: null,
   searchOpenSessionId: null,
   searchStats: {},
@@ -583,20 +600,24 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
           const state = get();
           if (state.markMode.active) return;
           const session = state.sessions[sessionId];
-          const eligible = Boolean(
+          const eligiblePrompt = Boolean(
             session &&
               session.promptState === 'command' &&
               !session.isAlternateScreen &&
               !session.isSecretInput &&
-              session.shellIntegrationActive &&
-              state.settings.intellisense.mode !== 'off'
+              session.shellIntegrationActive
           );
           const { state: nextBuf, shouldQuery, triggerChar } = commandBufferTracker.applyUserInput(
             sessionId,
             data,
-            eligible
+            eligiblePrompt
           );
-          if (!shouldQuery || nextBuf.confidence !== 'authoritative' || nextBuf.line.trim().length === 0) {
+          if (
+            state.settings.intellisense.mode === 'off' ||
+            !shouldQuery ||
+            nextBuf.confidence !== 'authoritative' ||
+            nextBuf.line.trim().length === 0
+          ) {
             useIntelliSenseStore.getState().dismiss(sessionId);
             return;
           }
@@ -762,8 +783,84 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
             return tab;
           });
 
+          const nextActivity = { ...state.sessionActivity };
+          const prevAct = nextActivity[meta.sessionId];
+          const isSuppressed = Boolean(updated.isAlternateScreen || updated.isSecretInput);
+
+          if (isSuppressed) {
+            const oldTimer = activityClearTimers.get(meta.sessionId);
+            if (oldTimer) {
+              clearTimeout(oldTimer);
+              activityClearTimers.delete(meta.sessionId);
+            }
+            delete nextActivity[meta.sessionId];
+          } else if (meta.activeCommand || meta.promptState === 'executing') {
+            const oldTimer = activityClearTimers.get(meta.sessionId);
+            if (oldTimer) {
+              clearTimeout(oldTimer);
+              activityClearTimers.delete(meta.sessionId);
+            }
+            const classified = meta.activeCommand
+              ? classifyCommandActivity(meta.activeCommand)
+              : prevAct && prevAct.phase === 'running'
+                ? { kind: prevAct.kind, preview: prevAct.commandPreview }
+                : { kind: 'running' as const, preview: '' };
+            nextActivity[meta.sessionId] = {
+              phase: 'running',
+              kind: classified.kind,
+              commandPreview: classified.preview,
+              startedAt: prevAct?.phase === 'running' ? prevAct.startedAt : Date.now(),
+              hadProgress: Boolean(prevAct?.hadProgress || (meta.progress && meta.progress.state !== 'none')),
+            };
+          } else if (meta.progress && meta.progress.state !== 'none') {
+            const oldTimer = activityClearTimers.get(meta.sessionId);
+            if (oldTimer) {
+              clearTimeout(oldTimer);
+              activityClearTimers.delete(meta.sessionId);
+            }
+            nextActivity[meta.sessionId] = {
+              phase: 'running',
+              kind: prevAct?.kind ?? 'download',
+              commandPreview: prevAct?.commandPreview ?? '',
+              startedAt: prevAct?.phase === 'running' ? prevAct.startedAt : Date.now(),
+              hadProgress: true,
+            };
+          } else if (meta.promptState === 'command' || meta.osc133Marker === 'D') {
+            if (prevAct?.phase === 'running') {
+              const now = Date.now();
+              const durationMs = Math.max(0, now - prevAct.startedAt);
+              if (durationMs >= 450 || prevAct.hadProgress) {
+                nextActivity[meta.sessionId] = {
+                  ...prevAct,
+                  phase: 'completed',
+                  finishedAt: now,
+                  durationMs,
+                  exitCode: meta.exitCode ?? updated.exitCode ?? 0,
+                };
+                const oldTimer = activityClearTimers.get(meta.sessionId);
+                if (oldTimer) clearTimeout(oldTimer);
+                activityClearTimers.set(
+                  meta.sessionId,
+                  setTimeout(() => {
+                    activityClearTimers.delete(meta.sessionId);
+                    set((cur) => {
+                      const act = cur.sessionActivity[meta.sessionId];
+                      if (!act || act.phase !== 'completed') return cur;
+                      const rest = { ...cur.sessionActivity };
+                      delete rest[meta.sessionId];
+                      return { sessionActivity: rest };
+                    });
+                  }, 2600)
+                );
+              } else {
+                delete nextActivity[meta.sessionId];
+              }
+            }
+          }
+
           return {
             sessions: { ...state.sessions, [meta.sessionId]: updated },
+            sessionActivity: nextActivity,
             tabs,
           };
         });

@@ -6,31 +6,39 @@ updates:
       interval: "weekly"
       day: "monday"
       time: "09:00"
-    open-pull-requests-limit: 6
+    open-pull-requests-limit: 3
+    cooldown:
+      default-days: 7
+    # Limit noisy/heavy toolchain major jumps that overload monorepo registry resolution;
+    # security advisories are enforced immediately via .github/workflows/security-audit.yml.
+    ignore:
+      - dependency-name: "vite"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@vitejs/*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "esbuild"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/*"
+        update-types: ["version-update:semver-major"]
     groups:
-      electron-runtime:
+      runtime-core:
         patterns:
           - "electron"
           - "@electron/*"
-          - "electron-builder"
-      vite-and-testing:
-        patterns:
-          - "vite"
-          - "@vitejs/*"
-          - "vitest"
-          - "@playwright/*"
-          - "esbuild"
-      xterm-and-ui:
-        patterns:
+          - "zod"
+          - "node-pty"
           - "@xterm/*"
+      ui-and-tooling:
+        patterns:
           - "@radix-ui/*"
           - "lucide-react"
           - "react*"
           - "zustand"
-      runtime-validation:
-        patterns:
-          - "zod"
-          - "node-pty"
+          - "vitest"
+          - "@playwright/*"
+          - "electron-builder"
 
   - package-ecosystem: "github-actions"
     directory: "/"

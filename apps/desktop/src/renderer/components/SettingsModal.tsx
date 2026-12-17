@@ -960,9 +960,9 @@ export const SettingsModal: React.FC = () => {
 
                     <div className="termi-setting-row">
                       <div className="termi-setting-row-text">
-                        <span className="termi-setting-label">Font Weight & Ligatures</span>
+                        <span className="termi-setting-label">{t.settings.fontWeightLigatures}</span>
                         <span className="termi-setting-desc">
-                          Adjust monospace weight and enable programming ligatures.
+                          {t.settings.fontWeightLigaturesDesc}
                         </span>
                       </div>
                       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -1075,10 +1075,10 @@ export const SettingsModal: React.FC = () => {
                     <div className="termi-setting-row">
                       <div className="termi-setting-row-text">
                         <span className="termi-setting-label">
-                          Keep Termi Pre-Warmed in System Tray
+                          {t.settings.preWarmTray}
                         </span>
                         <span className="termi-setting-desc">
-                          Hides the last window to the Windows System Tray on close for instant &lt;200 ms relaunch. Choose &ldquo;Quit Termi Completely&rdquo; from the tray menu to exit all processes.
+                          {t.settings.preWarmTrayDesc}
                         </span>
                       </div>
                       <Switch.Root
@@ -1096,10 +1096,10 @@ export const SettingsModal: React.FC = () => {
                     <div className="termi-setting-row">
                       <div className="termi-setting-row-text">
                         <span className="termi-setting-label">
-                          Sixel &amp; Inline Images (Memory-Bounded)
+                          {t.settings.sixelImages}
                         </span>
                         <span className="termi-setting-desc">
-                          Enables Sixel / iTerm2 inline graphics with strict 4 MP / 32 MB anti-DoS caps (disabled in Performance Mode).
+                          {t.settings.sixelImagesDesc}
                         </span>
                       </div>
                       <Switch.Root
@@ -1618,10 +1618,10 @@ export const SettingsModal: React.FC = () => {
                       <div className="termi-setting-row">
                         <div className="termi-setting-row-text">
                           <span className="termi-setting-label">
-                            Deep PowerShell Buffer Sync (PSReadLine)
+                            {t.settings.deepPsReadLine}
                           </span>
                           <span className="termi-setting-desc">
-                            Session-only opt-in hook syncing PowerShell Up/Down history recall to IntelliSense via OSC 633;P;BufferB64 (never edits $PROFILE).
+                            {t.settings.deepPsReadLineDesc}
                           </span>
                         </div>
                         <Switch.Root
@@ -1639,10 +1639,10 @@ export const SettingsModal: React.FC = () => {
                       <div className="termi-setting-row">
                         <div className="termi-setting-row-text">
                           <span className="termi-setting-label">
-                            Dynamic CLI Specs &amp; Community Sync ({dynamicSpecStatus?.totalDynamicSpecs ?? 0} cached)
+                            {t.settings.dynamicSpecsTitle} ({dynamicSpecStatus?.totalDynamicSpecs ?? 0})
                           </span>
                           <span className="termi-setting-desc">
-                            Index locally installed CLI --help flags &amp; PowerShell cmdlets offline, or import an opt-in HTTPS + SHA-256 verified MIT spec bundle.
+                            {t.settings.dynamicSpecsDesc}
                           </span>
                         </div>
                         <button
@@ -1660,14 +1660,15 @@ export const SettingsModal: React.FC = () => {
                             );
                           }}
                         >
-                          Index Local CLIs
+                          {t.settings.indexLocalClis}
                         </button>
                       </div>
 
                       <div className="termi-info-card" style={{ gap: 8 }}>
                         <div style={{ fontSize: 11.5, fontWeight: 600 }}>
-                          Opt-In Signed Command Docs &amp; Spec Bundle Sync (HTTPS + SHA-256)
+                          {t.settings.communitySpecSyncTitle}
                         </div>
+                        <div className="termi-muted-sm">{t.settings.communitySpecSyncDesc}</div>
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                           <input
                             type="text"
@@ -1704,7 +1705,7 @@ export const SettingsModal: React.FC = () => {
                               );
                             }}
                           >
-                            Verify &amp; Sync
+                            {t.settings.syncSpecBundle}
                           </button>
                         </div>
                         {dynamicSpecFeedback && (

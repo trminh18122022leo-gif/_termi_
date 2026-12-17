@@ -1,0 +1,85 @@
+name: Termi Dual Windows Release (GitHub EXE + Microsoft Store AppX)
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_msix_store:
+        description: 'Also build Microsoft Store AppX/MSIX package'
+        required: false
+        default: true
+        type: boolean
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  package-windows-release:
+    name: Build Windows x64 RC (.exe) & Microsoft Store Package
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Production CVE Audit (0 critical / 0 high)
+        run: pnpm audit --prod --audit-level=high
+
+      - name: Build, Typecheck & Unit Tests
+        run: |
+          pnpm build
+          pnpm typecheck
+          pnpm test
+
+      - name: Generate Icons, MSIX Assets & CycloneDX SBOM
+        run: |
+          node scripts/generate-icons.mjs
+          node scripts/generate-sbom.mjs
+
+      - name: Package Windows x64 Installer & Portable (.exe) + 6/6 Fuses
+        run: |
+          pnpm package:win:rc
+          pnpm verify:fuses
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - name: Package Microsoft Store AppX/MSIX (Optional Free Store Channel)
+        if: ${{ github.event_name == 'push' || inputs.build_msix_store == true }}
+        run: pnpm package:win:msix
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+          WIN_STORE_IDENTITY_NAME: ${{ vars.WIN_STORE_IDENTITY_NAME || 'dev.termi.desktop' }}
+          WIN_STORE_PUBLISHER: ${{ vars.WIN_STORE_PUBLISHER || 'CN=TermiContributors' }}
+          WIN_STORE_PUBLISHER_DISPLAY_NAME: ${{ vars.WIN_STORE_PUBLISHER_DISPLAY_NAME || 'Termi Contributors' }}
+
+      - name: Generate SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $artifacts = Get-ChildItem -Path release -File | Where-Object { $_.Extension -in '.exe', '.appx', '.msix' }
+          $artifacts | Get-FileHash -Algorithm SHA256 | ForEach-Object { "{0}  {1}" -f $_.Hash.ToLower(), $_.Name } | Set-Content -Encoding UTF8 release/SHA256SUMS.txt
+          Get-Content release/SHA256SUMS.txt
+
+      - name: Upload Windows Release & Store Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: termi-windows-x64-release
+          path: |
+            release/*setup*.exe
+            release/*portable*.exe
+            release/*.appx
+            release/*.msix
+            release/SHA256SUMS.txt
+            THIRD_PARTY_NOTICES.md
+          retention-days: 30

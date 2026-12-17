@@ -126,6 +126,10 @@ export const TitleBar: React.FC = () => {
               const code = sessions[l.sessionId]?.exitCode;
               return code !== null && code !== undefined && code !== 0;
             });
+            const isTabRunning = leaves.some((l) => {
+              const sess = sessions[l.sessionId];
+              return Boolean(sess && sess.promptState === 'executing' && !sess.isAlternateScreen);
+            });
             const activeProgress = leaves
               .map((l) => sessions[l.sessionId]?.progress)
               .find((p) => p && p.state !== 'none');
@@ -188,8 +192,8 @@ export const TitleBar: React.FC = () => {
                 }}
               >
                 <span
-                  className={`termi-tab-dot ${hasError ? 'is-error' : ''}`}
-                  style={tab.tabColor && !hasError ? { background: tab.tabColor } : undefined}
+                  className={`termi-tab-dot ${isTabRunning ? 'is-running' : hasError ? 'is-error' : ''}`}
+                  style={tab.tabColor && !hasError && !isTabRunning ? { background: tab.tabColor } : undefined}
                 />
                 {renamingTabId === tab.id ? (
                   <input

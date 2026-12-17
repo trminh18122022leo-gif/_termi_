@@ -20,6 +20,10 @@ extraResources:
     to: cli
     filter:
       - "**/*"
+  - from: build-resources/icon.ico
+    to: icon.ico
+  - from: build-resources/icon.png
+    to: icon.png
 extraMetadata:
   main: dist/main/index.cjs
 win:

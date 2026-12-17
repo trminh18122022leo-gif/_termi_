@@ -11,6 +11,7 @@ import { Sidebar } from './components/Sidebar.js';
 import { SplitPaneContainer } from './components/SplitPaneContainer.js';
 import { StatusBar } from './components/StatusBar.js';
 import { MultiLinePasteModal } from './components/MultiLinePasteModal.js';
+import { ErrorBoundary } from './components/ErrorBoundary.js';
 
 const CommandPalette = lazy(() =>
   import('./components/CommandPalette.js').then((m) => ({ default: m.CommandPalette }))
@@ -267,12 +268,18 @@ export const App: React.FC = () => {
           })}
 
           {activeView !== 'terminal' && (
-            <Suspense fallback={<div className="termi-module-loading">Loading view...</div>}>
-              {activeView === 'commands' && <CommandsView />}
-              {activeView === 'workflows' && <WorkflowsView />}
-              {activeView === 'devtools' && <DevToolsView />}
-              {activeView === 'ai-hub' && <AiHubView />}
-            </Suspense>
+            <ErrorBoundary
+              key={activeView}
+              scopeLabel="Workspace Panel"
+              onReset={() => useTermiStore.getState().setActiveView('terminal')}
+            >
+              <Suspense fallback={<div className="termi-module-loading">Loading view...</div>}>
+                {activeView === 'commands' && <CommandsView />}
+                {activeView === 'workflows' && <WorkflowsView />}
+                {activeView === 'devtools' && <DevToolsView />}
+                {activeView === 'ai-hub' && <AiHubView />}
+              </Suspense>
+            </ErrorBoundary>
           )}
         </main>
       </div>
@@ -280,24 +287,44 @@ export const App: React.FC = () => {
       <StatusBar />
       <MultiLinePasteModal />
       {commandPaletteOpen && (
-        <Suspense fallback={null}>
-          <CommandPalette />
-        </Suspense>
+        <ErrorBoundary
+          scopeLabel="Command Palette"
+          onReset={() => useTermiStore.getState().setCommandPaletteOpen(false)}
+        >
+          <Suspense fallback={null}>
+            <CommandPalette />
+          </Suspense>
+        </ErrorBoundary>
       )}
       {tabSwitcherOpen && (
-        <Suspense fallback={null}>
-          <TabSwitcherModal />
-        </Suspense>
+        <ErrorBoundary
+          scopeLabel="Tab Switcher"
+          onReset={() => useTermiStore.getState().setTabSwitcherOpen(false)}
+        >
+          <Suspense fallback={null}>
+            <TabSwitcherModal />
+          </Suspense>
+        </ErrorBoundary>
       )}
       {settingsOpen && (
-        <Suspense fallback={null}>
-          <SettingsModal />
-        </Suspense>
+        <ErrorBoundary
+          scopeLabel="Settings"
+          onReset={() => useTermiStore.getState().setSettingsOpen(false)}
+        >
+          <Suspense fallback={null}>
+            <SettingsModal />
+          </Suspense>
+        </ErrorBoundary>
       )}
       {settingsJsonOpen && (
-        <Suspense fallback={null}>
-          <SettingsJsonModal />
-        </Suspense>
+        <ErrorBoundary
+          scopeLabel="Settings JSON Editor"
+          onReset={() => useTermiStore.getState().setSettingsJsonOpen(false)}
+        >
+          <Suspense fallback={null}>
+            <SettingsJsonModal />
+          </Suspense>
+        </ErrorBoundary>
       )}
     </div>
   );

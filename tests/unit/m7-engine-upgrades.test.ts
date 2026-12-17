@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  classifyCommandActivity,
+  formatActivityDuration,
   OscIntegrationParser,
   UserSettingsSchema,
 } from '../../packages/shared/src/index.js';
@@ -15,7 +17,10 @@ import {
   validateSpecSyncUrl,
   verifyAndParseSignedSpecBundle,
 } from '../../packages/intellisense/src/index.js';
-import { CommandIntelligenceService } from '../../packages/ecosystem/src/index.js';
+import {
+  CommandIntelligenceService,
+  RemoteAiProviderService,
+} from '../../packages/ecosystem/src/index.js';
 import { CommandBufferTracker } from '../../apps/desktop/src/renderer/intellisense/CommandBufferTracker.js';
 
 describe('Termi Workstream M7 — Dynamic Specs, Binary PTY, Deep PSReadLine & Tray Hygiene', () => {
@@ -178,5 +183,109 @@ Options:
     expect(defaults.terminal.keepPreWarmedInTray).toBe(false);
     expect(defaults.terminal.deepPsReadLineSync).toBe(false);
     expect(defaults.terminal.sixelImages).toBe(true);
+  });
+
+  it('Gói 1: rejects HTTP redirects and oversized streams in Spec Sync & Remote AI, and negative-caches missing CLIs', async () => {
+    const server = http.createServer((req, res) => {
+      if (req.url === '/redirect') {
+        res.writeHead(302, { Location: 'http://127.0.0.1:1/evil' });
+        res.end();
+        return;
+      }
+      if (req.url === '/huge-spec') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(Buffer.alloc(2 * 1024 * 1024 + 1024, 0x20));
+        return;
+      }
+      if (req.url === '/huge-ai') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ response: 'x'.repeat(300 * 1024) }));
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+
+    try {
+      const provider = new DynamicLocalSpecProvider(path.join(tmpDir, 'neg-cache.json'));
+      const dummySha = 'a'.repeat(64);
+
+      const redirRes = await provider.syncSignedSpecBundle({
+        url: `http://127.0.0.1:${port}/redirect`,
+        expectedSha256: dummySha,
+      });
+      expect(redirRes.ok).toBe(false);
+
+      const hugeSpecRes = await provider.syncSignedSpecBundle({
+        url: `http://127.0.0.1:${port}/huge-spec`,
+        expectedSha256: dummySha,
+      });
+      expect(hugeSpecRes.ok).toBe(false);
+      expect(hugeSpecRes.error).toContain('maximum allowed size');
+
+      // Negative cache for an allowlisted tool not installed on PATH
+      const origPath = process.env.PATH;
+      try {
+        process.env.PATH = tmpDir; // empty dir with no binaries
+        const miss1 = await provider.indexLocalCliHelp('kubectl');
+        expect(miss1.ok).toBe(false);
+        expect(miss1.cached).toBeUndefined();
+
+        const miss2 = await provider.indexLocalCliHelp('kubectl');
+        expect(miss2.ok).toBe(false);
+        expect(miss2.cached).toBe(true);
+      } finally {
+        process.env.PATH = origPath;
+      }
+
+      // RemoteAiProviderService rejects redirects and >256 KB responses
+      const mockProtector = {
+        isAvailable: () => true,
+        encrypt: (s: string) => Buffer.from(s, 'utf8'),
+        decrypt: (b: Buffer) => b.toString('utf8'),
+        getBackendName: () => 'test-dpapi',
+      };
+      const aiSvc = new RemoteAiProviderService(mockProtector, path.join(tmpDir, 'ai-redir.json'));
+      aiSvc.configure({
+        enabled: true,
+        endpointUrl: `http://127.0.0.1:${port}/redirect`,
+        model: 'test-model',
+      });
+      const aiRedir = await aiSvc.requestCommandExplanation('git status');
+      expect(aiRedir.ok).toBe(false);
+
+      aiSvc.configure({
+        enabled: true,
+        endpointUrl: `http://127.0.0.1:${port}/huge-ai`,
+        model: 'test-model',
+      });
+      const aiHuge = await aiSvc.requestCommandExplanation('git status');
+      expect(aiHuge.ok).toBe(false);
+      expect(aiHuge.error).toContain('256 KB');
+    } finally {
+      server.close();
+    }
+  });
+
+  it('UI/UX Activity Classifier categorizes download/install/build/test/git commands and redacts secrets', () => {
+    expect(classifyCommandActivity('curl -L https://example.com/app.zip -o app.zip').kind).toBe('download');
+    expect(classifyCommandActivity('winget download Microsoft.PowerShell').kind).toBe('download');
+    expect(classifyCommandActivity('pnpm install').kind).toBe('install');
+    expect(classifyCommandActivity('cargo build --release').kind).toBe('build');
+    expect(classifyCommandActivity('vitest run').kind).toBe('test');
+    expect(classifyCommandActivity('git push origin main').kind).toBe('git');
+
+    const secretCmd = classifyCommandActivity(
+      'curl -H "Authorization: Bearer ghp_1234567890abcdefghij123456" https://api.example.com'
+    );
+    expect(secretCmd.kind).toBe('download');
+    expect(secretCmd.preview).not.toContain('ghp_1234567890');
+
+    expect(formatActivityDuration(420)).toBe('420ms');
+    expect(formatActivityDuration(3250)).toBe('3.3s');
+    expect(formatActivityDuration(125_000)).toBe('2:05');
   });
 });

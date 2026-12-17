@@ -19,6 +19,10 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes('node_modules')) {
+            if (id.includes('@xterm/addon-image')) return 'vendor-xterm-image';
+            if (id.includes('@xterm/addon-ligatures') || id.includes('font-ligatures')) {
+              return 'vendor-xterm-ligatures';
+            }
             if (id.includes('@xterm')) return 'vendor-xterm';
             if (id.includes('@radix-ui')) return 'vendor-radix';
             if (id.includes('lucide-react')) return 'vendor-icons';

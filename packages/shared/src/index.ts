@@ -1,4 +1,5 @@
 export * from './terminal/types.js';
+export * from './terminal/activity.js';
 export * from './themes/schema.js';
 export * from './themes/themer-engine.js';
 export * from './themes/presets.js';

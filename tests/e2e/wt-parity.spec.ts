@@ -229,6 +229,21 @@ test.describe('Termi Windows Terminal Parity (M1–M6) Live Electron E2E', () =>
     expect(binaryCheck.sawUint8Array).toBe(true);
     expect(binaryCheck.sawMarker).toBe(true);
 
+    // 1b. Verify live Download/Execution Progress Overlay (OSC 9;4 beam + floating frosted pill)
+    await page.evaluate(async () => {
+      const sessions = (await window.termi.pty.list()).sessions;
+      const sid = sessions[0].sessionId;
+      void window.termi.pty.write(
+        sid,
+        `node -e "process.stdout.write('\\x1b]9;4;1;65\\x07'); setTimeout(() => { process.stdout.write('\\x1b]9;4;0;0\\x07'); }, 900)"\r`
+      );
+    });
+    await expect(page.locator('[data-testid="pane-execution-beam"]')).toBeVisible({ timeout: 5000 });
+    await expect(page.locator('[data-testid="pane-execution-pct"]')).toContainText('65%', {
+      timeout: 5000,
+    });
+    await page.waitForTimeout(1100);
+
     // 2. Verify M7 Settings controls (Dynamic CLI indexing, Deep PSReadLine, Sixel, Pre-Warm Tray)
     await page.click('[data-testid="btn-settings"]');
     await page.waitForSelector('[data-testid="settings-modal"]');

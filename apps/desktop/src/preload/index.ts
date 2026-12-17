@@ -5,8 +5,11 @@ import {
   type PartialUserSettings,
   type PersistedWorkspaceLayout,
   type ShellProfile,
+  type TermiCliAction,
+  type TerminalProgressState,
   type TerminalSessionInfo,
   type TermiTheme,
+  type TransferredTabPayload,
   type UpdateIntegrityStatus,
   type UserSettings,
 } from '@termi/shared';
@@ -58,11 +61,42 @@ export interface AppInfoResponse {
   windowBehavior: WindowBehaviorConfig;
   keyboardConventions: KeyboardConventions;
   defaultCwd: string;
+  isElevated: boolean;
+}
+
+export interface WindowSummaryItem {
+  id: number;
+  name: string;
+  isQuake: boolean;
+  isElevated: boolean;
+  isFocused: boolean;
+  sessionCount: number;
+}
+
+export interface WindowContextResponse {
+  windowId: number;
+  name: string;
+  isQuake: boolean;
+  isElevated: boolean;
+  skipInitialRestore: boolean;
+  pendingTransferredTabs: TransferredTabPayload[];
+  pendingCliActions: TermiCliAction[];
+  windows: WindowSummaryItem[];
+}
+
+export interface WindowsShellStatusResponse {
+  supported: boolean;
+  explorerContextMenuEnabled: boolean;
+  cliShimEnabled: boolean;
+  cliShimDir: string;
+  isMsixPackaged: boolean;
+  isElevated: boolean;
+  defaultTerminalNote: string;
 }
 
 export interface PtyDataPayload {
   sessionId: string;
-  data: string;
+  data: Uint8Array | string;
   seq: number;
 }
 
@@ -78,6 +112,10 @@ export interface PtyMetaPayload {
   title?: string;
   exitCode?: number | null;
   promptState?: TerminalSessionInfo['promptState'];
+  osc133Marker?: 'A' | 'B' | 'C' | 'D';
+  liveBuffer?: string;
+  liveCursor?: number;
+  progress?: TerminalProgressState;
   isAlternateScreen?: boolean;
   isSecretInput?: boolean;
   shellIntegrationActive?: boolean;
@@ -144,14 +182,55 @@ export interface TermiPreloadApi {
   app: {
     getInfo(): Promise<AppInfoResponse>;
     openExternal(url: string): Promise<{ ok: boolean; reason?: string }>;
+    readClipboard(): Promise<{ text: string }>;
+    writeClipboard(text: string): Promise<{ ok: boolean }>;
+    openLocalPath(req: {
+      targetPath: string;
+      cwd?: string;
+      revealInFolder?: boolean;
+    }): Promise<{ ok: boolean; resolved?: string; revealedOnly?: boolean; reason?: string }>;
+    exportBuffer(req: {
+      defaultFileName?: string;
+      content: string;
+    }): Promise<{ ok: boolean; filePath?: string; canceled?: boolean }>;
+    launchElevated(req?: {
+      profileId?: string;
+      cwd?: string;
+    }): Promise<{ ok: boolean; error?: string }>;
+    pickBackgroundImage(): Promise<{ ok: boolean; filePath?: string; canceled?: boolean }>;
+    getBackgroundImageData(imagePath: string): Promise<{ ok: boolean; dataUrl?: string; error?: string }>;
     onSystemThemeChanged(cb: (payload: { appearance: 'dark' | 'light' }) => void): () => void;
+    onCliAction(cb: (payload: { actions: TermiCliAction[] }) => void): () => void;
   };
   window: {
     minimize(): Promise<{ ok: boolean }>;
     maximizeToggle(): Promise<{ isMaximized: boolean }>;
     close(): Promise<{ ok: boolean }>;
     isMaximized(): Promise<{ isMaximized: boolean }>;
+    getContext(): Promise<WindowContextResponse | null>;
+    create(opts?: {
+      name?: string;
+      profileId?: string;
+      cwd?: string;
+      isQuake?: boolean;
+    }): Promise<{ ok: boolean; windowId: number; name: string }>;
+    list(): Promise<{ windows: WindowSummaryItem[] }>;
+    rename(name: string): Promise<{ ok: boolean; name: string }>;
+    setProgress(progress: TerminalProgressState): Promise<{ ok: boolean }>;
+    transferTab(
+      targetWindowId: 'new' | number,
+      payload: TransferredTabPayload
+    ): Promise<{ ok: boolean; targetWindowId?: number; error?: string }>;
+    toggleQuake(): Promise<{ visible: boolean; windowId: number | null }>;
     onMaximizedChanged(cb: (payload: { isMaximized: boolean }) => void): () => void;
+    onTabTransferredIn(cb: (payload: TransferredTabPayload) => void): () => void;
+    onWindowListChanged(cb: (payload: { windows: WindowSummaryItem[] }) => void): () => void;
+  };
+  windowsShell: {
+    getStatus(): Promise<WindowsShellStatusResponse>;
+    setContextMenu(enabled: boolean): Promise<{ ok: boolean; error?: string; status: WindowsShellStatusResponse }>;
+    setCliShim(enabled: boolean): Promise<{ ok: boolean; shimDir: string; error?: string; status: WindowsShellStatusResponse }>;
+    openDefaultTerminalSettings(): Promise<{ ok: boolean; error?: string }>;
   };
   shells: {
     discover(): Promise<{ profiles: ShellProfile[] }>;
@@ -163,6 +242,7 @@ export interface TermiPreloadApi {
       cols?: number;
       rows?: number;
       shellIntegration?: boolean;
+      command?: string[];
     }): Promise<{ session: TerminalSessionInfo }>;
     write(sessionId: string, data: string): Promise<{ ok: boolean }>;
     resize(sessionId: string, cols: number, rows: number): Promise<{ ok: boolean }>;
@@ -177,6 +257,9 @@ export interface TermiPreloadApi {
     get(): Promise<{ settings: UserSettings }>;
     update(patch: PartialUserSettings): Promise<{ settings: UserSettings }>;
     reset(): Promise<{ settings: UserSettings }>;
+    getRawJson(): Promise<{ rawJson: string }>;
+    saveRawJson(rawJson: string): Promise<{ ok: boolean; settings?: UserSettings; errors: string[] }>;
+    onSettingsSynced(cb: (payload: { settings: UserSettings }) => void): () => void;
   };
   themes: {
     list(): Promise<{ themes: TermiTheme[] }>;
@@ -211,6 +294,42 @@ export interface TermiPreloadApi {
     }): Promise<CompletionResponse>;
     clearHistory(): Promise<{ ok: boolean; entryCount: number }>;
     getMetrics(): Promise<IntelliSenseMetricsResponse>;
+    getDynamicStatus(): Promise<{
+      totalDynamicSpecs: number;
+      localHelpCount: number;
+      powershellCmdletCount: number;
+      communityBundleCount: number;
+    }>;
+    indexLocalSpecs(req?: {
+      commandName?: string;
+      includePowerShellCmdlets?: boolean;
+      force?: boolean;
+    }): Promise<{
+      ok: boolean;
+      indexedTools: Array<{ tool: string; ok: boolean; reason?: string }>;
+      powershellCmdletsIndexed: number;
+      mergedIntoCommands: number;
+      status: {
+        totalDynamicSpecs: number;
+        localHelpCount: number;
+        powershellCmdletCount: number;
+        communityBundleCount: number;
+      };
+    }>;
+    syncSpecBundle(req: { url: string; expectedSha256: string }): Promise<{
+      ok: boolean;
+      bundleName?: string;
+      version?: string;
+      importedCount?: number;
+      sha256?: string;
+      error?: string;
+      status: {
+        totalDynamicSpecs: number;
+        localHelpCount: number;
+        powershellCmdletCount: number;
+        communityBundleCount: number;
+      };
+    }>;
   };
   ecosystem: {
     commands: {
@@ -370,14 +489,41 @@ const api: TermiPreloadApi = {
   app: {
     getInfo: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_INFO),
     openExternal: (url) => ipcRenderer.invoke(IPC_CHANNELS.APP_OPEN_EXTERNAL, { url }),
+    readClipboard: () => ipcRenderer.invoke(IPC_CHANNELS.APP_CLIPBOARD_READ),
+    writeClipboard: (text) => ipcRenderer.invoke(IPC_CHANNELS.APP_CLIPBOARD_WRITE, { text }),
+    openLocalPath: (req) => ipcRenderer.invoke(IPC_CHANNELS.APP_OPEN_LOCAL_PATH, req),
+    exportBuffer: (req) => ipcRenderer.invoke(IPC_CHANNELS.APP_EXPORT_BUFFER, req),
+    launchElevated: (req) => ipcRenderer.invoke(IPC_CHANNELS.APP_LAUNCH_ELEVATED, req ?? {}),
+    pickBackgroundImage: () => ipcRenderer.invoke(IPC_CHANNELS.APP_PICK_BACKGROUND_IMAGE),
+    getBackgroundImageData: (imagePath) =>
+      ipcRenderer.invoke(IPC_CHANNELS.APP_GET_BACKGROUND_IMAGE_DATA, { imagePath }),
     onSystemThemeChanged: (cb) => subscribe(IPC_CHANNELS.EVT_SYSTEM_THEME, cb),
+    onCliAction: (cb) => subscribe(IPC_CHANNELS.EVT_CLI_ACTION, cb),
   },
   window: {
     minimize: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_MINIMIZE),
     maximizeToggle: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_MAXIMIZE_TOGGLE),
     close: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_CLOSE),
     isMaximized: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_IS_MAXIMIZED),
+    getContext: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_GET_CONTEXT),
+    create: (opts) => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_CREATE, opts ?? {}),
+    list: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_LIST),
+    rename: (name) => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_RENAME, { name }),
+    setProgress: (progress) => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_SET_PROGRESS, progress),
+    transferTab: (targetWindowId, payload) =>
+      ipcRenderer.invoke(IPC_CHANNELS.WINDOW_TRANSFER_TAB, { targetWindowId, ...payload }),
+    toggleQuake: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_TOGGLE_QUAKE),
     onMaximizedChanged: (cb) => subscribe(IPC_CHANNELS.EVT_WINDOW_MAXIMIZED, cb),
+    onTabTransferredIn: (cb) => subscribe(IPC_CHANNELS.EVT_TAB_TRANSFERRED_IN, cb),
+    onWindowListChanged: (cb) => subscribe(IPC_CHANNELS.EVT_WINDOW_LIST_CHANGED, cb),
+  },
+  windowsShell: {
+    getStatus: () => ipcRenderer.invoke(IPC_CHANNELS.WIN_SHELL_GET_STATUS),
+    setContextMenu: (enabled) =>
+      ipcRenderer.invoke(IPC_CHANNELS.WIN_SHELL_SET_CONTEXT_MENU, { enabled }),
+    setCliShim: (enabled) => ipcRenderer.invoke(IPC_CHANNELS.WIN_SHELL_SET_CLI_SHIM, { enabled }),
+    openDefaultTerminalSettings: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.WIN_SHELL_OPEN_DEFAULT_TERMINAL_SETTINGS),
   },
   shells: {
     discover: () => ipcRenderer.invoke(IPC_CHANNELS.SHELLS_DISCOVER),
@@ -398,6 +544,9 @@ const api: TermiPreloadApi = {
     get: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_GET),
     update: (patch) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_UPDATE, patch),
     reset: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_RESET),
+    getRawJson: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_GET_RAW_JSON),
+    saveRawJson: (rawJson) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_SAVE_RAW_JSON, { rawJson }),
+    onSettingsSynced: (cb) => subscribe(IPC_CHANNELS.EVT_SETTINGS_SYNC, cb),
   },
   themes: {
     list: () => ipcRenderer.invoke(IPC_CHANNELS.THEMES_LIST),
@@ -419,6 +568,9 @@ const api: TermiPreloadApi = {
     query: (req) => ipcRenderer.invoke(IPC_CHANNELS.INTELLISENSE_QUERY, req),
     clearHistory: () => ipcRenderer.invoke(IPC_CHANNELS.INTELLISENSE_CLEAR_HISTORY),
     getMetrics: () => ipcRenderer.invoke(IPC_CHANNELS.INTELLISENSE_GET_METRICS),
+    getDynamicStatus: () => ipcRenderer.invoke(IPC_CHANNELS.INTELLISENSE_DYNAMIC_STATUS),
+    indexLocalSpecs: (req) => ipcRenderer.invoke(IPC_CHANNELS.INTELLISENSE_INDEX_LOCAL_SPECS, req ?? {}),
+    syncSpecBundle: (req) => ipcRenderer.invoke(IPC_CHANNELS.INTELLISENSE_SYNC_SPEC_BUNDLE, req),
   },
   ecosystem: {
     commands: {

@@ -76,6 +76,22 @@ export class SettingsStore {
     const merged: UserSettings = UserSettingsSchema.parse({
       ...this.settings,
       ...validated,
+      keybindings:
+        validated.keybindings !== undefined
+          ? validated.keybindings
+          : this.settings.keybindings,
+      profileOverrides:
+        validated.profileOverrides !== undefined
+          ? validated.profileOverrides
+          : this.settings.profileOverrides,
+      quake: {
+        ...this.settings.quake,
+        ...(validated.quake ?? {}),
+      },
+      windowsShell: {
+        ...this.settings.windowsShell,
+        ...(validated.windowsShell ?? {}),
+      },
       intellisense: {
         ...this.settings.intellisense,
         ...(validated.intellisense ?? {}),
@@ -88,6 +104,38 @@ export class SettingsStore {
     this.settings = merged;
     atomicWriteJson(this.settingsPath, this.settings);
     return this.settings;
+  }
+
+  public getRawSettingsJson(): string {
+    return JSON.stringify(this.settings, null, 2);
+  }
+
+  public saveRawSettingsJson(rawJson: string): {
+    ok: boolean;
+    settings?: UserSettings;
+    errors: string[];
+  } {
+    let parsedJson: unknown;
+    try {
+      parsedJson = JSON.parse(rawJson);
+    } catch (err) {
+      return {
+        ok: false,
+        errors: [err instanceof Error ? `Invalid JSON: ${err.message}` : 'Invalid JSON syntax'],
+      };
+    }
+    const validated = UserSettingsSchema.safeParse(parsedJson);
+    if (!validated.success) {
+      return {
+        ok: false,
+        errors: validated.error.issues.map(
+          (i) => `${i.path.join('.') || 'root'}: ${i.message}`
+        ),
+      };
+    }
+    this.settings = validated.data;
+    atomicWriteJson(this.settingsPath, this.settings);
+    return { ok: true, settings: this.settings, errors: [] };
   }
 
   public resetSettings(): UserSettings {

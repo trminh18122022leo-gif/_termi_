@@ -70,6 +70,12 @@ export const CommandsView: React.FC = () => {
     }
   }, [subTab, translateTarget]);
 
+  const handleInspectCommand = (cmdText: string) => {
+    setInspectInput(cmdText);
+    setSubTab('inspector');
+    void runInspectAndTranslate(cmdText, translateTarget);
+  };
+
   const runErrorDoctor = async () => {
     const res = await window.termi.ecosystem.commands.diagnoseError(errorInput, activeSession?.exitCode);
     setDiagnosis(res);
@@ -103,7 +109,7 @@ export const CommandsView: React.FC = () => {
             className={`termi-seg-btn ${subTab === 'library' ? 'is-active' : ''}`}
             onClick={() => setSubTab('library')}
           >
-            <BookOpen size={13} /> Library
+            <BookOpen size={13} /> Library ({entries.length})
           </button>
           <button
             type="button"
@@ -137,7 +143,7 @@ export const CommandsView: React.FC = () => {
                 <Search size={13} style={{ color: 'var(--termi-text-muted)' }} />
                 <input
                   type="text"
-                  placeholder="Search commands, flags, examples..."
+                  placeholder="Search commands, aliases, subcommands, flags..."
                   value={query}
                   data-testid="commands-search-input"
                   onChange={(e) => setQuery(e.target.value)}
@@ -146,15 +152,24 @@ export const CommandsView: React.FC = () => {
               <select
                 className="termi-select"
                 value={category}
+                data-testid="commands-category-select"
                 onChange={(e) => setCategory(e.target.value)}
               >
                 <option value="all">All</option>
                 <option value="git">Git</option>
                 <option value="packages">Packages</option>
+                <option value="languages">Languages</option>
                 <option value="python">Python</option>
                 <option value="containers">Containers</option>
+                <option value="cloud">Cloud</option>
+                <option value="database">Database</option>
                 <option value="powershell">PowerShell</option>
+                <option value="windows">Windows</option>
                 <option value="filesystem">Filesystem</option>
+                <option value="archive">Archive</option>
+                <option value="network">Network</option>
+                <option value="security">Security</option>
+                <option value="system">System</option>
               </select>
             </div>
 
@@ -179,16 +194,34 @@ export const CommandsView: React.FC = () => {
           <div className="termi-module-detail-col">
             {selected ? (
               <div className="termi-detail-stack">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
                   <div>
-                    <h3 style={{ margin: 0, fontSize: 16 }} className="termi-mono-strong">
-                      {selected.command}
-                    </h3>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <h3 style={{ margin: 0, fontSize: 16 }} className="termi-mono-strong">
+                        {selected.command}
+                      </h3>
+                      {selected.aliases.length > 0 && (
+                        <span className="termi-muted-sm">
+                          aliases: <span className="termi-mono-strong">{selected.aliases.join(', ')}</span>
+                        </span>
+                      )}
+                    </div>
                     <div className="termi-muted-sm" style={{ marginTop: 2 }}>
                       {selected.summary}
                     </div>
+                    {selected.compatibleShells && selected.compatibleShells.length > 0 && (
+                      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 6 }}>
+                        {selected.compatibleShells.map((sh) => (
+                          <span key={sh} className="termi-badge">
+                            {sh}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                  <span className="termi-badge is-success">{selected.sourceLabel}</span>
+                  <span className="termi-badge is-success" style={{ flexShrink: 0 }}>
+                    {selected.sourceLabel}
+                  </span>
                 </div>
 
                 <div className="termi-info-card" style={{ whiteSpace: 'pre-wrap' }}>
@@ -196,7 +229,9 @@ export const CommandsView: React.FC = () => {
                 </div>
 
                 <div className="termi-setting-group">
-                  <h4 className="termi-setting-group-title">Curated Examples (Insert Only)</h4>
+                  <h4 className="termi-setting-group-title">
+                    Curated Examples ({selected.examples.length} · Insert Only)
+                  </h4>
                   {selected.examples.map((ex, idx) => (
                     <div key={idx} className="termi-setting-row">
                       <div className="termi-setting-row-text">
@@ -205,12 +240,23 @@ export const CommandsView: React.FC = () => {
                         </span>
                         <span className="termi-setting-desc">{ex.description}</span>
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                        {ex.shells.length > 0 && ex.shells[0] !== 'any' && (
+                          <span className="termi-badge">{ex.shells.join('/')}</span>
+                        )}
                         {ex.riskLevel !== 'safe' && (
                           <span className={`termi-badge ${ex.riskLevel === 'destructive' ? 'is-error' : 'is-warning'}`}>
                             {ex.riskLevel}
                           </span>
                         )}
+                        <button
+                          type="button"
+                          className="termi-btn-secondary"
+                          title="Inspect flags & shell translation"
+                          onClick={() => handleInspectCommand(ex.command)}
+                        >
+                          <ArrowRightLeft size={12} />
+                        </button>
                         <button
                           type="button"
                           className="termi-btn-secondary"
@@ -224,9 +270,51 @@ export const CommandsView: React.FC = () => {
                   ))}
                 </div>
 
+                {selected.subcommands.length > 0 && (
+                  <div className="termi-setting-group">
+                    <h4 className="termi-setting-group-title">
+                      Subcommands ({selected.subcommands.length})
+                    </h4>
+                    {selected.subcommands.map((sub, i) => (
+                      <div key={i} className="termi-setting-row">
+                        <div className="termi-setting-row-text">
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <span className="termi-mono-strong" style={{ fontSize: 12 }}>
+                              {selected.command} {sub.name}
+                            </span>
+                            {sub.aliases && sub.aliases.length > 0 && (
+                              <span className="termi-badge">{sub.aliases.join(', ')}</span>
+                            )}
+                          </div>
+                          <span className="termi-setting-desc">{sub.description}</span>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                          <button
+                            type="button"
+                            className="termi-btn-secondary"
+                            title="Inspect subcommand"
+                            onClick={() => handleInspectCommand(`${selected.command} ${sub.name}`)}
+                          >
+                            <ArrowRightLeft size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            className="termi-btn-secondary"
+                            onClick={() => insertCommandIntoTerminal(`${selected.command} ${sub.name} `)}
+                          >
+                            <CornerDownLeft size={12} /> Insert
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
                 {selected.flags.length > 0 && (
                   <div className="termi-setting-group">
-                    <h4 className="termi-setting-group-title">Common Flags</h4>
+                    <h4 className="termi-setting-group-title">
+                      Common Flags ({selected.flags.length})
+                    </h4>
                     <div className="termi-info-card">
                       {selected.flags.map((f, i) => (
                         <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>

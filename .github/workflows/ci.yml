@@ -54,6 +54,8 @@ jobs:
 
       - name: Package Windows x64 Unsigned RC (with Electron Fuses)
         run: pnpm package:win:rc
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
 
       - name: Verify all 6 Electron Security Fuses on Termi.exe
         run: pnpm verify:fuses

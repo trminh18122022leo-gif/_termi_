@@ -7,6 +7,7 @@ import { ProjectScriptsProvider } from './providers/project-provider.js';
 import { EnvVarProvider } from './providers/env-provider.js';
 import { LocalHistoryProvider } from './providers/history-provider.js';
 import { SnippetsProvider } from './providers/snippet-provider.js';
+import { DynamicLocalSpecProvider } from './providers/dynamic-spec-provider.js';
 
 export * from './parser/shell-parser.js';
 export * from './engine/fuzzy.js';
@@ -16,6 +17,7 @@ export * from './engine/completion-engine.js';
 export * from './specs/cli-specs.js';
 export * from './providers/command-provider.js';
 export * from './providers/spec-provider.js';
+export * from './providers/dynamic-spec-provider.js';
 export * from './providers/path-provider.js';
 export * from './providers/git-provider.js';
 export * from './providers/project-provider.js';
@@ -29,14 +31,17 @@ export interface DefaultIntelliSenseBundle {
   gitProvider: GitContextProvider;
   projectProvider: ProjectScriptsProvider;
   commandProvider: CommandDiscoveryProvider;
+  dynamicSpecProvider: DynamicLocalSpecProvider;
 }
 
 export function createDefaultIntelliSenseEngine(options?: {
   historyStoragePath?: string;
+  dynamicSpecsCachePath?: string;
 }): DefaultIntelliSenseBundle {
   const engine = new CompletionEngine();
   const commandProvider = new CommandDiscoveryProvider();
   const specProvider = new CliSpecProvider();
+  const dynamicSpecProvider = new DynamicLocalSpecProvider(options?.dynamicSpecsCachePath);
   const pathProvider = new FilesystemPathProvider();
   const gitProvider = new GitContextProvider();
   const projectProvider = new ProjectScriptsProvider();
@@ -47,6 +52,7 @@ export function createDefaultIntelliSenseEngine(options?: {
   engine.registerProvider(projectProvider);
   engine.registerProvider(gitProvider);
   engine.registerProvider(specProvider);
+  engine.registerProvider(dynamicSpecProvider);
   engine.registerProvider(envProvider);
   engine.registerProvider(commandProvider);
   engine.registerProvider(pathProvider);
@@ -59,5 +65,6 @@ export function createDefaultIntelliSenseEngine(options?: {
     gitProvider,
     projectProvider,
     commandProvider,
+    dynamicSpecProvider,
   };
 }

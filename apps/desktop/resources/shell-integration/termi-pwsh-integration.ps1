@@ -1,4 +1,4 @@
-﻿# Termi — Session-Only PowerShell Integration (Phase 2 IntelliSense Engine)
+﻿# Termi — Session-Only PowerShell Integration (Phase 2 IntelliSense + M7.3 Deep PSReadLine Sync)
 # Loaded strictly per-session via -NoExit -Command. Never modifies user $PROFILE or system settings.
 
 try {
@@ -17,8 +17,39 @@ if (-not $global:__TermiIntegrationLoaded) {
         return $value.Replace('\', '\x5c').Replace(';', '\x3b').Replace("`n", '\x0a').Replace("`r", '')
     }
 
+    function script:__TermiEmitLiveBuffer {
+        try {
+            $line = ''
+            $cursor = 0
+            [Microsoft.PowerShell.PSConsoleReadLine]::GetBufferState([ref]$line, [ref]$cursor)
+            if ($null -eq $line) { $line = '' }
+            $b64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($line))
+            $esc = [char]27
+            $bel = [char]7
+            [Console]::Write("${esc}]633;P;BufferB64=${b64};Cursor=${cursor}${bel}")
+        } catch {}
+    }
+
+    # Opt-in Deep PSReadLine Buffer Sync (strictly session-scoped; never edits $PROFILE).
+    # Hooks history-navigation & clear handlers non-destructively to keep Termi IntelliSense
+    # synchronized after Up/Down history recall without replacing user typing/Tab bindings.
+    if ($env:TERMI_DEEP_PSREADLINE -eq '1' -and $null -ne (Get-Command Set-PSReadLineKeyHandler -ErrorAction SilentlyContinue)) {
+        try {
+            Set-PSReadLineKeyHandler -Key UpArrow -BriefDescription 'TermiHistoryPrevSync' -ScriptBlock {
+                param($key, $arg)
+                [Microsoft.PowerShell.PSConsoleReadLine]::PreviousHistory($key, $arg)
+                __TermiEmitLiveBuffer
+            }
+            Set-PSReadLineKeyHandler -Key DownArrow -BriefDescription 'TermiHistoryNextSync' -ScriptBlock {
+                param($key, $arg)
+                [Microsoft.PowerShell.PSConsoleReadLine]::NextHistory($key, $arg)
+                __TermiEmitLiveBuffer
+            }
+        } catch {}
+    }
+
     # Wrap PSConsoleHostReadLine to emit OSC 633;E (command) and OSC 133;C (execution started)
-    # without altering any PSReadLine key handlers or breaking native TabExpansion2 / history.
+    # without altering native TabExpansion2 or user history.
     if ($null -ne (Get-Command PSConsoleHostReadLine -ErrorAction SilentlyContinue)) {
         $global:__TermiOriginalReadLine = $function:PSConsoleHostReadLine
         function global:PSConsoleHostReadLine {

@@ -1,4 +1,4 @@
-import type { PromptState } from '../terminal/types.js';
+import type { PromptState, TerminalProgressState } from '../terminal/types.js';
 import { EMPTY_SHELL_CAPABILITY, type ShellIntegrationCapability } from './contracts.js';
 
 export interface OscParserEvent {
@@ -6,6 +6,8 @@ export interface OscParserEvent {
   title?: string;
   exitCode?: number;
   promptState?: PromptState;
+  osc133Marker?: 'A' | 'B' | 'C' | 'D';
+  progress?: TerminalProgressState;
   commandLine?: string;
   liveBuffer?: string;
   liveCursor?: number;
@@ -110,6 +112,13 @@ export class OscIntegrationParser {
             event.capability = this.getCapability();
             changed = true;
           }
+        } else if (payload.startsWith('4;')) {
+          // ConEmu / Windows Terminal OSC 9;4;<state>;<progress>
+          const progress = parseOsc94Progress(payload.slice(2));
+          if (progress) {
+            event.progress = progress;
+            changed = true;
+          }
         }
       } else if (code === '133' || code === '633') {
         const parts = payload.split(';');
@@ -120,6 +129,7 @@ export class OscIntegrationParser {
           this.promptState = 'prompt';
           this.isSecretInput = false;
           event.promptState = 'prompt';
+          event.osc133Marker = 'A';
           event.isSecretInput = false;
           this.capability.promptDetection = true;
           event.capability = this.getCapability();
@@ -127,16 +137,19 @@ export class OscIntegrationParser {
         } else if (marker === 'B') {
           this.promptState = 'command';
           event.promptState = 'command';
+          event.osc133Marker = 'B';
           this.capability.promptDetection = true;
           event.capability = this.getCapability();
           changed = true;
         } else if (marker === 'C') {
           this.promptState = 'executing';
           event.promptState = 'executing';
+          event.osc133Marker = 'C';
           changed = true;
         } else if (marker === 'D') {
           this.promptState = 'unknown';
           event.promptState = 'unknown';
+          event.osc133Marker = 'D';
           if (parts[1] !== undefined && parts[1] !== '') {
             const parsedCode = Number.parseInt(parts[1], 10);
             if (!Number.isNaN(parsedCode)) {
@@ -161,6 +174,16 @@ export class OscIntegrationParser {
                 this.capability.cwdTracking = true;
                 event.capability = this.getCapability();
                 changed = true;
+              }
+            } else if (prop.startsWith('BufferB64=')) {
+              try {
+                const decoded = Buffer.from(prop.slice(10), 'base64').toString('utf8');
+                event.liveBuffer = decoded;
+                this.capability.commandBufferSync = true;
+                event.capability = this.getCapability();
+                changed = true;
+              } catch {
+                // Ignore malformed base64 payload
               }
             } else if (prop.startsWith('Buffer=')) {
               event.liveBuffer = decodeOsc633String(prop.slice(7));
@@ -215,6 +238,20 @@ export class OscIntegrationParser {
       this.capability.protocol = 'hybrid';
     }
   }
+}
+
+function parseOsc94Progress(raw: string): TerminalProgressState | null {
+  const parts = raw.split(';');
+  const st = Number.parseInt(parts[0] ?? '', 10);
+  if (Number.isNaN(st)) return null;
+  const rawVal = parts[1] !== undefined && parts[1] !== '' ? Number.parseInt(parts[1], 10) : 0;
+  const value = Number.isNaN(rawVal) ? 0 : Math.max(0, Math.min(100, rawVal));
+  if (st === 0) return { state: 'none', value: 0 };
+  if (st === 1) return { state: 'normal', value };
+  if (st === 2) return { state: 'error', value: value || 100 };
+  if (st === 3) return { state: 'indeterminate', value: 0 };
+  if (st === 4) return { state: 'paused', value: value || 50 };
+  return null;
 }
 
 function parseOsc7Path(payload: string): string | null {

@@ -1,12 +1,15 @@
 import React, { useRef, useState } from 'react';
 import type { PaneNode } from '@termi/shared';
 import { useTermiStore } from '../store/useTermiStore.js';
+import { findLeafById } from '../terminal/paneTree.js';
 import { TerminalPane } from './TerminalPane.js';
 
 interface SplitPaneContainerProps {
   tabId: string;
   node: PaneNode;
   activePaneId: string;
+  zoomedPaneId?: string | null;
+  broadcastInput?: boolean;
   isRootSplit: boolean;
   isVisibleTab: boolean;
 }
@@ -15,6 +18,8 @@ export const SplitPaneContainer: React.FC<SplitPaneContainerProps> = ({
   tabId,
   node,
   activePaneId,
+  zoomedPaneId,
+  broadcastInput,
   isRootSplit,
   isVisibleTab,
 }) => {
@@ -22,12 +27,37 @@ export const SplitPaneContainer: React.FC<SplitPaneContainerProps> = ({
   const [dragging, setDragging] = useState(false);
   const setSplitRatio = useTermiStore((s) => s.setSplitRatio);
 
+  // If a pane in this tab is zoomed, render ONLY that zoomed leaf full-size without destroying sibling PTYs
+  if (zoomedPaneId && node.type === 'split') {
+    const zoomedLeaf = findLeafById(node, zoomedPaneId);
+    if (zoomedLeaf) {
+      return (
+        <TerminalPane
+          tabId={tabId}
+          paneId={zoomedLeaf.id}
+          sessionId={zoomedLeaf.sessionId}
+          profileId={zoomedLeaf.profileId}
+          readOnly={Boolean(zoomedLeaf.readOnly)}
+          isZoomed={true}
+          broadcastInput={Boolean(broadcastInput)}
+          isActive={zoomedLeaf.id === activePaneId}
+          isSplit={true}
+          isVisibleTab={isVisibleTab}
+        />
+      );
+    }
+  }
+
   if (node.type === 'leaf') {
     return (
       <TerminalPane
         tabId={tabId}
         paneId={node.id}
         sessionId={node.sessionId}
+        profileId={node.profileId}
+        readOnly={Boolean(node.readOnly)}
+        isZoomed={false}
+        broadcastInput={Boolean(broadcastInput)}
         isActive={node.id === activePaneId}
         isSplit={isRootSplit}
         isVisibleTab={isVisibleTab}
@@ -72,6 +102,7 @@ export const SplitPaneContainer: React.FC<SplitPaneContainerProps> = ({
           tabId={tabId}
           node={node.first}
           activePaneId={activePaneId}
+          broadcastInput={broadcastInput}
           isRootSplit={true}
           isVisibleTab={isVisibleTab}
         />
@@ -89,6 +120,7 @@ export const SplitPaneContainer: React.FC<SplitPaneContainerProps> = ({
           tabId={tabId}
           node={node.second}
           activePaneId={activePaneId}
+          broadcastInput={broadcastInput}
           isRootSplit={true}
           isVisibleTab={isVisibleTab}
         />

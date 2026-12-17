@@ -5,19 +5,20 @@ import {
   OscIntegrationParser,
   type ShellIntegrationCapability,
   type ShellProfile,
+  type TerminalProgressState,
   type TerminalSessionInfo,
 } from '@termi/shared';
 import type { PlatformAdapter } from '@termi/platform';
 
-const HIGH_WATERMARK_BYTES = 256 * 1024;
-const LOW_WATERMARK_BYTES = 64 * 1024;
-const MAX_BUFFERED_BYTES = 2 * 1024 * 1024;
-const FLUSH_INTERVAL_MS = 6;
-const MAX_CHUNK_SEND_BYTES = 64 * 1024;
+const HIGH_WATERMARK_BYTES = 512 * 1024;
+const LOW_WATERMARK_BYTES = 128 * 1024;
+const MAX_BUFFERED_BYTES = 8 * 1024 * 1024;
+const FLUSH_INTERVAL_MS = 4;
+const MAX_CHUNK_SEND_BYTES = 128 * 1024;
 
 export interface PtyDataEvent {
   sessionId: string;
-  data: string;
+  data: Uint8Array;
   seq: number;
 }
 
@@ -33,6 +34,10 @@ export interface PtyMetaEvent {
   title?: string;
   exitCode?: number | null;
   promptState?: TerminalSessionInfo['promptState'];
+  osc133Marker?: 'A' | 'B' | 'C' | 'D';
+  liveBuffer?: string;
+  liveCursor?: number;
+  progress?: TerminalProgressState;
   isAlternateScreen?: boolean;
   isSecretInput?: boolean;
   shellIntegrationActive?: boolean;
@@ -50,7 +55,7 @@ interface ManagedSession {
   info: TerminalSessionInfo;
   process: pty.IPty;
   parser: OscIntegrationParser;
-  queue: string[];
+  queue: Buffer[];
   queuedBytes: number;
   inFlightBytes: number;
   isPaused: boolean;
@@ -88,23 +93,34 @@ export class PtyService {
     cols: number;
     rows: number;
     shellIntegration: boolean;
+    deepPsReadLineSync?: boolean;
+    command?: string[];
   }): TerminalSessionInfo {
     const sessionId = `sess_${crypto.randomBytes(6).toString('hex')}`;
     const resolvedCwd = this.platform.resolveCwd(options.cwd || options.profile.cwd);
 
-    const integrationPlan = this.platform.getShellIntegrationPlan(
-      options.profile,
-      this.shellScriptsDir,
-      options.shellIntegration
-    );
+    // If an explicit structured command array was requested (e.g. `termi -- git status`),
+    // spawn it directly without shell interpolation so arbitrary args cannot inject shell code.
+    const hasExplicitCommand = Array.isArray(options.command) && options.command.length > 0;
+    const integrationPlan = hasExplicitCommand
+      ? { mode: 'none' as const, argsPrefix: [] as string[], envOverlay: {} as Record<string, string> }
+      : this.platform.getShellIntegrationPlan(
+          options.profile,
+          this.shellScriptsDir,
+          options.shellIntegration
+        );
 
-    const spawnArgs = [...options.profile.args, ...integrationPlan.argsPrefix];
+    const executable = hasExplicitCommand ? options.command![0] : options.profile.executable;
+    const spawnArgs = hasExplicitCommand
+      ? options.command!.slice(1)
+      : [...options.profile.args, ...integrationPlan.argsPrefix];
     const env = this.platform.buildTerminalEnv(process.env, {
       ...(options.profile.env ?? {}),
       ...integrationPlan.envOverlay,
+      ...(options.deepPsReadLineSync ? { TERMI_DEEP_PSREADLINE: '1' } : {}),
     });
 
-    const ptyProc = pty.spawn(options.profile.executable, spawnArgs, {
+    const ptyProc = pty.spawn(executable, spawnArgs, {
       name: 'xterm-256color',
       cols: options.cols,
       rows: options.rows,
@@ -210,6 +226,22 @@ export class PtyService {
         update.promptState = metaEvent.promptState;
         dirty = true;
       }
+      if (metaEvent.osc133Marker) {
+        update.osc133Marker = metaEvent.osc133Marker;
+        dirty = true;
+      }
+      if (metaEvent.liveBuffer !== undefined) {
+        update.liveBuffer = metaEvent.liveBuffer;
+        if (metaEvent.liveCursor !== undefined) {
+          update.liveCursor = metaEvent.liveCursor;
+        }
+        dirty = true;
+      }
+      if (metaEvent.progress) {
+        managed.info.progress = metaEvent.progress;
+        update.progress = metaEvent.progress;
+        dirty = true;
+      }
       if (
         metaEvent.isAlternateScreen !== undefined &&
         metaEvent.isAlternateScreen !== managed.info.isAlternateScreen
@@ -239,16 +271,17 @@ export class PtyService {
       }
     }
 
+    const chunkBuf = Buffer.from(chunk, 'utf8');
+
     // Bounded output queue protection
     while (managed.queuedBytes + chunkBytes > MAX_BUFFERED_BYTES && managed.queue.length > 0) {
       const evicted = managed.queue.shift()!;
-      const evictedBytes = Buffer.byteLength(evicted, 'utf8');
-      managed.queuedBytes -= evictedBytes;
-      this.droppedOverflowBytes += evictedBytes;
+      managed.queuedBytes -= evicted.byteLength;
+      this.droppedOverflowBytes += evicted.byteLength;
     }
 
-    managed.queue.push(chunk);
-    managed.queuedBytes += chunkBytes;
+    managed.queue.push(chunkBuf);
+    managed.queuedBytes += chunkBuf.byteLength;
 
     // Backpressure: pause PTY if renderer falls behind high watermark
     if (!managed.isPaused && managed.inFlightBytes + managed.queuedBytes >= HIGH_WATERMARK_BYTES) {
@@ -261,9 +294,19 @@ export class PtyService {
       }
     }
 
-    // Immediate flush for small interactive keystrokes to keep latency minimal (<16ms),
-    // otherwise coalesce burst output in short 6ms slices.
-    if (managed.queue.length === 1 && chunkBytes <= 512 && managed.inFlightBytes < LOW_WATERMARK_BYTES) {
+    // Immediate <1ms flush for small interactive keystrokes to keep latency <=15ms,
+    // otherwise coalesce rapid burst output into binary Uint8Array slices (up to 128KB / 4ms).
+    if (
+      managed.queue.length === 1 &&
+      chunkBuf.byteLength <= 512 &&
+      managed.inFlightBytes < LOW_WATERMARK_BYTES
+    ) {
+      this.flushQueue(managed);
+    } else if (managed.queuedBytes >= MAX_CHUNK_SEND_BYTES) {
+      if (managed.flushTimer) {
+        clearTimeout(managed.flushTimer);
+        managed.flushTimer = null;
+      }
       this.flushQueue(managed);
     } else if (!managed.flushTimer) {
       managed.flushTimer = setTimeout(() => {
@@ -276,31 +319,32 @@ export class PtyService {
   private flushQueue(managed: ManagedSession): void {
     if (managed.queue.length === 0) return;
 
-    let payload = '';
+    const batch: Buffer[] = [];
     let payloadBytes = 0;
     while (managed.queue.length > 0) {
       const next = managed.queue[0];
-      const nextBytes = Buffer.byteLength(next, 'utf8');
-      if (payloadBytes > 0 && payloadBytes + nextBytes > MAX_CHUNK_SEND_BYTES) {
+      if (payloadBytes > 0 && payloadBytes + next.byteLength > MAX_CHUNK_SEND_BYTES) {
         break;
       }
       managed.queue.shift();
-      managed.queuedBytes -= nextBytes;
-      payload += next;
-      payloadBytes += nextBytes;
+      managed.queuedBytes -= next.byteLength;
+      batch.push(next);
+      payloadBytes += next.byteLength;
     }
 
     if (payloadBytes > 0) {
       managed.seq += 1;
       managed.inFlightBytes += payloadBytes;
+      const merged = batch.length === 1 ? batch[0] : Buffer.concat(batch, payloadBytes);
+      // Transfer raw Uint8Array slice over Electron IPC (avoids UTF-16 string re-encoding on burst streams)
+      const uint8 = new Uint8Array(merged.buffer, merged.byteOffset, merged.byteLength);
       this.callbacks.onData({
         sessionId: managed.info.sessionId,
-        data: payload,
+        data: uint8,
         seq: managed.seq,
       });
     }
 
-    // If more remains queued and we're under backpressure ceiling, schedule next slice
     if (managed.queue.length > 0 && !managed.flushTimer) {
       managed.flushTimer = setTimeout(() => {
         managed.flushTimer = null;

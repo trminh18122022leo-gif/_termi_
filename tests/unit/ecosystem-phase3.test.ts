@@ -155,23 +155,55 @@ describe('Termi Phase 3 — Shared Policy & Milestones 3A–3E', () => {
     expect(classifyCommandRisk('git reset --hard HEAD').riskLevel).toBe('destructive');
   });
 
-  it('3A Command Intelligence: searches offline docs, inspects risk, translates shells, runs Error Doctor, blocks secret favorites', () => {
+  it('3A Command Intelligence: searches expanded offline docs, inspects nested subcommands, translates shells, runs Error Doctor, blocks secret favorites', () => {
     const svc = new CommandIntelligenceService(path.join(tmpRoot, 'favorites.json'));
+    const allEntries = svc.searchLibrary('');
+    expect(allEntries.length).toBeGreaterThanOrEqual(85);
+
     const gitEntries = svc.searchLibrary('git');
     expect(gitEntries.some((e) => e.command === 'git' && e.sourceLabel === 'Offline Curated Docs')).toBe(true);
+    expect(gitEntries.find((e) => e.command === 'git')?.subcommands.length).toBeGreaterThanOrEqual(10);
+
+    // Search by alias, subcommand, and category
+    expect(svc.searchLibrary('gci').some((e) => e.command === 'Get-ChildItem')).toBe(true);
+    expect(svc.searchLibrary('port-forward').some((e) => e.command === 'kubectl')).toBe(true);
+    expect(svc.searchLibrary('', 'languages').some((e) => e.command === 'cargo')).toBe(true);
+    expect(svc.searchLibrary('', 'security').some((e) => e.command === 'ssh-keygen')).toBe(true);
+    expect(svc.searchLibrary('', 'cloud').some((e) => e.command === 'terraform')).toBe(true);
+    expect(svc.searchLibrary('', 'database').some((e) => e.command === 'psql')).toBe(true);
+    expect(svc.searchLibrary('', 'windows').some((e) => e.command === 'robocopy')).toBe(true);
+    expect(svc.searchLibrary('', 'archive').some((e) => e.command === 'tar')).toBe(true);
 
     const inspected = svc.inspectCommand('git reset --hard HEAD', 'pwsh');
     expect(inspected.riskLevel).toBe('destructive');
     expect(inspected.matchedFlags.some((f) => f.flag === '--hard')).toBe(true);
+
+    // Nested subcommand inspection (docker compose up -d)
+    const nestedInspected = svc.inspectCommand('docker compose up -d', 'bash');
+    expect(nestedInspected.commandName).toBe('docker');
+    expect(nestedInspected.subcommand).toBe('compose up');
+    expect(nestedInspected.matchedFlags.some((f) => f.flag === '-d')).toBe(true);
 
     const translated = svc.translateCommand('ls -la', 'pwsh');
     expect(translated.translated).toBe('Get-ChildItem -Force');
     expect(translated.exactEquivalence).toBe(false);
     expect(translated.behavioralNotes.length).toBeGreaterThan(10);
 
+    // Additional shell translations
+    expect(svc.translateCommand('sha256sum release.zip', 'pwsh').translated).toContain('Get-FileHash');
+    expect(svc.translateCommand('lsof -i -P -n', 'pwsh').translated).toContain('Get-NetTCPConnection');
+    expect(svc.translateCommand('Get-Content app.log -Wait', 'bash').translated).toContain('tail -f');
+
     const diag = svc.diagnoseError('Error: EADDRINUSE: address already in use 127.0.0.1:5173', 1);
     expect(diag.matched).toBe(true);
     expect(diag.sourceLabel).toBe('Factual Local Diagnostic');
+
+    // Expanded Error Doctor diagnostics
+    expect(svc.diagnoseError('running scripts is disabled on this system. PSSecurityException', 1).matched).toBe(true);
+    expect(svc.diagnoseError('error: externally-managed-environment', 1).matched).toBe(true);
+    expect(svc.diagnoseError('Cannot connect to the Docker daemon at unix:///var/run/docker.sock', 1).matched).toBe(true);
+    expect(svc.diagnoseError("error TS2307: Cannot find module '@termi/shared'", 2).matched).toBe(true);
+    expect(svc.diagnoseError('error: linker `link.exe` not found', 1).matched).toBe(true);
 
     // Secret favorites rejected
     expect(svc.addFavorite('Bad', 'export GITHUB_TOKEN=ghp_1234567890abcdefghijklmnop').ok).toBe(false);
@@ -198,7 +230,12 @@ describe('Termi Phase 3 — Shared Policy & Milestones 3A–3E', () => {
     const managers = await store.discoverPackageManagers();
     expect(managers.length).toBeGreaterThanOrEqual(8);
     if (process.platform === 'win32') {
-      expect(managers.find((m) => m.id === 'winget')?.installed).toBe(true);
+      // GitHub windows-latest runners may have choco instead of winget; verify at least one Windows adapter is recognized
+      const winSupported = managers.filter((m) => ['winget', 'scoop', 'choco'].includes(m.id) && m.supportedOnPlatform);
+      expect(winSupported.length).toBe(3);
+      if (!process.env.CI) {
+        expect(managers.find((m) => m.id === 'winget')?.installed).toBe(true);
+      }
     }
 
     const dna = await envs.analyzeProjectDna(fixtureProject);

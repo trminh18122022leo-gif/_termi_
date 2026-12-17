@@ -1,4 +1,4 @@
-# Ignore dependencies, builds, caches, and test artifacts
+# Dependencies, builds, caches, and test artifacts
 node_modules/
 dist/
 out/
@@ -16,3 +16,18 @@ test-results/
 playwright-report/
 .env
 .env.local
+
+# Internal development, planning, audit, and generated reports (kept local only)
+AGENTS.md
+ARCHITECTURE.md
+DESIGN_SYSTEM.md
+FEATURE_MATRIX.md
+FINAL_AUDIT.md
+HANDOFF.md
+PRODUCT_SPEC.md
+ROADMAP.md
+UPDATE.md
+UPDATE_V2.md
+CHANGELOG.md
+docs/
+reports/

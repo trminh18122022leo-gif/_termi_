@@ -1,0 +1,25 @@
+<!--
+  Termi MSIX Windows 11 Default Terminal Delegation Template (ITerminalHandoff)
+  ============================================================================
+  Per Windows 11 requirements and Termi's Optional Default Terminal Policy:
+  - Default terminal delegation on Windows 11 requires an MSIX package with
+    signed Store / Enterprise package identity and a COM OutOfProc server
+    implementing ITerminalHandoff / ITerminalHandoff2.
+  - Termi NEVER silently mutates HKCU:\Console\%%Startup.
+  - Installing this MSIX package merely makes "Termi" selectable inside
+    Windows Settings -> System -> For developers -> Terminal, requiring
+    explicit user choice.
+-->
+<Extensions xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+            xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10">
+  <com:Extension Category="windows.comServer">
+    <com:ComServer>
+      <com:ExeServer Executable="app\Termi.exe" Arguments="--terminal-handoff" DisplayName="Termi Terminal Handoff">
+        <com:Class Id="7E4B6C91-5A3D-4F2C-9E81-1D2B3C4E5F60" DisplayName="Termi Default Terminal Delegation" />
+      </com:ExeServer>
+    </com:ComServer>
+  </com:Extension>
+  <desktop:Extension Category="windows.defaultTerminal">
+    <desktop:DefaultTerminal HandoffClassId="7E4B6C91-5A3D-4F2C-9E81-1D2B3C4E5F60" />
+  </desktop:Extension>
+</Extensions>

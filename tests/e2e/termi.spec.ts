@@ -32,6 +32,7 @@ async function waitForPtyOutput(
     async ({ sid, cmd, expected, timeout }) => {
       return new Promise<string>((resolve, reject) => {
         let collected = '';
+        const dec = new TextDecoder();
         const timer = setTimeout(() => {
           unsub();
           reject(new Error(`Timed out waiting for "${expected}". Collected tail: ${collected.slice(-300)}`));
@@ -39,7 +40,7 @@ async function waitForPtyOutput(
 
         const unsub = window.termi.pty.onData((evt) => {
           if (evt.sessionId !== sid) return;
-          collected += evt.data;
+          collected += evt.data instanceof Uint8Array ? dec.decode(evt.data, { stream: true }) : evt.data;
           if (collected.includes(expected)) {
             clearTimeout(timer);
             unsub();

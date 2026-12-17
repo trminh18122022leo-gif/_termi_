@@ -1533,3 +1533,292 @@ textarea:focus-visible,
   border-color: var(--termi-error);
   color: var(--termi-error);
 }
+
+/* ==========================================================================
+   Windows Terminal Parity Extensions (M1–M5)
+   ========================================================================== */
+
+:root[data-backdrop-material='mica'] body,
+:root[data-backdrop-material='acrylic'] body,
+:root[data-backdrop-material='tabbed'] body,
+:root[data-backdrop-material='mica'] .termi-shell,
+:root[data-backdrop-material='acrylic'] .termi-shell,
+:root[data-backdrop-material='tabbed'] .termi-shell {
+  background: color-mix(in srgb, var(--termi-bg) 78%, transparent);
+}
+
+.termi-titlebar.is-elevated {
+  border-bottom: 1px solid color-mix(in srgb, var(--termi-error) 55%, var(--termi-border));
+}
+
+.termi-tab {
+  position: relative;
+  overflow: hidden;
+}
+
+.termi-tab-rename-input {
+  width: 110px;
+  background: var(--termi-bg);
+  color: var(--termi-text-primary);
+  border: 1px solid var(--termi-accent);
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 12px;
+  outline: none;
+}
+
+.termi-tab-mini-badge {
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--termi-warning) 22%, transparent);
+  color: var(--termi-warning);
+}
+
+.termi-tab-progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--termi-accent);
+  transition: width 120ms ease;
+}
+
+.termi-tab-progress.is-error {
+  background: var(--termi-error);
+}
+
+.termi-tab-progress.is-paused {
+  background: var(--termi-warning);
+}
+
+.termi-tab-progress.is-indeterminate {
+  animation: termi-indeterminate 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes termi-indeterminate {
+  from {
+    left: 0%;
+  }
+  to {
+    left: 55%;
+  }
+}
+
+.termi-dropdown-sep,
+.termi-ctx-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--termi-border-subtle);
+}
+
+.termi-ctx-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+}
+
+.termi-ctx-menu {
+  position: fixed;
+  min-width: 220px;
+  max-width: 280px;
+  padding: 5px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--termi-elevated) 97%, transparent);
+  backdrop-filter: blur(var(--termi-glass-blur));
+  border: 1px solid var(--termi-border);
+  box-shadow: var(--shadow-popover);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.termi-ctx-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 9px;
+  border-radius: var(--radius-xs);
+  font-size: 12px;
+  color: var(--termi-text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.termi-ctx-item:hover {
+  background: var(--termi-accent-muted);
+}
+
+.termi-ctx-item.is-danger {
+  color: var(--termi-error);
+}
+
+.termi-ctx-swatches {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 9px;
+  gap: 8px;
+}
+
+.termi-color-swatch {
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  cursor: pointer;
+}
+
+.termi-pane.is-broadcast {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--termi-warning) 75%, transparent);
+}
+
+.termi-pane.is-bell-flash {
+  box-shadow: inset 0 0 0 2px var(--termi-accent);
+}
+
+.termi-broadcast-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  background: color-mix(in srgb, var(--termi-warning) 18%, var(--termi-elevated));
+  border-bottom: 1px solid color-mix(in srgb, var(--termi-warning) 50%, var(--termi-border));
+  color: var(--termi-text-primary);
+}
+
+.termi-pane-bg-image {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-repeat: no-repeat;
+}
+
+.termi-retro-crt-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.03) 0px,
+    rgba(255, 255, 255, 0.03) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  box-shadow: inset 0 0 42px rgba(0, 0, 0, 0.35);
+}
+
+.termi-scrollbar-marks {
+  position: absolute;
+  top: 4px;
+  right: 2px;
+  bottom: 4px;
+  width: 6px;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.termi-scrollbar-mark {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--termi-text-muted);
+  opacity: 0.75;
+}
+
+.termi-scrollbar-mark.is-success {
+  background: var(--termi-success);
+}
+
+.termi-scrollbar-mark.is-error {
+  background: var(--termi-error);
+}
+
+.termi-mark-mode-pill {
+  position: absolute;
+  top: 8px;
+  right: 14px;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--termi-elevated) 94%, transparent);
+  border: 1px solid var(--termi-accent);
+  color: var(--termi-text-primary);
+  font-size: 11px;
+  box-shadow: var(--shadow-popover);
+}
+
+.termi-mark-cursor {
+  position: absolute;
+  z-index: 14;
+  pointer-events: none;
+  border: 1.5px solid var(--termi-accent);
+  background: color-mix(in srgb, var(--termi-accent) 30%, transparent);
+  border-radius: 2px;
+}
+
+.termi-status-toast {
+  position: fixed;
+  bottom: 34px;
+  right: 16px;
+  z-index: 90;
+  padding: 6px 12px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--termi-elevated) 96%, transparent);
+  border: 1px solid var(--termi-border);
+  color: var(--termi-text-primary);
+  font-size: 12px;
+  box-shadow: var(--shadow-popover);
+}
+
+.termi-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(6, 8, 12, 0.56);
+  backdrop-filter: blur(4px);
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.termi-palette {
+  width: min(580px, calc(100vw - 32px));
+  max-height: 480px;
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--termi-surface) 97%, transparent);
+  border: 1px solid var(--termi-border);
+  box-shadow: var(--shadow-modal);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.termi-palette-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--termi-border-subtle);
+}
+
+.termi-settings-modal {
+  width: min(820px, calc(100vw - 48px));
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--termi-surface) 98%, transparent);
+  border: 1px solid var(--termi-border);
+  box-shadow: var(--shadow-modal);
+  overflow: hidden;
+}

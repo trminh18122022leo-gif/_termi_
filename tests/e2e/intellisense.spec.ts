@@ -17,13 +17,14 @@ async function waitForPtySubstring(
     async ({ sid, cmd, exp, timeout }) => {
       return new Promise<string>((resolve, reject) => {
         let out = '';
+        const dec = new TextDecoder();
         const timer = setTimeout(() => {
           unsub();
           reject(new Error(`Timeout waiting for "${exp}". Output: ${out.slice(-300)}`));
         }, timeout);
         const unsub = window.termi.pty.onData((e) => {
           if (e.sessionId !== sid) return;
-          out += e.data;
+          out += e.data instanceof Uint8Array ? dec.decode(e.data, { stream: true }) : e.data;
           if (out.includes(exp)) {
             clearTimeout(timer);
             unsub();
@@ -225,6 +226,7 @@ test.describe('Termi Phase 2 IntelliSense Live Electron Acceptance Suite', () =>
     const statusBadge = await page.locator('[data-testid="status-integration"]').textContent();
     expect(statusBadge).toContain('IntelliSense Off');
 
+    await page.click(`[data-testid="terminal-pane-${sessionId}"]`);
     await page.keyboard.type('git ch', { delay: 25 });
     await page.waitForTimeout(250);
     await expect(popup).toBeHidden();
@@ -241,6 +243,7 @@ test.describe('Termi Phase 2 IntelliSense Live Electron Acceptance Suite', () =>
     await page.keyboard.press('Escape');
     await page.waitForTimeout(250);
 
+    await page.click(`[data-testid="terminal-pane-${sessionId}"]`);
     await page.keyboard.type('docker co', { delay: 30 });
     await expect(popup).toBeVisible({ timeout: 5000 });
     await expect(popup).toContainText('compose');

@@ -8,9 +8,31 @@ import {
   fuzzyMatch,
   isSensitiveCommandLine,
   parseShellCommand,
+  type DeclarativeCliSpec,
 } from '@termi/intellisense';
 import { classifyCommandRisk } from '../execution/policy-engine.js';
 import type { RiskLevel } from '../execution/types.js';
+import {
+  CURATED_COMMAND_KNOWLEDGE,
+  ERROR_DOCTOR_RULES,
+  SHELL_TRANSLATION_RULES,
+} from './command-knowledge.js';
+
+export type CommandLibraryCategory =
+  | 'git'
+  | 'packages'
+  | 'languages'
+  | 'python'
+  | 'containers'
+  | 'cloud'
+  | 'database'
+  | 'filesystem'
+  | 'archive'
+  | 'network'
+  | 'security'
+  | 'powershell'
+  | 'windows'
+  | 'system';
 
 export interface CommandExample {
   description: string;
@@ -19,14 +41,24 @@ export interface CommandExample {
   riskLevel: RiskLevel;
 }
 
+export interface CommandSubcommandSummary {
+  name: string;
+  aliases?: string[];
+  description: string;
+  flags?: Array<{ names: string[]; description: string }>;
+}
+
 export interface CommandLibraryEntry {
   id: string;
   command: string;
-  category: 'git' | 'packages' | 'python' | 'containers' | 'filesystem' | 'network' | 'powershell' | 'system';
+  aliases: string[];
+  category: CommandLibraryCategory;
+  compatibleShells?: string[];
   summary: string;
   documentation: string;
   sourceLabel: 'Offline Curated Docs';
   examples: CommandExample[];
+  subcommands: CommandSubcommandSummary[];
   flags: Array<{ names: string[]; description: string }>;
   riskLevel: RiskLevel;
 }
@@ -69,269 +101,32 @@ export interface FavoriteCommand {
   createdAt: number;
 }
 
-const EXTRA_EXAMPLES: Record<string, { category: CommandLibraryEntry['category']; examples: CommandExample[] }> = {
-  git: {
-    category: 'git',
-    examples: [
-      { description: 'Compact working tree status with branch info', command: 'git status -sb', shells: ['any'], riskLevel: 'safe' },
-      { description: 'Create and switch to a new branch', command: 'git switch -c feature/my-change', shells: ['any'], riskLevel: 'caution' },
-      { description: 'Inspect staged diff summary before commit', command: 'git diff --staged --stat', shells: ['any'], riskLevel: 'safe' },
-      { description: 'Compact commit graph for recent 15 commits', command: 'git log --oneline --graph --decorate -n 15', shells: ['any'], riskLevel: 'safe' },
-      { description: 'Discard uncommitted tracked changes (destructive)', command: 'git reset --hard HEAD', shells: ['any'], riskLevel: 'destructive' },
-    ],
-  },
-  pnpm: {
-    category: 'packages',
-    examples: [
-      { description: 'Install workspace dependencies using frozen lockfile', command: 'pnpm install --frozen-lockfile', shells: ['any'], riskLevel: 'caution' },
-      { description: 'Run a script in a specific workspace package', command: 'pnpm --filter @termi/desktop build', shells: ['any'], riskLevel: 'safe' },
-      { description: 'Check outdated packages across workspace', command: 'pnpm outdated -r', shells: ['any'], riskLevel: 'safe' },
-    ],
-  },
-  npm: {
-    category: 'packages',
-    examples: [
-      { description: 'Clean reproducible install from package-lock.json', command: 'npm ci', shells: ['any'], riskLevel: 'caution' },
-      { description: 'Run security vulnerability audit', command: 'npm audit', shells: ['any'], riskLevel: 'safe' },
-    ],
-  },
-  uv: {
-    category: 'python',
-    examples: [
-      { description: 'Sync Python virtual environment from uv.lock', command: 'uv sync --frozen', shells: ['any'], riskLevel: 'caution' },
-      { description: 'Run Python command inside project venv', command: 'uv run pytest', shells: ['any'], riskLevel: 'safe' },
-      { description: 'List installed Python runtimes', command: 'uv python list', shells: ['any'], riskLevel: 'safe' },
-    ],
-  },
-  python: {
-    category: 'python',
-    examples: [
-      { description: 'Create an isolated local virtual environment', command: 'python -m venv .venv', shells: ['any'], riskLevel: 'caution' },
-      { description: 'Check Python interpreter version', command: 'python --version', shells: ['any'], riskLevel: 'safe' },
-    ],
-  },
-  docker: {
-    category: 'containers',
-    examples: [
-      { description: 'List all running and stopped containers', command: 'docker ps -a', shells: ['any'], riskLevel: 'safe' },
-      { description: 'Start compose stack in detached mode', command: 'docker compose up -d', shells: ['any'], riskLevel: 'caution' },
-      { description: 'Follow recent container logs', command: 'docker logs -f --tail 100 <container>', shells: ['any'], riskLevel: 'safe' },
-      { description: 'Prune unused Docker data (destructive)', command: 'docker system prune', shells: ['any'], riskLevel: 'destructive' },
-    ],
-  },
-  gh: {
-    category: 'git',
-    examples: [
-      { description: 'List open pull requests in current repo', command: 'gh pr list', shells: ['any'], riskLevel: 'safe' },
-      { description: 'Check CI workflow run statuses', command: 'gh run list --limit 10', shells: ['any'], riskLevel: 'safe' },
-    ],
-  },
-  'Get-ChildItem': {
-    category: 'powershell',
-    examples: [
-      { description: 'List all files including hidden items', command: 'Get-ChildItem -Force', shells: ['pwsh'], riskLevel: 'safe' },
-      { description: 'Find TypeScript files recursively', command: 'Get-ChildItem -Recurse -Filter *.ts', shells: ['pwsh'], riskLevel: 'safe' },
-    ],
-  },
-  'Select-String': {
-    category: 'powershell',
-    examples: [
-      { description: 'Search literal text in source files', command: 'Select-String -SimpleMatch -Pattern "TODO" -Path src\\*.ts', shells: ['pwsh'], riskLevel: 'safe' },
-    ],
-  },
-  rg: {
-    category: 'filesystem',
-    examples: [
-      { description: 'Fast case-insensitive recursive search', command: 'rg -i "pattern" src/', shells: ['any'], riskLevel: 'safe' },
-      { description: 'List files searchable by ripgrep', command: 'rg --files', shells: ['any'], riskLevel: 'safe' },
-    ],
-  },
-  curl: {
-    category: 'network',
-    examples: [
-      { description: 'Fetch HTTP response headers only', command: 'curl -I https://example.com', shells: ['any'], riskLevel: 'safe' },
-      { description: 'Follow redirects silently', command: 'curl -sL https://example.com', shells: ['any'], riskLevel: 'safe' },
-    ],
-  },
-};
-
-function inferCategory(command: string): CommandLibraryEntry['category'] {
-  const extra = EXTRA_EXAMPLES[command];
-  if (extra) return extra.category;
+function inferCategory(command: string): CommandLibraryCategory {
+  const curated = CURATED_COMMAND_KNOWLEDGE[command];
+  if (curated) return curated.category;
   if (/^[A-Z][a-z]+-[A-Z]/.test(command)) return 'powershell';
-  if (['npm', 'pnpm', 'pip'].includes(command)) return 'packages';
-  if (['python', 'uv'].includes(command)) return 'python';
+  if (['npm', 'pnpm', 'yarn', 'bun', 'npx', 'corepack', 'winget', 'scoop', 'choco', 'brew', 'apt', 'mise'].includes(command)) {
+    return 'packages';
+  }
+  if (['python', 'pip', 'uv', 'pytest'].includes(command)) return 'python';
+  if (['node', 'tsc', 'tsx', 'cargo', 'rustup', 'go', 'dotnet', 'java', 'mvn', 'gradle', 'cmake', 'gcc', 'make'].includes(command)) {
+    return 'languages';
+  }
   if (['git', 'gh'].includes(command)) return 'git';
-  if (command === 'docker') return 'containers';
-  if (['cd', 'ls', 'rg'].includes(command)) return 'filesystem';
-  if (command === 'curl') return 'network';
+  if (['docker', 'kubectl', 'helm'].includes(command)) return 'containers';
+  if (['terraform', 'aws', 'az', 'gcloud'].includes(command)) return 'cloud';
+  if (['psql', 'sqlite3', 'redis-cli'].includes(command)) return 'database';
+  if (['cd', 'ls', 'rg', 'fd', 'find', 'grep', 'jq', 'sed', 'awk', 'tree', 'chmod', 'du', 'df'].includes(command)) {
+    return 'filesystem';
+  }
+  if (['tar', '7z', 'Compress-Archive', 'Expand-Archive'].includes(command)) return 'archive';
+  if (['curl', 'wget', 'scp', 'rsync', 'netstat', 'ipconfig', 'ping', 'nslookup'].includes(command)) {
+    return 'network';
+  }
+  if (['ssh', 'ssh-keygen', 'ssh-add', 'gpg', 'openssl'].includes(command)) return 'security';
+  if (['wsl', 'robocopy', 'tasklist', 'taskkill', 'where', 'systeminfo'].includes(command)) return 'windows';
   return 'system';
 }
-
-const TRANSLATION_RULES: Array<{
-  pattern: RegExp;
-  pwsh: (m: RegExpMatchArray) => string;
-  bash: (m: RegExpMatchArray) => string;
-  cmd: (m: RegExpMatchArray) => string;
-  note: string;
-}> = [
-  {
-    pattern: /^(?:ls\s+-la|ls\s+-al|Get-ChildItem\s+-Force|dir\s+\/a)$/i,
-    pwsh: () => 'Get-ChildItem -Force',
-    bash: () => 'ls -la',
-    cmd: () => 'dir /a',
-    note: 'Output format differs: PowerShell returns structured FileInfo objects, Bash prints POSIX columns, CMD prints DOS directory listings.',
-  },
-  {
-    pattern: /^(?:cat|Get-Content|type)\s+(.+)$/i,
-    pwsh: (m) => `Get-Content ${m[1]}`,
-    bash: (m) => `cat ${m[1]}`,
-    cmd: (m) => `type ${m[1]}`,
-    note: 'PowerShell Get-Content emits line-by-line string arrays unless -Raw is passed; Bash cat streams raw bytes.',
-  },
-  {
-    pattern: /^(?:which|where|Get-Command)\s+([^\s]+)$/i,
-    pwsh: (m) => `Get-Command ${m[1]}`,
-    bash: (m) => `command -v ${m[1]}`,
-    cmd: (m) => `where ${m[1]}`,
-    note: 'Get-Command also resolves PowerShell cmdlets and aliases, while `where` and `command -v` locate PATH executables/builtins.',
-  },
-  {
-    pattern: /^(?:export\s+([A-Za-z_][A-Za-z0-9_]*)=(.*)|\$env:([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)|set\s+([A-Za-z_][A-Za-z0-9_]*)=(.*))$/i,
-    pwsh: (m) => {
-      const k = m[1] || m[3] || m[5];
-      const v = (m[2] ?? m[4] ?? m[6] ?? '').replace(/^["']|["']$/g, '');
-      return `$env:${k} = '${v}'`;
-    },
-    bash: (m) => {
-      const k = m[1] || m[3] || m[5];
-      const v = (m[2] ?? m[4] ?? m[6] ?? '').replace(/^["']|["']$/g, '');
-      return `export ${k}='${v}'`;
-    },
-    cmd: (m) => {
-      const k = m[1] || m[3] || m[5];
-      const v = (m[2] ?? m[4] ?? m[6] ?? '').replace(/^["']|["']$/g, '');
-      return `set ${k}=${v}`;
-    },
-    note: 'Session-scoped environment assignment only; quoting rules and child-process export semantics differ across shells.',
-  },
-  {
-    pattern: /^(?:mkdir\s+-p\s+(.+)|New-Item\s+-ItemType\s+Directory\s+-Force\s+(.+))$/i,
-    pwsh: (m) => `New-Item -ItemType Directory -Force -Path ${m[1] || m[2]}`,
-    bash: (m) => `mkdir -p ${m[1] || m[2]}`,
-    cmd: (m) => `mkdir ${m[1] || m[2]}`,
-    note: 'CMD `mkdir` errors if the directory already exists unless guarded; PowerShell New-Item prints the created DirectoryInfo object.',
-  },
-  {
-    pattern: /^(?:tail\s+-f\s+(.+)|Get-Content\s+(.+)\s+-Wait)$/i,
-    pwsh: (m) => `Get-Content ${m[1] || m[2]} -Wait -Tail 20`,
-    bash: (m) => `tail -f ${m[1] || m[2]}`,
-    cmd: () => 'powershell -NoProfile -Command "Get-Content <file> -Wait -Tail 20"',
-    note: 'CMD has no native log-follow command; PowerShell -Wait polls file growth differently from POSIX inotify-backed tail -f.',
-  },
-  {
-    pattern: /^(?:rm\s+-rf\s+(.+)|Remove-Item\s+-Recurse\s+-Force\s+(.+))$/i,
-    pwsh: (m) => `Remove-Item -Recurse -Force ${m[1] || m[2]}`,
-    bash: (m) => `rm -rf ${m[1] || m[2]}`,
-    cmd: (m) => `rmdir /s /q ${m[1] || m[2]}`,
-    note: 'Destructive operation: CMD rmdir only deletes directories (use `del /f /q` for files); always inspect target path before running.',
-  },
-];
-
-const ERROR_DOCTOR_RULES: Array<{
-  pattern: RegExp;
-  title: string;
-  explanation: string;
-  causes: string[];
-  suggestions: Array<{ label: string; command: string; riskLevel: RiskLevel }>;
-}> = [
-  {
-    pattern: /EADDRINUSE|address already in use/i,
-    title: 'Port Already In Use (EADDRINUSE)',
-    explanation: 'Another local process is already listening on the requested TCP/UDP port.',
-    causes: ['An existing dev server or daemon is still running in another terminal or background process.'],
-    suggestions: [
-      { label: 'Inspect listening ports (Windows)', command: 'netstat -ano | findstr LISTENING', riskLevel: 'safe' },
-      { label: 'Inspect listening ports (Unix)', command: 'lsof -i -P -n | grep LISTEN', riskLevel: 'safe' },
-    ],
-  },
-  {
-    pattern: /CommandNotFoundException|is not recognized as an internal or external command|command not found/i,
-    title: 'Executable Not Found on PATH',
-    explanation: 'The shell could not locate the command binary in any directory listed in PATH.',
-    causes: [
-      'The tool is not installed yet or was installed in a user directory not added to PATH.',
-      'A package manager binary lives in a local project workspace (use pnpm exec / npx / uv run).',
-    ],
-    suggestions: [
-      { label: 'Check PowerShell command resolution', command: 'Get-Command <tool> -ErrorAction SilentlyContinue', riskLevel: 'safe' },
-      { label: 'Inspect PATH entries (PowerShell)', command: '$env:PATH -split ";"', riskLevel: 'safe' },
-    ],
-  },
-  {
-    pattern: /Permission denied \(publickey\)/i,
-    title: 'SSH Public-Key Authentication Rejected',
-    explanation: 'The remote SSH server rejected the offered public key(s).',
-    causes: [
-      'No SSH key is loaded into ssh-agent or configured in ~/.ssh/config for that host.',
-      'The public key has not been added to your Git hosting account or authorized_keys.',
-    ],
-    suggestions: [
-      { label: 'List keys loaded in ssh-agent', command: 'ssh-add -l', riskLevel: 'safe' },
-      { label: 'Test GitHub SSH connection verbosely', command: 'ssh -T -v git@github.com', riskLevel: 'safe' },
-    ],
-  },
-  {
-    pattern: /CONFLICT \(content\):|Merge conflict in/i,
-    title: 'Git Merge Conflict',
-    explanation: 'Git could not automatically reconcile overlapping changes between two branches or commits.',
-    causes: ['Both branches modified the same region of one or more tracked files.'],
-    suggestions: [
-      { label: 'Inspect unmerged files', command: 'git status -sb', riskLevel: 'safe' },
-      { label: 'Show conflict diff', command: 'git diff --check', riskLevel: 'safe' },
-    ],
-  },
-  {
-    pattern: /fatal: not a git repository/i,
-    title: 'Not Inside a Git Repository',
-    explanation: 'Neither the current directory nor any parent directory contains a .git folder.',
-    causes: ['You are in a parent or temporary folder outside your project repository.'],
-    suggestions: [
-      { label: 'Print current directory', command: 'Get-Location', riskLevel: 'safe' },
-      { label: 'Initialize a new repository here', command: 'git init', riskLevel: 'caution' },
-    ],
-  },
-  {
-    pattern: /EBUSY: resource busy or locked/i,
-    title: 'File Handle Locked (EBUSY)',
-    explanation: 'Windows prevented access or watching because another process holds an exclusive lock on the path.',
-    causes: [
-      'A watcher (like Vite) was launched in a broad directory such as a user profile containing OS cache folders.',
-      'An open Electron/Node process still holds a lock on a native DLL or build output.',
-    ],
-    suggestions: [
-      { label: 'Verify current working directory', command: 'Get-Location', riskLevel: 'safe' },
-    ],
-  },
-  {
-    pattern: /ENOENT|No such file or directory|Cannot find path/i,
-    title: 'Path or File Not Found (ENOENT)',
-    explanation: 'A referenced file, directory, or script target does not exist at the resolved path.',
-    causes: ['Typo in relative path, wrong working directory, or missing build output/dependency install.'],
-    suggestions: [
-      { label: 'List current directory contents', command: 'Get-ChildItem -Force', riskLevel: 'safe' },
-    ],
-  },
-  {
-    pattern: /MSB8040|Spectre-mitigated libraries/i,
-    title: 'Missing Visual Studio Spectre-Mitigated C++ Libraries',
-    explanation: 'A native node-gyp addon project requested MSVC Spectre-mitigated libraries that are not installed.',
-    causes: ['An optional native rebuild ran instead of using prebuilt N-API binaries.'],
-    suggestions: [
-      { label: 'Check prebuilt native packages / skip rebuild', command: 'corepack pnpm install', riskLevel: 'caution' },
-    ],
-  },
-];
 
 export class CommandIntelligenceService {
   private readonly library: CommandLibraryEntry[];
@@ -341,31 +136,43 @@ export class CommandIntelligenceService {
   constructor(favoritesPath?: string) {
     this.favoritesPath = favoritesPath ?? null;
     this.library = BUILTIN_CLI_SPECS.map((spec) => {
-      const extra = EXTRA_EXAMPLES[spec.command];
+      const curated = CURATED_COMMAND_KNOWLEDGE[spec.command];
       const examples: CommandExample[] =
-        extra?.examples ??
-        (spec.subcommands?.slice(0, 3).map((sub) => ({
-          description: sub.description,
-          command: `${spec.command} ${sub.name}`,
-          shells: ['any'] as const,
-          riskLevel: classifyCommandRisk(`${spec.command} ${sub.name}`).riskLevel,
-        })) ?? [
-          {
-            description: spec.description,
-            command: spec.command,
-            shells: ['any'] as const,
-            riskLevel: 'safe',
-          },
-        ]);
+        curated?.examples ??
+        (spec.subcommands && spec.subcommands.length > 0
+          ? spec.subcommands.slice(0, 4).map((sub) => ({
+              description: sub.description,
+              command: `${spec.command} ${sub.name}`,
+              shells: ['any'] as const,
+              riskLevel: classifyCommandRisk(`${spec.command} ${sub.name}`).riskLevel,
+            }))
+          : [
+              {
+                description: spec.description,
+                command: spec.command,
+                shells: ['any'] as const,
+                riskLevel: classifyCommandRisk(spec.command).riskLevel,
+              },
+            ]);
+
+      const subcommands: CommandSubcommandSummary[] = (spec.subcommands ?? []).map((sub) => ({
+        name: sub.name,
+        aliases: sub.aliases,
+        description: sub.description,
+        flags: sub.flags?.map((f) => ({ names: f.names, description: f.description })),
+      }));
 
       return {
         id: `cmdlib:${spec.command.toLowerCase()}`,
         command: spec.command,
+        aliases: spec.aliases ?? [],
         category: inferCategory(spec.command),
+        compatibleShells: spec.compatibleShells,
         summary: spec.description,
         documentation: spec.documentation ?? spec.description,
         sourceLabel: 'Offline Curated Docs',
         examples,
+        subcommands,
         flags: (spec.flags ?? []).map((f) => ({ names: f.names, description: f.description })),
         riskLevel: classifyCommandRisk(spec.command).riskLevel,
       };
@@ -401,8 +208,69 @@ export class CommandIntelligenceService {
     } catch {}
   }
 
+  public mergeDynamicSpecs(dynamicSpecs: DeclarativeCliSpec[]): number {
+    let mergedCount = 0;
+    for (const spec of dynamicSpecs) {
+      const existing = this.library.find(
+        (e) => e.command.toLowerCase() === spec.command.toLowerCase()
+      );
+      if (existing) {
+        // Merge any newly discovered flags or subcommands that aren't in static specs yet
+        const knownFlags = new Set(existing.flags.flatMap((f) => f.names.map((n) => n.toLowerCase())));
+        for (const f of spec.flags ?? []) {
+          if (!f.names.some((n) => knownFlags.has(n.toLowerCase()))) {
+            existing.flags.push({ names: f.names, description: f.description });
+            mergedCount += 1;
+          }
+        }
+        const knownSubs = new Set(existing.subcommands.map((s) => s.name.toLowerCase()));
+        for (const sub of spec.subcommands ?? []) {
+          if (!knownSubs.has(sub.name.toLowerCase())) {
+            existing.subcommands.push({
+              name: sub.name,
+              aliases: sub.aliases,
+              description: sub.description,
+              flags: sub.flags?.map((f) => ({ names: f.names, description: f.description })),
+            });
+            mergedCount += 1;
+          }
+        }
+      } else {
+        this.library.push({
+          id: `cmdlib:dyn:${spec.command.toLowerCase()}`,
+          command: spec.command,
+          aliases: spec.aliases ?? [],
+          category: inferCategory(spec.command),
+          compatibleShells: spec.compatibleShells,
+          summary: spec.description,
+          documentation: spec.documentation ?? spec.description,
+          sourceLabel: 'Offline Curated Docs',
+          examples: [
+            {
+              description: spec.description,
+              command: spec.command,
+              shells: ['any'] as const,
+              riskLevel: classifyCommandRisk(spec.command).riskLevel,
+            },
+          ],
+          subcommands: (spec.subcommands ?? []).map((sub) => ({
+            name: sub.name,
+            aliases: sub.aliases,
+            description: sub.description,
+            flags: sub.flags?.map((f) => ({ names: f.names, description: f.description })),
+          })),
+          flags: (spec.flags ?? []).map((f) => ({ names: f.names, description: f.description })),
+          riskLevel: classifyCommandRisk(spec.command).riskLevel,
+        });
+        mergedCount += 1;
+      }
+    }
+    return mergedCount;
+  }
+
   public searchLibrary(query: string, category?: string): CommandLibraryEntry[] {
     const q = query.trim();
+    const ql = q.toLowerCase();
     const pool =
       category && category !== 'all'
         ? this.library.filter((e) => e.category === category)
@@ -412,15 +280,37 @@ export class CommandIntelligenceService {
     return pool
       .map((entry) => {
         const mCmd = fuzzyMatch(q, entry.command);
-        const mSum = entry.summary.toLowerCase().includes(q.toLowerCase()) ? 250 : 0;
+        const exactCmd = entry.command.toLowerCase() === ql ? 1000 : 0;
+        const mAlias = entry.aliases.some((a) => a.toLowerCase() === ql)
+          ? 700
+          : entry.aliases.some((a) => a.toLowerCase().includes(ql))
+            ? 320
+            : 0;
+        const mSum = entry.summary.toLowerCase().includes(ql) ? 260 : 0;
+        const mCat = entry.category.toLowerCase().includes(ql) ? 180 : 0;
+        const mSub = entry.subcommands.some(
+          (s) =>
+            s.name.toLowerCase().includes(ql) ||
+            s.description.toLowerCase().includes(ql) ||
+            `${entry.command} ${s.name}`.toLowerCase().includes(ql)
+        )
+          ? 240
+          : 0;
+        const mFlag = entry.flags.some(
+          (f) =>
+            f.names.some((n) => n.toLowerCase().includes(ql)) ||
+            f.description.toLowerCase().includes(ql)
+        )
+          ? 160
+          : 0;
         const mEx = entry.examples.some(
           (ex) =>
-            ex.command.toLowerCase().includes(q.toLowerCase()) ||
-            ex.description.toLowerCase().includes(q.toLowerCase())
+            ex.command.toLowerCase().includes(ql) ||
+            ex.description.toLowerCase().includes(ql)
         )
-          ? 200
+          ? 210
           : 0;
-        const score = (mCmd?.score ?? 0) + mSum + mEx;
+        const score = exactCmd + (mCmd?.score ?? 0) + mAlias + mSum + mCat + mSub + mFlag + mEx;
         return { entry, score };
       })
       .filter((x) => x.score > 0)
@@ -434,23 +324,47 @@ export class CommandIntelligenceService {
     const spec = findCliSpec(parsed.commandName, shellKind);
     const risk = classifyCommandRisk(trimmed);
 
-    const subName = parsed.tokens[1]?.value && !parsed.tokens[1].value.startsWith('-')
-      ? parsed.tokens[1].value
-      : null;
-    const subSpec = subName
-      ? spec?.subcommands?.find(
-          (s) =>
-            s.name.toLowerCase() === subName.toLowerCase() ||
-            s.aliases?.some((a) => a.toLowerCase() === subName.toLowerCase())
-        )
-      : undefined;
+    // Walk nested subcommands (e.g. `docker compose up`, `gh pr list`, `git stash push`)
+    let currentSubcommands = spec?.subcommands;
+    let matchedSubSpec:
+      | {
+          name: string;
+          description: string;
+          documentation?: string;
+          flags?: Array<{ names: string[]; description: string }>;
+          subcommands?: typeof currentSubcommands;
+        }
+      | undefined;
+    const matchedSubChain: string[] = [];
+    const collectedFlags: Array<{ names: string[]; description: string }> = [...(spec?.flags ?? [])];
 
-    const allFlags = [...(subSpec?.flags ?? []), ...(spec?.flags ?? [])];
+    for (let i = 1; i < parsed.tokens.length; i++) {
+      const tokVal = parsed.tokens[i].value;
+      if (tokVal.startsWith('-')) continue;
+      const found = currentSubcommands?.find(
+        (s) =>
+          s.name.toLowerCase() === tokVal.toLowerCase() ||
+          s.aliases?.some((a) => a.toLowerCase() === tokVal.toLowerCase())
+      );
+      if (found) {
+        matchedSubSpec = found;
+        matchedSubChain.push(found.name);
+        if (found.flags) collectedFlags.unshift(...found.flags);
+        currentSubcommands = found.subcommands;
+      } else {
+        if (matchedSubChain.length === 0 && i === 1) {
+          matchedSubChain.push(tokVal);
+        }
+        break;
+      }
+    }
+
     const matchedFlags: Array<{ flag: string; description: string }> = [];
     for (const tok of parsed.tokens.slice(1)) {
       if (!tok.value.startsWith('-')) continue;
-      const match = allFlags.find((f) =>
-        f.names.some((n) => n.toLowerCase() === tok.value.toLowerCase())
+      const cleanFlag = tok.value.includes('=') ? tok.value.slice(0, tok.value.indexOf('=')) : tok.value;
+      const match = collectedFlags.find((f) =>
+        f.names.some((n) => n.toLowerCase() === cleanFlag.toLowerCase() || n.toLowerCase() === tok.value.toLowerCase())
       );
       matchedFlags.push({
         flag: tok.value,
@@ -462,10 +376,10 @@ export class CommandIntelligenceService {
       commandLine: trimmed,
       shellKind,
       commandName: parsed.commandName || '(empty)',
-      subcommand: subSpec?.name ?? subName,
-      summary: subSpec?.description ?? spec?.description ?? 'No offline spec registered for this command.',
+      subcommand: matchedSubChain.length > 0 ? matchedSubChain.join(' ') : null,
+      summary: matchedSubSpec?.description ?? spec?.description ?? 'No offline spec registered for this command.',
       documentation:
-        subSpec?.documentation ??
+        matchedSubSpec?.documentation ??
         spec?.documentation ??
         'Run `<command> --help` (or `Get-Help <cmdlet>` in PowerShell) for authoritative local usage.',
       sourceLabel: spec ? 'Offline Curated Docs' : 'Unrecognized Local Command',
@@ -480,7 +394,7 @@ export class CommandIntelligenceService {
     targetShell: 'pwsh' | 'bash' | 'cmd'
   ): CommandTranslationResult {
     const trimmed = commandLine.trim();
-    for (const rule of TRANSLATION_RULES) {
+    for (const rule of SHELL_TRANSLATION_RULES) {
       const m = trimmed.match(rule.pattern);
       if (m) {
         const translated =

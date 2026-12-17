@@ -14,9 +14,20 @@ export interface UiMessages {
     oscReady: string;
     nativePty: string;
   };
+  badges: {
+    admin: string;
+    readOnly: string;
+    broadcast: string;
+    markMode: string;
+    quake: string;
+    zoomed: string;
+  };
   titlebar: {
     toggleSidebar: string;
     newTab: string;
+    newWindow: string;
+    quakeMode: string;
+    openAsAdmin: string;
     selectShellProfile: string;
     installedShells: string;
     defaultBadge: string;
@@ -27,6 +38,45 @@ export interface UiMessages {
     settings: string;
     closeTab: string;
     exited: string;
+    renameTab: string;
+    tabColor: string;
+    clearTabColor: string;
+    duplicateTab: string;
+    moveTabNewWindow: string;
+    moveTabToWindow: string;
+    closeOtherTabs: string;
+    closeTabsRight: string;
+  };
+  contextMenu: {
+    copy: string;
+    paste: string;
+    search: string;
+    splitRight: string;
+    splitDown: string;
+    paneZoom: string;
+    duplicatePane: string;
+    swapPane: string;
+    movePaneNewTab: string;
+    readOnly: string;
+    broadcastInput: string;
+    markMode: string;
+    copyLastOutput: string;
+    exportBuffer: string;
+    clearBuffer: string;
+    openInExplorer: string;
+  };
+  modals: {
+    multiLinePasteTitle: string;
+    multiLinePasteDesc: string;
+    pasteAnyway: string;
+    cancel: string;
+    tabSwitcherTitle: string;
+    tabSwitcherPlaceholder: string;
+    settingsJsonTitle: string;
+    settingsJsonDesc: string;
+    formatJson: string;
+    saveJson: string;
+    savedJson: string;
   };
   statusbar: {
     noSession: string;
@@ -42,6 +92,8 @@ export interface UiMessages {
     close: string;
     tabAppearance: string;
     tabTerminal: string;
+    tabProfiles: string;
+    tabKeybindings: string;
     tabIntellisense: string;
     tabSecurity: string;
     tabDiagnostics: string;
@@ -55,6 +107,10 @@ export interface UiMessages {
     customStudioDesc: string;
     generateApply: string;
     modesTitle: string;
+    backdropMaterial: string;
+    backdropMaterialDesc: string;
+    retroEffect: string;
+    retroEffectDesc: string;
     cleanMode: string;
     cleanModeDesc: string;
     focusMode: string;
@@ -88,6 +144,18 @@ export interface UiMessages {
     defaultWorkingDir: string;
     restoreLayout: string;
     restoreLayoutDesc: string;
+    startupBehavior: string;
+    rightClickAction: string;
+    warnMultiLinePaste: string;
+    bellStyle: string;
+    quakeTitle: string;
+    windowsShellTitle: string;
+    explorerContextMenu: string;
+    explorerContextMenuDesc: string;
+    cliPathShim: string;
+    cliPathShimDesc: string;
+    openWinDefaultTerminal: string;
+    openSettingsJson: string;
     securityPostureTitle: string;
     updateIntegrityTitle: string;
     defaultTerminalPolicyTitle: string;
@@ -116,9 +184,20 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       oscReady: 'OSC ready',
       nativePty: 'Native PTY',
     },
+    badges: {
+      admin: 'ADMIN',
+      readOnly: 'READ-ONLY',
+      broadcast: 'BROADCAST',
+      markMode: 'MARK MODE',
+      quake: 'QUAKE',
+      zoomed: 'ZOOMED',
+    },
     titlebar: {
       toggleSidebar: 'Toggle Sidebar',
       newTab: 'New Tab',
+      newWindow: 'New Window',
+      quakeMode: 'Toggle Quake Window',
+      openAsAdmin: 'Open as Administrator',
       selectShellProfile: 'Select Shell Profile',
       installedShells: 'Installed Shells',
       defaultBadge: 'default',
@@ -129,6 +208,47 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       settings: 'Settings',
       closeTab: 'Close Tab',
       exited: 'exited',
+      renameTab: 'Rename Tab',
+      tabColor: 'Tab Color',
+      clearTabColor: 'Clear Color',
+      duplicateTab: 'Duplicate Tab',
+      moveTabNewWindow: 'Move Tab to New Window',
+      moveTabToWindow: 'Move Tab to',
+      closeOtherTabs: 'Close Other Tabs',
+      closeTabsRight: 'Close Tabs to the Right',
+    },
+    contextMenu: {
+      copy: 'Copy',
+      paste: 'Paste',
+      search: 'Find in Terminal',
+      splitRight: 'Split Right',
+      splitDown: 'Split Down',
+      paneZoom: 'Toggle Pane Zoom',
+      duplicatePane: 'Duplicate Pane',
+      swapPane: 'Swap Pane with Neighbor',
+      movePaneNewTab: 'Move Pane to New Tab',
+      readOnly: 'Read-Only Mode',
+      broadcastInput: 'Broadcast Input to Tab',
+      markMode: 'Mark Mode (Keyboard Select)',
+      copyLastOutput: 'Copy Last Command Output',
+      exportBuffer: 'Export Buffer to File...',
+      clearBuffer: 'Clear Buffer',
+      openInExplorer: 'Open Current Folder in Explorer',
+    },
+    modals: {
+      multiLinePasteTitle: 'Multi-Line Paste Warning',
+      multiLinePasteDesc:
+        'Clipboard text contains multiple lines and may immediately execute commands in your shell. Review before pasting:',
+      pasteAnyway: 'Paste Anyway',
+      cancel: 'Cancel',
+      tabSwitcherTitle: 'Switch Tab',
+      tabSwitcherPlaceholder: 'Filter open tabs by title or directory...',
+      settingsJsonTitle: 'Settings JSON Editor',
+      settingsJsonDesc:
+        'Direct Zod v4-validated editing of Termi settings.json with atomic disk writes.',
+      formatJson: 'Format JSON',
+      saveJson: 'Validate & Save',
+      savedJson: 'Settings saved and synchronized across all windows.',
     },
     statusbar: {
       noSession: 'No session',
@@ -144,9 +264,11 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       close: 'Close Settings',
       tabAppearance: 'Appearance & Themes',
       tabTerminal: 'Terminal & Profiles',
+      tabProfiles: 'Profile Overrides',
+      tabKeybindings: 'Keyboard Shortcuts',
       tabIntellisense: 'IntelliSense',
       tabSecurity: 'Shell & Security',
-      tabDiagnostics: 'Shortcuts & Diagnostics',
+      tabDiagnostics: 'Diagnostics',
       languageSection: 'Language & Localization',
       languageLabel: 'Interface Language',
       languageDesc:
@@ -159,7 +281,13 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       customStudioDesc:
         'Derive a coordinated semantic UI and 16-color ANSI palette from your base colors with live WCAG contrast checks.',
       generateApply: 'Generate & Apply Theme',
-      modesTitle: 'Interface Modes & Motion',
+      modesTitle: 'Interface Modes, Materials & Motion',
+      backdropMaterial: 'Windows 11 Backdrop Material',
+      backdropMaterialDesc:
+        'Native DWM Mica, Acrylic, or Tabbed backdrop (automatically disabled in Performance Mode).',
+      retroEffect: 'Retro CRT Scanline Effect',
+      retroEffectDesc:
+        'Subtle optional CRT scanline & phosphor glow overlay (disabled in Performance / Reduced Motion modes).',
       cleanMode: 'Clean Mode',
       cleanModeDesc: 'Hides secondary toolbar chrome and pane headers for a quieter workspace.',
       focusMode: 'Focus Mode',
@@ -177,7 +305,7 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       exportWtJson: 'Copy Windows Terminal Scheme',
       copiedWtJson: 'Copied Windows Terminal Scheme',
       resetPrefs: 'Reset Preferences',
-      typographyTitle: 'Typography & Cursor',
+      typographyTitle: 'Typography, Cursor & Interaction',
       fontFamily: 'Terminal Font Family',
       fontFamilyDesc: 'Uses installed monospace fonts; never bundles proprietary fonts.',
       cursorStyle: 'Cursor Style',
@@ -187,23 +315,37 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       renderingEngineDesc: 'WebGL2 GPU glyph atlas with automatic DOM fallback on context loss.',
       copyOnSelect: 'Copy on Select',
       copyOnSelectDesc: 'Automatically copy highlighted terminal text to the clipboard.',
-      defaultProfileTitle: 'Default Profile & Working Directory',
+      defaultProfileTitle: 'Default Profile, Startup & Quake Mode',
       defaultShellProfile: 'Default Shell Profile',
       defaultShellDesc: 'Discovered automatically from installed shells on this system.',
       defaultWorkingDir: 'Default Working Directory',
       restoreLayout: 'Restore Workspace Layout',
       restoreLayoutDesc:
         'Reopens saved tabs, split panes, profiles, and directories on launch (does not restore terminated processes).',
+      startupBehavior: 'Startup Behavior',
+      rightClickAction: 'Right-Click Behavior',
+      warnMultiLinePaste: 'Warn Before Multi-Line Paste',
+      bellStyle: 'Terminal Bell Style',
+      quakeTitle: 'Quake Mode Dropdown Window',
+      windowsShellTitle: 'Windows Shell Integration (Per-User HKCU · Opt-In & Reversible)',
+      explorerContextMenu: 'Explorer Context Menu ("Open in Termi")',
+      explorerContextMenuDesc:
+        'Registers HKCU Directory & Background shell entries only. Cleanly removed on uninstall; never touches HKLM or Windows Terminal.',
+      cliPathShim: 'Install `termi` CLI Launcher on User PATH',
+      cliPathShimDesc:
+        'Adds per-user `%LOCALAPPDATA%\\Termi\\bin\\termi.cmd` to HKCU PATH without conflicting with `wt.exe`.',
+      openWinDefaultTerminal: 'Open Windows Default Terminal Settings',
+      openSettingsJson: 'Open Settings JSON (Ctrl+Shift+,)',
       securityPostureTitle: 'Security & Privacy Posture',
       updateIntegrityTitle: 'Update Integrity & Distribution Channel',
-      defaultTerminalPolicyTitle: 'Optional Default Terminal Policy (Disabled in RC)',
+      defaultTerminalPolicyTitle: 'Windows Default Terminal Delegation (MSIX / ITerminalHandoff)',
       shortcutsTitle: 'Keyboard Shortcuts',
       telemetryTitle: 'Runtime Telemetry (Real Measured Process Metrics)',
       refresh: 'Refresh',
     },
     palette: {
       title: 'Command Palette',
-      placeholder: 'Type a command, shell profile, or theme...',
+      placeholder: 'Type a command, action, shell profile, or theme...',
       noMatches: 'No matching commands.',
     },
   },
@@ -220,9 +362,20 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       oscReady: 'Hỗ trợ OSC',
       nativePty: 'PTY nguyên bản',
     },
+    badges: {
+      admin: 'QUẢN TRỊ',
+      readOnly: 'CHỈ ĐỌC',
+      broadcast: 'NHẬP ĐỒNG LOẠT',
+      markMode: 'CHỌN PHÍM',
+      quake: 'QUAKE',
+      zoomed: 'PHÓNG TO',
+    },
     titlebar: {
       toggleSidebar: 'Ẩn/hiện thanh bên',
       newTab: 'Tab mới',
+      newWindow: 'Cửa sổ mới',
+      quakeMode: 'Bật/Tắt cửa sổ Quake',
+      openAsAdmin: 'Mở với quyền Quản trị (Admin)',
       selectShellProfile: 'Chọn cấu hình Shell',
       installedShells: 'Shell đã cài đặt',
       defaultBadge: 'mặc định',
@@ -233,6 +386,47 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       settings: 'Cài đặt',
       closeTab: 'Đóng tab',
       exited: 'đã thoát',
+      renameTab: 'Đổi tên Tab',
+      tabColor: 'Màu Tab',
+      clearTabColor: 'Xóa màu',
+      duplicateTab: 'Nhân đôi Tab',
+      moveTabNewWindow: 'Tách Tab sang cửa sổ mới',
+      moveTabToWindow: 'Chuyển Tab sang',
+      closeOtherTabs: 'Đóng các Tab khác',
+      closeTabsRight: 'Đóng các Tab bên phải',
+    },
+    contextMenu: {
+      copy: 'Sao chép',
+      paste: 'Dán',
+      search: 'Tìm trong Terminal',
+      splitRight: 'Chia dọc sang phải',
+      splitDown: 'Chia ngang xuống dưới',
+      paneZoom: 'Phóng to / Thu gọn khung',
+      duplicatePane: 'Nhân đôi khung',
+      swapPane: 'Đổi vị trí khung',
+      movePaneNewTab: 'Tách khung thành Tab mới',
+      readOnly: 'Chế độ Chỉ đọc',
+      broadcastInput: 'Nhập đồng loạt vào tất cả khung',
+      markMode: 'Mark Mode (Chọn văn bản bằng phím)',
+      copyLastOutput: 'Sao chép kết quả lệnh gần nhất',
+      exportBuffer: 'Xuất nội dung Terminal ra tệp...',
+      clearBuffer: 'Xóa màn hình đệm',
+      openInExplorer: 'Mở thư mục hiện tại bằng Explorer',
+    },
+    modals: {
+      multiLinePasteTitle: 'Cảnh báo dán nhiều dòng',
+      multiLinePasteDesc:
+        'Nội dung trong bảng tạm chứa nhiều dòng và có thể tự chạy lệnh ngay trong shell. Kiểm tra lại trước khi dán:',
+      pasteAnyway: 'Vẫn dán',
+      cancel: 'Hủy',
+      tabSwitcherTitle: 'Chuyển nhanh Tab',
+      tabSwitcherPlaceholder: 'Lọc tab đang mở theo tên hoặc thư mục...',
+      settingsJsonTitle: 'Trình chỉnh sửa Settings JSON',
+      settingsJsonDesc:
+        'Chỉnh sửa trực tiếp tệp settings.json với kiểm tra lược đồ Zod v4 và ghi tệp nguyên tử an toàn.',
+      formatJson: 'Định dạng JSON',
+      saveJson: 'Kiểm tra & Lưu',
+      savedJson: 'Đã lưu cấu hình và đồng bộ tất cả cửa sổ.',
     },
     statusbar: {
       noSession: 'Chưa có phiên',
@@ -247,10 +441,12 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       title: 'Tùy chỉnh',
       close: 'Đóng cài đặt',
       tabAppearance: 'Giao diện & Chủ đề',
-      tabTerminal: 'Terminal & Hồ sơ',
+      tabTerminal: 'Terminal & Khởi động',
+      tabProfiles: 'Hồ sơ Shell',
+      tabKeybindings: 'Phím tắt',
       tabIntellisense: 'IntelliSense',
-      tabSecurity: 'Shell & Bảo mật',
-      tabDiagnostics: 'Phím tắt & Chẩn đoán',
+      tabSecurity: 'Tích hợp Windows & Bảo mật',
+      tabDiagnostics: 'Chẩn đoán',
       languageSection: 'Ngôn ngữ & Bản địa hóa',
       languageLabel: 'Ngôn ngữ giao diện',
       languageDesc:
@@ -263,7 +459,13 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       customStudioDesc:
         'Tự sinh bộ màu giao diện và bảng 16 màu ANSI đồng bộ kèm kiểm tra độ tương phản WCAG.',
       generateApply: 'Tạo & Áp dụng chủ đề',
-      modesTitle: 'Chế độ hiển thị & Chuyển động',
+      modesTitle: 'Chế độ hiển thị, Vật liệu nền & Chuyển động',
+      backdropMaterial: 'Vật liệu nền Windows 11',
+      backdropMaterialDesc:
+        'Hiệu ứng DWM Mica, Acrylic hoặc Tabbed nguyên bản (tự tắt ở Chế độ hiệu năng).',
+      retroEffect: 'Hiệu ứng màn hình CRT cổ điển',
+      retroEffectDesc:
+        'Lớp quét dòng CRT nhẹ tùy chọn (tự tắt khi bật Chế độ hiệu năng hoặc Giảm chuyển động).',
       cleanMode: 'Chế độ tối giản',
       cleanModeDesc: 'Ẩn thanh công cụ phụ và tiêu đề khung để tập trung hơn.',
       focusMode: 'Chế độ tập trung',
@@ -281,7 +483,7 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       exportWtJson: 'Sao chép bảng màu Windows Terminal',
       copiedWtJson: 'Đã sao chép bảng màu Windows Terminal',
       resetPrefs: 'Đặt lại mặc định',
-      typographyTitle: 'Phông chữ & Con trỏ',
+      typographyTitle: 'Phông chữ, Con trỏ & Tương tác',
       fontFamily: 'Phông chữ Terminal',
       fontFamilyDesc: 'Sử dụng phông chữ monospace có sẵn trên máy; không đóng gói phông độc quyền.',
       cursorStyle: 'Kiểu con trỏ',
@@ -291,23 +493,37 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       renderingEngineDesc: 'WebGL2 GPU kèm tự động chuyển về DOM khi mất ngữ cảnh đồ họa.',
       copyOnSelect: 'Tự sao chép khi bôi đen',
       copyOnSelectDesc: 'Tự động đưa văn bản bôi đen trong terminal vào bảng tạm.',
-      defaultProfileTitle: 'Hồ sơ mặc định & Thư mục làm việc',
+      defaultProfileTitle: 'Hồ sơ mặc định, Khởi động & Chế độ Quake',
       defaultShellProfile: 'Hồ sơ Shell mặc định',
       defaultShellDesc: 'Tự động phát hiện từ các shell đã cài trên hệ thống.',
       defaultWorkingDir: 'Thư mục làm việc mặc định',
       restoreLayout: 'Khôi phục bố cục làm việc',
       restoreLayoutDesc:
         'Mở lại các tab, khung chia, hồ sơ và thư mục khi khởi chạy (không khôi phục tiến trình đã tắt).',
+      startupBehavior: 'Hành vi khi khởi chạy',
+      rightClickAction: 'Hành vi chuột phải',
+      warnMultiLinePaste: 'Cảnh báo trước khi dán nhiều dòng',
+      bellStyle: 'Kiểu chuông báo Terminal',
+      quakeTitle: 'Cửa sổ thả xuống Quake Mode',
+      windowsShellTitle: 'Tích hợp Windows Shell (Chỉ HKCU người dùng · Tự chọn & Hoàn tác sạch)',
+      explorerContextMenu: 'Menu chuột phải Explorer ("Open in Termi")',
+      explorerContextMenuDesc:
+        'Chỉ ghi khóa HKCU cho thư mục. Gỡ cài đặt sẽ xóa sạch hoàn toàn; không bao giờ chạm HKLM hay Windows Terminal.',
+      cliPathShim: 'Cài lệnh `termi` vào User PATH',
+      cliPathShimDesc:
+        'Thêm `%LOCALAPPDATA%\\Termi\\bin\\termi.cmd` vào HKCU PATH, không xung đột với `wt.exe`.',
+      openWinDefaultTerminal: 'Mở Cài đặt Terminal mặc định của Windows',
+      openSettingsJson: 'Mở Settings JSON (Ctrl+Shift+,)',
       securityPostureTitle: 'Trạng thái bảo mật & Quyền riêng tư',
       updateIntegrityTitle: 'Toàn vẹn cập nhật & Kênh phát hành',
-      defaultTerminalPolicyTitle: 'Chính sách Terminal mặc định (Tắt ở bản RC)',
+      defaultTerminalPolicyTitle: 'Ủy quyền Terminal mặc định trên Windows (MSIX / ITerminalHandoff)',
       shortcutsTitle: 'Phím tắt bàn phím',
       telemetryTitle: 'Thông số tiến trình thực tế',
       refresh: 'Làm mới',
     },
     palette: {
       title: 'Bảng lệnh nhanh',
-      placeholder: 'Nhập lệnh, hồ sơ shell hoặc chủ đề...',
+      placeholder: 'Nhập lệnh, thao tác, hồ sơ shell hoặc chủ đề...',
       noMatches: 'Không tìm thấy lệnh phù hợp.',
     },
   },

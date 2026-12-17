@@ -3,8 +3,14 @@ import * as Dialog from '@radix-ui/react-dialog';
 import * as Switch from '@radix-ui/react-switch';
 import {
   Activity,
+  AlertTriangle,
   Check,
+  Code2,
   Download,
+  ExternalLink,
+  Image,
+  Keyboard,
+  Layers,
   Palette,
   RotateCcw,
   Shield,
@@ -14,20 +20,32 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { useTermiStore } from '../store/useTermiStore.js';
+import { TAB_COLOR_PRESETS, useTermiStore } from '../store/useTermiStore.js';
 import { useI18n } from '../i18n/messages.js';
 import {
   contrastRatio,
+  detectKeybindingConflicts,
+  eventToKeyChord,
   exportThemeToWindowsTerminalScheme,
+  resolveEffectiveKeybindings,
+  TERMI_ACTION_DEFINITIONS,
   type AppLocale,
+  type BackdropMaterial,
+  type BellStyle,
+  type ProfileOverride,
+  type TermiActionId,
 } from '@termi/shared';
-import type { DiagnosticsMetricsResponse, IntelliSenseMetricsResponse } from '../../preload/index.js';
+import type {
+  DiagnosticsMetricsResponse,
+  IntelliSenseMetricsResponse,
+  WindowsShellStatusResponse,
+} from '../../preload/index.js';
 
 const FONT_PRESETS = [
-  'Cascadia Code, JetBrains Mono, Consolas, monospace',
-  'JetBrains Mono, Cascadia Code, Consolas, monospace',
-  'Cascadia Mono, Consolas, monospace',
-  'Consolas, Menlo, monospace',
+  'Cascadia Code, JetBrains Mono, Consolas, Segoe UI Emoji, monospace',
+  'JetBrains Mono, Cascadia Code, Consolas, Segoe UI Emoji, monospace',
+  'Cascadia Mono, Consolas, Segoe UI Emoji, monospace',
+  'Consolas, Menlo, Segoe UI Emoji, monospace',
   'Menlo, Monaco, monospace',
 ];
 
@@ -48,7 +66,23 @@ export const SettingsModal: React.FC = () => {
   const setPreviewThemeId = useTermiStore((s) => s.setPreviewThemeId);
   const importThemeJson = useTermiStore((s) => s.importThemeJson);
   const deleteCustomTheme = useTermiStore((s) => s.deleteCustomTheme);
+  const setSettingsJsonOpen = useTermiStore((s) => s.setSettingsJsonOpen);
   const t = useI18n();
+
+  const [selectedProfileId, setSelectedProfileId] = useState<string>('');
+  const [kbQuery, setKbQuery] = useState('');
+  const [recordingAction, setRecordingAction] = useState<TermiActionId | null>(null);
+  const [winShellStatus, setWinShellStatus] = useState<WindowsShellStatusResponse | null>(null);
+  const [winShellMessage, setWinShellMessage] = useState<string | null>(null);
+  const [dynamicSpecStatus, setDynamicSpecStatus] = useState<{
+    totalDynamicSpecs: number;
+    localHelpCount: number;
+    powershellCmdletCount: number;
+    communityBundleCount: number;
+  } | null>(null);
+  const [dynamicSpecFeedback, setDynamicSpecFeedback] = useState<string | null>(null);
+  const [syncBundleUrl, setSyncBundleUrl] = useState('');
+  const [syncBundleSha, setSyncBundleSha] = useState('');
 
   const [importText, setImportText] = useState('');
   const [importFeedback, setImportFeedback] = useState<{
@@ -79,8 +113,38 @@ export const SettingsModal: React.FC = () => {
   useEffect(() => {
     if (open && (settingsTab === 'diagnostics' || settingsTab === 'intellisense')) {
       void refreshMetrics();
+      if (settingsTab === 'intellisense') {
+        void window.termi.intellisense.getDynamicStatus().then(setDynamicSpecStatus);
+      }
     }
-  }, [open, settingsTab]);
+    if (open && settingsTab === 'security') {
+      void window.termi.windowsShell.getStatus().then(setWinShellStatus);
+    }
+    if (open && settingsTab === 'profiles' && !selectedProfileId && profiles.length > 0) {
+      setSelectedProfileId(profiles[0].id);
+    }
+  }, [open, settingsTab, profiles.length]);
+
+  const effectiveKeybindings = resolveEffectiveKeybindings(
+    settings.keybindings,
+    appInfo?.platform ?? 'win32'
+  );
+  const keybindingConflicts = detectKeybindingConflicts(effectiveKeybindings);
+
+  const updateProfileOverride = async (profileId: string, patch: Partial<ProfileOverride>) => {
+    const existing = settings.profileOverrides?.[profileId] ?? {};
+    const nextOverrides = {
+      ...(settings.profileOverrides ?? {}),
+      [profileId]: { ...existing, ...patch },
+    };
+    await updateSettings({ profileOverrides: nextOverrides });
+  };
+
+  const resetProfileOverride = async (profileId: string) => {
+    const nextOverrides = { ...(settings.profileOverrides ?? {}) };
+    delete nextOverrides[profileId];
+    await updateSettings({ profileOverrides: nextOverrides });
+  };
 
   const handleImport = async () => {
     const res = await importThemeJson(importText);
@@ -167,17 +231,31 @@ export const SettingsModal: React.FC = () => {
           aria-describedby={undefined}
           data-testid="settings-modal"
         >
-          <div className="termi-settings-header">
-            <Dialog.Title className="termi-settings-title">{t.settings.title}</Dialog.Title>
-            <button
-              type="button"
-              className="termi-icon-btn"
-              aria-label={t.settings.close}
-              onClick={() => setSettingsOpen(false)}
-            >
-              <X size={16} />
-            </button>
-          </div>
+            <div className="termi-settings-header">
+              <Dialog.Title className="termi-settings-title">{t.settings.title}</Dialog.Title>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <button
+                  type="button"
+                  className="termi-btn-secondary"
+                  style={{ height: 28, padding: '0 10px', fontSize: 11.5 }}
+                  data-testid="btn-open-settings-json"
+                  onClick={() => {
+                    setSettingsOpen(false);
+                    setSettingsJsonOpen(true);
+                  }}
+                >
+                  <Code2 size={13} /> {t.settings.openSettingsJson}
+                </button>
+                <button
+                  type="button"
+                  className="termi-icon-btn"
+                  aria-label={t.settings.close}
+                  onClick={() => setSettingsOpen(false)}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
 
           <div className="termi-settings-body">
             <nav className="termi-settings-nav" aria-label="Settings sections">
@@ -208,6 +286,7 @@ export const SettingsModal: React.FC = () => {
               <button
                 type="button"
                 className={`termi-settings-nav-btn ${settingsTab === 'security' ? 'is-active' : ''}`}
+                data-testid="settings-nav-security"
                 onClick={() => setSettingsOpen(true, 'security')}
               >
                 <Shield size={15} />
@@ -220,6 +299,24 @@ export const SettingsModal: React.FC = () => {
               >
                 <Activity size={15} />
                 {t.settings.tabDiagnostics}
+              </button>
+              <button
+                type="button"
+                className={`termi-settings-nav-btn ${settingsTab === 'profiles' ? 'is-active' : ''}`}
+                data-testid="settings-nav-profiles"
+                onClick={() => setSettingsOpen(true, 'profiles')}
+              >
+                <Layers size={15} />
+                {t.settings.tabProfiles}
+              </button>
+              <button
+                type="button"
+                className={`termi-settings-nav-btn ${settingsTab === 'keybindings' ? 'is-active' : ''}`}
+                data-testid="settings-nav-keybindings"
+                onClick={() => setSettingsOpen(true, 'keybindings')}
+              >
+                <Keyboard size={15} />
+                {t.settings.tabKeybindings}
               </button>
             </nav>
 
@@ -379,6 +476,45 @@ export const SettingsModal: React.FC = () => {
 
                   <section className="termi-setting-group">
                     <h3 className="termi-setting-group-title">{t.settings.modesTitle}</h3>
+
+                    {appInfo?.platform === 'win32' && (
+                      <div className="termi-setting-row">
+                        <div className="termi-setting-row-text">
+                          <span className="termi-setting-label">{t.settings.backdropMaterial}</span>
+                          <span className="termi-setting-desc">{t.settings.backdropMaterialDesc}</span>
+                        </div>
+                        <select
+                          className="termi-select"
+                          data-testid="select-backdrop-material"
+                          value={settings.backdropMaterial ?? 'none'}
+                          onChange={(e) =>
+                            void updateSettings({
+                              backdropMaterial: e.target.value as BackdropMaterial,
+                            })
+                          }
+                        >
+                          <option value="none">Opaque (Default)</option>
+                          <option value="mica">Windows 11 Mica</option>
+                          <option value="acrylic">Windows 11 Acrylic</option>
+                          <option value="tabbed">Windows 11 Tabbed</option>
+                        </select>
+                      </div>
+                    )}
+
+                    <div className="termi-setting-row">
+                      <div className="termi-setting-row-text">
+                        <span className="termi-setting-label">{t.settings.retroEffect}</span>
+                        <span className="termi-setting-desc">{t.settings.retroEffectDesc}</span>
+                      </div>
+                      <Switch.Root
+                        className="termi-switch"
+                        data-testid="switch-retro-effect"
+                        checked={Boolean(settings.retroEffect)}
+                        onCheckedChange={(checked) => void updateSettings({ retroEffect: checked })}
+                      >
+                        <Switch.Thumb className="termi-switch-thumb" />
+                      </Switch.Root>
+                    </div>
 
                     <div className="termi-setting-row">
                       <div className="termi-setting-row-text">
@@ -758,6 +894,105 @@ export const SettingsModal: React.FC = () => {
                         <Switch.Thumb className="termi-switch-thumb" />
                       </Switch.Root>
                     </div>
+
+                    <div className="termi-setting-row">
+                      <div className="termi-setting-row-text">
+                        <span className="termi-setting-label">{t.settings.rightClickAction}</span>
+                        <span className="termi-setting-desc">
+                          Show Windows Terminal–style context menu or quick-paste on right-click.
+                        </span>
+                      </div>
+                      <select
+                        className="termi-select"
+                        value={settings.terminal.rightClickAction ?? 'context-menu'}
+                        onChange={(e) =>
+                          void updateSettings({
+                            terminal: {
+                              rightClickAction: e.target.value as 'context-menu' | 'paste',
+                            },
+                          })
+                        }
+                      >
+                        <option value="context-menu">Context Menu</option>
+                        <option value="paste">Copy / Quick Paste</option>
+                      </select>
+                    </div>
+
+                    <div className="termi-setting-row">
+                      <div className="termi-setting-row-text">
+                        <span className="termi-setting-label">{t.settings.warnMultiLinePaste}</span>
+                        <span className="termi-setting-desc">
+                          Prompt with a preview before pasting multi-line clipboard text into a live shell.
+                        </span>
+                      </div>
+                      <Switch.Root
+                        className="termi-switch"
+                        checked={settings.terminal.warnOnMultiLinePaste ?? true}
+                        onCheckedChange={(checked) =>
+                          void updateSettings({ terminal: { warnOnMultiLinePaste: checked } })
+                        }
+                      >
+                        <Switch.Thumb className="termi-switch-thumb" />
+                      </Switch.Root>
+                    </div>
+
+                    <div className="termi-setting-row">
+                      <div className="termi-setting-row-text">
+                        <span className="termi-setting-label">{t.settings.bellStyle}</span>
+                        <span className="termi-setting-desc">
+                          Visual border flash, subtle audible chime, or silent.
+                        </span>
+                      </div>
+                      <select
+                        className="termi-select"
+                        value={settings.terminal.bellStyle ?? 'visual'}
+                        onChange={(e) =>
+                          void updateSettings({
+                            terminal: { bellStyle: e.target.value as BellStyle },
+                          })
+                        }
+                      >
+                        <option value="visual">Visual Flash</option>
+                        <option value="audible">Audible Tone</option>
+                        <option value="none">None</option>
+                      </select>
+                    </div>
+
+                    <div className="termi-setting-row">
+                      <div className="termi-setting-row-text">
+                        <span className="termi-setting-label">Font Weight & Ligatures</span>
+                        <span className="termi-setting-desc">
+                          Adjust monospace weight and enable programming ligatures.
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                        <select
+                          className="termi-select"
+                          value={settings.terminal.fontWeight ?? 'normal'}
+                          onChange={(e) =>
+                            void updateSettings({
+                              terminal: {
+                                fontWeight: e.target.value as 'normal' | '500' | '600' | 'bold',
+                              },
+                            })
+                          }
+                        >
+                          <option value="normal">Regular</option>
+                          <option value="500">Medium (500)</option>
+                          <option value="600">SemiBold (600)</option>
+                          <option value="bold">Bold</option>
+                        </select>
+                        <Switch.Root
+                          className="termi-switch"
+                          checked={settings.terminal.fontLigatures ?? true}
+                          onCheckedChange={(checked) =>
+                            void updateSettings({ terminal: { fontLigatures: checked } })
+                          }
+                        >
+                          <Switch.Thumb className="termi-switch-thumb" />
+                        </Switch.Root>
+                      </div>
+                    </div>
                   </section>
 
                   <section className="termi-setting-group">
@@ -807,21 +1042,447 @@ export const SettingsModal: React.FC = () => {
 
                     <div className="termi-setting-row">
                       <div className="termi-setting-row-text">
-                        <span className="termi-setting-label">{t.settings.restoreLayout}</span>
-                        <span className="termi-setting-desc">{t.settings.restoreLayoutDesc}</span>
+                        <span className="termi-setting-label">{t.settings.startupBehavior}</span>
+                        <span className="termi-setting-desc">
+                          Optional buffer restore passes every line through Termi&apos;s secret redactor before writing to disk.
+                        </span>
+                      </div>
+                      <select
+                        className="termi-select"
+                        data-testid="select-startup-behavior"
+                        value={settings.terminal.startupBehavior ?? 'restore-layout'}
+                        onChange={(e) => {
+                          const val = e.target.value as
+                            | 'fresh'
+                            | 'restore-layout'
+                            | 'restore-layout-and-buffer';
+                          void updateSettings({
+                            terminal: {
+                              startupBehavior: val,
+                              restoreLayoutOnLaunch: val !== 'fresh',
+                            },
+                          });
+                        }}
+                      >
+                        <option value="fresh">Start Fresh</option>
+                        <option value="restore-layout">Restore Layout, Profiles & CWDs</option>
+                        <option value="restore-layout-and-buffer">
+                          Restore Layout + Redacted Scrollback
+                        </option>
+                      </select>
+                    </div>
+
+                    <div className="termi-setting-row">
+                      <div className="termi-setting-row-text">
+                        <span className="termi-setting-label">
+                          Keep Termi Pre-Warmed in System Tray
+                        </span>
+                        <span className="termi-setting-desc">
+                          Hides the last window to the Windows System Tray on close for instant &lt;200 ms relaunch. Choose &ldquo;Quit Termi Completely&rdquo; from the tray menu to exit all processes.
+                        </span>
                       </div>
                       <Switch.Root
                         className="termi-switch"
-                        checked={settings.terminal.restoreLayoutOnLaunch}
+                        data-testid="switch-prewarm-tray"
+                        checked={Boolean(settings.terminal.keepPreWarmedInTray)}
                         onCheckedChange={(checked) =>
-                          void updateSettings({ terminal: { restoreLayoutOnLaunch: checked } })
+                          void updateSettings({ terminal: { keepPreWarmedInTray: checked } })
                         }
                       >
                         <Switch.Thumb className="termi-switch-thumb" />
                       </Switch.Root>
                     </div>
+
+                    <div className="termi-setting-row">
+                      <div className="termi-setting-row-text">
+                        <span className="termi-setting-label">
+                          Sixel &amp; Inline Images (Memory-Bounded)
+                        </span>
+                        <span className="termi-setting-desc">
+                          Enables Sixel / iTerm2 inline graphics with strict 4 MP / 32 MB anti-DoS caps (disabled in Performance Mode).
+                        </span>
+                      </div>
+                      <Switch.Root
+                        className="termi-switch"
+                        data-testid="switch-sixel-images"
+                        checked={settings.terminal.sixelImages ?? true}
+                        onCheckedChange={(checked) =>
+                          void updateSettings({ terminal: { sixelImages: checked } })
+                        }
+                      >
+                        <Switch.Thumb className="termi-switch-thumb" />
+                      </Switch.Root>
+                    </div>
+
+                    <div className="termi-setting-row">
+                      <div className="termi-setting-row-text">
+                        <span className="termi-setting-label">
+                          {t.settings.quakeTitle} ({settings.quake?.heightPercent ?? 48}% height)
+                        </span>
+                        <span className="termi-setting-desc">
+                          Dropdown terminal anchored to top of monitor (global hotkey: {settings.quake?.hotkey ?? 'CommandOrControl+Alt+`'}).
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <input
+                          type="range"
+                          min={25}
+                          max={85}
+                          value={settings.quake?.heightPercent ?? 48}
+                          onChange={(e) =>
+                            void updateSettings({
+                              quake: { heightPercent: Number(e.target.value) },
+                            })
+                          }
+                        />
+                        <Switch.Root
+                          className="termi-switch"
+                          checked={settings.quake?.autoHideOnBlur ?? true}
+                          onCheckedChange={(checked) =>
+                            void updateSettings({ quake: { autoHideOnBlur: checked } })
+                          }
+                        >
+                          <Switch.Thumb className="termi-switch-thumb" />
+                        </Switch.Root>
+                      </div>
+                    </div>
                   </section>
                 </>
+              )}
+
+              {settingsTab === 'profiles' && (
+                <section className="termi-setting-group" data-testid="settings-profiles-panel">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                    <h3 className="termi-setting-group-title">Per-Profile Overrides</h3>
+                    <select
+                      className="termi-select"
+                      data-testid="select-profile-override-target"
+                      value={selectedProfileId || profiles[0]?.id || ''}
+                      onChange={(e) => setSelectedProfileId(e.target.value)}
+                    >
+                      {profiles.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} ({p.shellKind})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {(() => {
+                    const prof = profiles.find((p) => p.id === (selectedProfileId || profiles[0]?.id));
+                    if (!prof) return <div className="termi-muted-sm">No profiles discovered.</div>;
+                    const ov = settings.profileOverrides?.[prof.id] ?? {};
+                    return (
+                      <>
+                        <div className="termi-setting-row">
+                          <div className="termi-setting-row-text">
+                            <span className="termi-setting-label">Display Name</span>
+                            <span className="termi-setting-desc">Executable: {prof.executable}</span>
+                          </div>
+                          <input
+                            type="text"
+                            className="termi-input"
+                            style={{ width: 220 }}
+                            data-testid="profile-override-name"
+                            value={ov.name ?? prof.name}
+                            onChange={(e) =>
+                              void updateProfileOverride(prof.id, { name: e.target.value || undefined })
+                            }
+                          />
+                        </div>
+
+                        <div className="termi-setting-row">
+                          <div className="termi-setting-row-text">
+                            <span className="termi-setting-label">Starting Directory Override</span>
+                            <span className="termi-setting-desc">Leave blank to inherit global default CWD.</span>
+                          </div>
+                          <input
+                            type="text"
+                            className="termi-input"
+                            style={{ width: 220 }}
+                            placeholder="e.g. C:\Projects"
+                            value={ov.cwd ?? ''}
+                            onChange={(e) =>
+                              void updateProfileOverride(prof.id, { cwd: e.target.value || undefined })
+                            }
+                          />
+                        </div>
+
+                        <div className="termi-setting-row">
+                          <div className="termi-setting-row-text">
+                            <span className="termi-setting-label">Run This Profile as Administrator</span>
+                            <span className="termi-setting-desc">
+                              Spawns a dedicated UAC-elevated Termi window (never mixes elevated PTYs into standard windows).
+                            </span>
+                          </div>
+                          <Switch.Root
+                            className="termi-switch"
+                            data-testid="profile-override-elevate"
+                            checked={Boolean(ov.elevate)}
+                            onCheckedChange={(checked) =>
+                              void updateProfileOverride(prof.id, { elevate: checked })
+                            }
+                          >
+                            <Switch.Thumb className="termi-switch-thumb" />
+                          </Switch.Root>
+                        </div>
+
+                        <div className="termi-setting-row">
+                          <div className="termi-setting-row-text">
+                            <span className="termi-setting-label">Color Scheme Override</span>
+                          </div>
+                          <select
+                            className="termi-select"
+                            value={ov.themeId ?? ''}
+                            onChange={(e) =>
+                              void updateProfileOverride(prof.id, {
+                                themeId: e.target.value || undefined,
+                              })
+                            }
+                          >
+                            <option value="">Follow Global Theme</option>
+                            {themes.map((th) => (
+                              <option key={th.meta.id} value={th.meta.id}>
+                                {th.meta.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="termi-setting-row">
+                          <div className="termi-setting-row-text">
+                            <span className="termi-setting-label">Default Tab Accent Color</span>
+                          </div>
+                          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                            {TAB_COLOR_PRESETS.map((hex) => (
+                              <button
+                                key={hex}
+                                type="button"
+                                className="termi-color-swatch"
+                                style={{
+                                  background: hex,
+                                  outline: ov.tabColor === hex ? '2px solid var(--termi-text-primary)' : 'none',
+                                }}
+                                onClick={() => void updateProfileOverride(prof.id, { tabColor: hex })}
+                              />
+                            ))}
+                            <button
+                              type="button"
+                              className="termi-btn-secondary"
+                              style={{ height: 22, padding: '0 6px', fontSize: 11 }}
+                              onClick={() => void updateProfileOverride(prof.id, { tabColor: null })}
+                            >
+                              Clear
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="termi-setting-row">
+                          <div className="termi-setting-row-text">
+                            <span className="termi-setting-label">
+                              Font Size Override ({ov.fontSize ?? settings.terminal.fontSize}px)
+                            </span>
+                            <span className="termi-setting-desc">Cursor style & custom cursor color.</span>
+                          </div>
+                          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                            <input
+                              type="number"
+                              className="termi-input"
+                              style={{ width: 68 }}
+                              min={10}
+                              max={28}
+                              step={0.5}
+                              value={ov.fontSize ?? settings.terminal.fontSize}
+                              onChange={(e) =>
+                                void updateProfileOverride(prof.id, { fontSize: Number(e.target.value) })
+                              }
+                            />
+                            <select
+                              className="termi-select"
+                              value={ov.cursorStyle ?? settings.terminal.cursorStyle}
+                              onChange={(e) =>
+                                void updateProfileOverride(prof.id, {
+                                  cursorStyle: e.target.value as 'bar' | 'block' | 'underline',
+                                })
+                              }
+                            >
+                              <option value="bar">Bar</option>
+                              <option value="block">Block</option>
+                              <option value="underline">Underline</option>
+                            </select>
+                          </div>
+                        </div>
+
+                        <div className="termi-setting-row">
+                          <div className="termi-setting-row-text">
+                            <span className="termi-setting-label">Custom Background Image</span>
+                            <span className="termi-setting-desc">
+                              {ov.backgroundImage?.path
+                                ? ov.backgroundImage.path
+                                : 'CSP-safe validated local PNG/JPG/WEBP image (max 8 MB).'}
+                            </span>
+                          </div>
+                          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                            <button
+                              type="button"
+                              className="termi-btn-secondary"
+                              onClick={async () => {
+                                const res = await window.termi.app.pickBackgroundImage();
+                                if (res.ok && res.filePath) {
+                                  await updateProfileOverride(prof.id, {
+                                    backgroundImage: {
+                                      path: res.filePath,
+                                      stretchMode: ov.backgroundImage?.stretchMode ?? 'uniformToFill',
+                                      alignment: ov.backgroundImage?.alignment ?? 'center',
+                                      opacity: ov.backgroundImage?.opacity ?? 0.25,
+                                    },
+                                  });
+                                }
+                              }}
+                            >
+                              <Image size={12} /> Choose...
+                            </button>
+                            {ov.backgroundImage && (
+                              <button
+                                type="button"
+                                className="termi-btn-secondary"
+                                onClick={() =>
+                                  void updateProfileOverride(prof.id, { backgroundImage: null })
+                                }
+                              >
+                                Remove
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                          <button
+                            type="button"
+                            className="termi-btn-secondary"
+                            onClick={() => void resetProfileOverride(prof.id)}
+                          >
+                            <RotateCcw size={12} /> Reset Profile Overrides
+                          </button>
+                        </div>
+                      </>
+                    );
+                  })()}
+                </section>
+              )}
+
+              {settingsTab === 'keybindings' && (
+                <section className="termi-setting-group" data-testid="settings-keybindings-panel">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                    <input
+                      type="text"
+                      className="termi-input"
+                      style={{ flex: 1 }}
+                      placeholder="Search 34 Termi actions & shortcuts..."
+                      value={kbQuery}
+                      onChange={(e) => setKbQuery(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="termi-btn-secondary"
+                      onClick={() => void updateSettings({ keybindings: {} })}
+                    >
+                      <RotateCcw size={12} /> Reset Defaults
+                    </button>
+                  </div>
+
+                  {keybindingConflicts.length > 0 && (
+                    <div
+                      className="termi-info-card"
+                      data-testid="keybinding-conflicts-warning"
+                      style={{ borderColor: 'var(--termi-warning)', color: 'var(--termi-warning)' }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <AlertTriangle size={13} />
+                        <strong>Keybinding Conflict Detected:</strong>
+                      </div>
+                      {keybindingConflicts.map((c) => (
+                        <div key={c.chord}>
+                          {c.chord}: {c.actions.join(', ')}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {TERMI_ACTION_DEFINITIONS.filter((def) => {
+                      const q = kbQuery.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        def.labelEn.toLowerCase().includes(q) ||
+                        def.labelVi.toLowerCase().includes(q) ||
+                        def.id.toLowerCase().includes(q) ||
+                        (effectiveKeybindings[def.id] ?? '').toLowerCase().includes(q)
+                      );
+                    }).map((def) => {
+                      const isRec = recordingAction === def.id;
+                      const chord = effectiveKeybindings[def.id];
+                      const label = settings.locale === 'vi' ? def.labelVi : def.labelEn;
+                      return (
+                        <div key={def.id} className="termi-setting-row">
+                          <div className="termi-setting-row-text">
+                            <span className="termi-setting-label">{label}</span>
+                            <span className="termi-setting-desc">
+                              {def.category} · <code>{def.id}</code>
+                            </span>
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <button
+                              type="button"
+                              className={isRec ? 'termi-btn-primary' : 'termi-btn-secondary'}
+                              style={{ minWidth: 132, justifyContent: 'center' }}
+                              data-testid={`kb-record-${def.id}`}
+                              onClick={() => setRecordingAction(isRec ? null : def.id)}
+                              onKeyDown={(e) => {
+                                if (!isRec) return;
+                                e.preventDefault();
+                                e.stopPropagation();
+                                if (e.key === 'Escape') {
+                                  setRecordingAction(null);
+                                  return;
+                                }
+                                const nextChord = eventToKeyChord(e);
+                                if (nextChord) {
+                                  void updateSettings({
+                                    keybindings: {
+                                      ...(settings.keybindings ?? {}),
+                                      [def.id]: nextChord,
+                                    },
+                                  });
+                                  setRecordingAction(null);
+                                }
+                              }}
+                            >
+                              {isRec ? 'Press shortcut…' : chord || 'Unbound'}
+                            </button>
+                            {chord && (
+                              <button
+                                type="button"
+                                className="termi-icon-btn"
+                                title="Unbind shortcut"
+                                onClick={() =>
+                                  void updateSettings({
+                                    keybindings: {
+                                      ...(settings.keybindings ?? {}),
+                                      [def.id]: '',
+                                    },
+                                  })
+                                }
+                              >
+                                <X size={12} />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
               )}
 
               {settingsTab === 'intellisense' && (
@@ -954,10 +1615,109 @@ export const SettingsModal: React.FC = () => {
                       </Switch.Root>
                     </div>
 
-                    <div className="termi-setting-row">
-                      <div className="termi-setting-row-text">
-                        <span className="termi-setting-label">
-                          Local History Storage ({isMetrics?.historyEntryCount ?? 0} sanitized entries)
+                      <div className="termi-setting-row">
+                        <div className="termi-setting-row-text">
+                          <span className="termi-setting-label">
+                            Deep PowerShell Buffer Sync (PSReadLine)
+                          </span>
+                          <span className="termi-setting-desc">
+                            Session-only opt-in hook syncing PowerShell Up/Down history recall to IntelliSense via OSC 633;P;BufferB64 (never edits $PROFILE).
+                          </span>
+                        </div>
+                        <Switch.Root
+                          className="termi-switch"
+                          data-testid="switch-deep-psreadline"
+                          checked={Boolean(settings.terminal.deepPsReadLineSync)}
+                          onCheckedChange={(checked) =>
+                            void updateSettings({ terminal: { deepPsReadLineSync: checked } })
+                          }
+                        >
+                          <Switch.Thumb className="termi-switch-thumb" />
+                        </Switch.Root>
+                      </div>
+
+                      <div className="termi-setting-row">
+                        <div className="termi-setting-row-text">
+                          <span className="termi-setting-label">
+                            Dynamic CLI Specs &amp; Community Sync ({dynamicSpecStatus?.totalDynamicSpecs ?? 0} cached)
+                          </span>
+                          <span className="termi-setting-desc">
+                            Index locally installed CLI --help flags &amp; PowerShell cmdlets offline, or import an opt-in HTTPS + SHA-256 verified MIT spec bundle.
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="termi-btn-secondary"
+                          data-testid="btn-index-local-specs"
+                          onClick={async () => {
+                            setDynamicSpecFeedback('Indexing installed local CLI tools...');
+                            const res = await window.termi.intellisense.indexLocalSpecs({
+                              includePowerShellCmdlets: false,
+                            });
+                            setDynamicSpecStatus(res.status);
+                            setDynamicSpecFeedback(
+                              `Indexed ${res.indexedTools.length} local tools (${res.status.totalDynamicSpecs} dynamic specs cached).`
+                            );
+                          }}
+                        >
+                          Index Local CLIs
+                        </button>
+                      </div>
+
+                      <div className="termi-info-card" style={{ gap: 8 }}>
+                        <div style={{ fontSize: 11.5, fontWeight: 600 }}>
+                          Opt-In Signed Command Docs &amp; Spec Bundle Sync (HTTPS + SHA-256)
+                        </div>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          <input
+                            type="text"
+                            className="termi-input"
+                            style={{ flex: 1, minWidth: 200 }}
+                            placeholder="https://.../termi-specs-bundle.json"
+                            value={syncBundleUrl}
+                            onChange={(e) => setSyncBundleUrl(e.target.value)}
+                          />
+                          <input
+                            type="text"
+                            className="termi-input"
+                            style={{ width: 210, fontFamily: 'var(--termi-font-mono)' }}
+                            placeholder="Expected SHA-256 (64 hex)"
+                            value={syncBundleSha}
+                            onChange={(e) => setSyncBundleSha(e.target.value)}
+                          />
+                          <button
+                            type="button"
+                            className="termi-btn-secondary"
+                            data-testid="btn-sync-spec-bundle"
+                            disabled={!syncBundleUrl.trim() || !syncBundleSha.trim()}
+                            onClick={async () => {
+                              setDynamicSpecFeedback('Verifying HTTPS bundle SHA-256...');
+                              const res = await window.termi.intellisense.syncSpecBundle({
+                                url: syncBundleUrl.trim(),
+                                expectedSha256: syncBundleSha.trim(),
+                              });
+                              setDynamicSpecStatus(res.status);
+                              setDynamicSpecFeedback(
+                                res.ok
+                                  ? `Synced ${res.bundleName} v${res.version} (${res.importedCount} specs, SHA-256 verified).`
+                                  : `Sync rejected: ${res.error}`
+                              );
+                            }}
+                          >
+                            Verify &amp; Sync
+                          </button>
+                        </div>
+                        {dynamicSpecFeedback && (
+                          <div className="termi-muted-sm" data-testid="dynamic-spec-feedback">
+                            {dynamicSpecFeedback}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="termi-setting-row">
+                        <div className="termi-setting-row-text">
+                          <span className="termi-setting-label">
+                            Local History Storage ({isMetrics?.historyEntryCount ?? 0} sanitized entries)
                         </span>
                         <span className="termi-setting-desc">
                           {historyClearedNote
@@ -1077,15 +1837,86 @@ export const SettingsModal: React.FC = () => {
                     </div>
                   </section>
 
+                  {appInfo?.platform === 'win32' && (
+                    <section className="termi-setting-group">
+                      <h3 className="termi-setting-group-title">{t.settings.windowsShellTitle}</h3>
+
+                      <div className="termi-setting-row">
+                        <div className="termi-setting-row-text">
+                          <span className="termi-setting-label">{t.settings.explorerContextMenu}</span>
+                          <span className="termi-setting-desc">{t.settings.explorerContextMenuDesc}</span>
+                        </div>
+                        <Switch.Root
+                          className="termi-switch"
+                          data-testid="switch-explorer-context-menu"
+                          checked={Boolean(winShellStatus?.explorerContextMenuEnabled)}
+                          onCheckedChange={async (checked) => {
+                            const res = await window.termi.windowsShell.setContextMenu(checked);
+                            setWinShellStatus(res.status);
+                            setWinShellMessage(
+                              res.ok
+                                ? checked
+                                  ? 'Registered per-user HKCU Explorer context menu.'
+                                  : 'Removed per-user HKCU Explorer context menu cleanly.'
+                                : res.error ?? 'Failed to update Explorer context menu.'
+                            );
+                          }}
+                        >
+                          <Switch.Thumb className="termi-switch-thumb" />
+                        </Switch.Root>
+                      </div>
+
+                      <div className="termi-setting-row">
+                        <div className="termi-setting-row-text">
+                          <span className="termi-setting-label">{t.settings.cliPathShim}</span>
+                          <span className="termi-setting-desc">{t.settings.cliPathShimDesc}</span>
+                        </div>
+                        <Switch.Root
+                          className="termi-switch"
+                          data-testid="switch-cli-path-shim"
+                          checked={Boolean(winShellStatus?.cliShimEnabled)}
+                          onCheckedChange={async (checked) => {
+                            const res = await window.termi.windowsShell.setCliShim(checked);
+                            setWinShellStatus(res.status);
+                            setWinShellMessage(
+                              res.ok
+                                ? checked
+                                  ? `Installed termi.cmd shim at ${res.shimDir}.`
+                                  : 'Removed termi.cmd shim and user PATH entry.'
+                                : res.error ?? 'Failed to update CLI shim.'
+                            );
+                          }}
+                        >
+                          <Switch.Thumb className="termi-switch-thumb" />
+                        </Switch.Root>
+                      </div>
+
+                      {winShellMessage && <div className="termi-muted-sm">{winShellMessage}</div>}
+                    </section>
+                  )}
+
                   <section className="termi-setting-group">
                     <h3 className="termi-setting-group-title">
                       {t.settings.defaultTerminalPolicyTitle}
                     </h3>
-                    <div className="termi-info-card">
-                      <div>{securityStatus?.defaultTerminalPolicy.policyStatement}</div>
-                      <div style={{ color: 'var(--termi-text-muted)', fontSize: 11.5 }}>
-                        Future OS mechanism: {securityStatus?.defaultTerminalPolicy.platformMechanism}
+                    <div className="termi-info-card" style={{ gap: 8 }}>
+                      <div>
+                        <strong>MSIX Identity:</strong>{' '}
+                        {winShellStatus?.isMsixPackaged ? 'Packaged (MSIX)' : 'Unpackaged / NSIS (Default Terminal requires MSIX)'}
                       </div>
+                      <div>{winShellStatus?.defaultTerminalNote ?? securityStatus?.defaultTerminalPolicy.policyStatement}</div>
+                      {appInfo?.platform === 'win32' && (
+                        <div>
+                          <button
+                            type="button"
+                            className="termi-btn-secondary"
+                            data-testid="btn-open-win-default-terminal"
+                            onClick={() => void window.termi.windowsShell.openDefaultTerminalSettings()}
+                          >
+                            <ExternalLink size={12} /> {t.settings.openWinDefaultTerminal}
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </section>
                 </>

@@ -1,11 +1,18 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { app, ipcMain, nativeTheme, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
+import { app, clipboard, dialog, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent } from 'electron';
 import {
+  BackgroundImageReadSchema,
+  ClipboardWriteSchema,
+  DynamicSpecIndexRequestSchema,
   evaluateUpdateIntegrityPolicy,
+  ExportBufferSchema,
   IPC_CHANNELS,
   IntelliSenseQueryRequestSchema,
+  LaunchElevatedRequestSchema,
   OpenExternalUrlSchema,
+  OpenLocalPathSchema,
   PartialUserSettingsSchema,
   PersistedWorkspaceLayoutSchema,
   PtyAckRequestSchema,
@@ -13,20 +20,36 @@ import {
   PtyKillRequestSchema,
   PtyResizeRequestSchema,
   PtyWriteRequestSchema,
+  RawSettingsJsonSaveSchema,
+  SignedSpecBundleSyncSchema,
   ThemeIdRequestSchema,
   ThemeImportRequestSchema,
   validateSafeExternalUrl,
+  WindowCreateRequestSchema,
+  WindowProgressRequestSchema,
+  WindowRenameRequestSchema,
+  WindowsShellToggleSchema,
+  WindowTransferTabRequestSchema,
   type PersistedWorkspaceLayout,
   type ShellInputContext,
   type ShellProfile,
+  type TransferredTabPayload,
   type UpdateDistributionChannel,
 } from '@termi/shared';
 import type { DefaultIntelliSenseBundle } from '@termi/intellisense';
+import type { TermiEcosystemServices } from '@termi/ecosystem';
 import type { PlatformAdapter } from '@termi/platform';
 import type { PtyService } from '../pty/pty-service.js';
 import type { SettingsStore } from '../storage/settings-store.js';
 import type { CredentialVaultService } from '../security/credentials.js';
-import { applyWindowThemeChrome, resolveActiveTheme } from '../window.js';
+import type { WindowManager } from '../window-manager.js';
+import {
+  getWindowsShellIntegrationStatus,
+  launchElevatedTermiInstance,
+  openWindowsDefaultTerminalSettings,
+  setCliPathShim,
+  setExplorerContextMenu,
+} from '../windows-shell/integration.js';
 
 declare const __TERMI_SIGNED_BUILD__: boolean | undefined;
 declare const __TERMI_RELEASE_CHANNEL__: UpdateDistributionChannel | undefined;
@@ -38,15 +61,27 @@ export interface StartupTimings {
   windowReadyToShowMs: number;
 }
 
+const ALLOWED_BG_IMAGE_EXTS: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+};
+
+const MAX_BG_IMAGE_BYTES = 8 * 1024 * 1024;
+
 export function registerIpcHandlers(deps: {
-  getMainWindow: () => BrowserWindow | null;
+  windowManager: WindowManager;
   platform: PlatformAdapter;
   ptyService: PtyService;
   intellisense: DefaultIntelliSenseBundle;
+  ecosystem: TermiEcosystemServices;
   settingsStore: SettingsStore;
   credentialVault: CredentialVaultService;
   getDiscoveredShells: () => Promise<ShellProfile[]>;
   startupTimings: StartupTimings;
+  isElevated: boolean;
   devServerUrl?: string;
   rendererHtmlPath?: string;
 }): void {
@@ -55,8 +90,7 @@ export function registerIpcHandlers(deps: {
     : 'file://';
 
   const validateSender = (event: IpcMainInvokeEvent): void => {
-    const win = deps.getMainWindow();
-    if (!win || win.isDestroyed() || event.sender !== win.webContents) {
+    if (!deps.windowManager.isManagedWebContents(event.sender)) {
       throw new Error('Unauthorized IPC sender: unknown webContents');
     }
     const frameUrl = event.senderFrame?.url ?? '';
@@ -93,6 +127,7 @@ export function registerIpcHandlers(deps: {
     windowBehavior: deps.platform.getWindowBehavior(),
     keyboardConventions: deps.platform.getKeyboardConventions(),
     defaultCwd: deps.platform.getDefaultCwd(),
+    isElevated: deps.isElevated,
   }));
 
   handle(IPC_CHANNELS.APP_OPEN_EXTERNAL, async (_event, rawArg) => {
@@ -105,13 +140,109 @@ export function registerIpcHandlers(deps: {
     return { ok: true };
   });
 
-  handle(IPC_CHANNELS.WINDOW_MINIMIZE, () => {
-    deps.getMainWindow()?.minimize();
+  handle(IPC_CHANNELS.APP_CLIPBOARD_READ, () => ({
+    text: clipboard.readText().slice(0, 262_144),
+  }));
+
+  handle(IPC_CHANNELS.APP_CLIPBOARD_WRITE, (_event, rawArg) => {
+    const { text } = ClipboardWriteSchema.parse(rawArg);
+    clipboard.writeText(text);
     return { ok: true };
   });
 
-  handle(IPC_CHANNELS.WINDOW_MAXIMIZE_TOGGLE, () => {
-    const win = deps.getMainWindow();
+  handle(IPC_CHANNELS.APP_OPEN_LOCAL_PATH, async (_event, rawArg) => {
+    const req = OpenLocalPathSchema.parse(rawArg);
+    // Strip optional `:line:col` suffix when opening file links from terminal output
+    const cleaned = req.targetPath.replace(/:\d+(?::\d+)?$/, '').trim();
+    const baseDir = req.cwd || deps.platform.getDefaultCwd();
+    const resolved = path.isAbsolute(cleaned) ? path.normalize(cleaned) : path.resolve(baseDir, cleaned);
+
+    if (!fs.existsSync(resolved)) {
+      return { ok: false, reason: 'Path does not exist on disk.' };
+    }
+    const stat = fs.statSync(resolved);
+    if (req.revealInFolder || stat.isDirectory()) {
+      if (stat.isDirectory()) {
+        const errMsg = await shell.openPath(resolved);
+        return errMsg ? { ok: false, reason: errMsg } : { ok: true, resolved };
+      }
+      shell.showItemInFolder(resolved);
+      return { ok: true, resolved };
+    }
+    // Block executing arbitrary scripts/binaries directly via terminal link click; reveal in Explorer instead
+    const ext = path.extname(resolved).toLowerCase();
+    const executableExts = new Set(['.exe', '.bat', '.cmd', '.ps1', '.vbs', '.msi', '.com', '.scr', '.sh']);
+    if (executableExts.has(ext)) {
+      shell.showItemInFolder(resolved);
+      return { ok: true, resolved, revealedOnly: true };
+    }
+    const errMsg = await shell.openPath(resolved);
+    return errMsg ? { ok: false, reason: errMsg } : { ok: true, resolved };
+  });
+
+  handle(IPC_CHANNELS.APP_EXPORT_BUFFER, async (event, rawArg) => {
+    const req = ExportBufferSchema.parse(rawArg);
+    const entry = deps.windowManager.getEntryByWebContents(event.sender);
+    const result = await dialog.showSaveDialog(entry?.win ?? undefined as never, {
+      title: 'Export Terminal Buffer',
+      defaultPath: path.join(app.getPath('documents'), req.defaultFileName),
+      filters: [
+        { name: 'Log Files', extensions: ['log', 'txt'] },
+        { name: 'All Files', extensions: ['*'] },
+      ],
+    });
+    if (result.canceled || !result.filePath) {
+      return { ok: false, canceled: true };
+    }
+    fs.writeFileSync(result.filePath, req.content, 'utf8');
+    return { ok: true, filePath: result.filePath };
+  });
+
+  handle(IPC_CHANNELS.APP_LAUNCH_ELEVATED, async (_event, rawArg) => {
+    const req = LaunchElevatedRequestSchema.parse(rawArg ?? {});
+    return launchElevatedTermiInstance(req);
+  });
+
+  handle(IPC_CHANNELS.APP_PICK_BACKGROUND_IMAGE, async (event) => {
+    const entry = deps.windowManager.getEntryByWebContents(event.sender);
+    const result = await dialog.showOpenDialog(entry?.win ?? undefined as never, {
+      title: 'Select Profile Background Image',
+      properties: ['openFile'],
+      filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }],
+    });
+    if (result.canceled || !result.filePaths[0]) {
+      return { ok: false, canceled: true };
+    }
+    return { ok: true, filePath: result.filePaths[0] };
+  });
+
+  handle(IPC_CHANNELS.APP_GET_BACKGROUND_IMAGE_DATA, (_event, rawArg) => {
+    const { imagePath } = BackgroundImageReadSchema.parse(rawArg);
+    const resolved = path.resolve(imagePath);
+    const ext = path.extname(resolved).toLowerCase();
+    const mime = ALLOWED_BG_IMAGE_EXTS[ext];
+    if (!mime) {
+      return { ok: false, error: 'Unsupported image format. Only PNG, JPG, WEBP, GIF are allowed.' };
+    }
+    if (!fs.existsSync(resolved)) {
+      return { ok: false, error: 'Background image file not found.' };
+    }
+    const stat = fs.statSync(resolved);
+    if (!stat.isFile() || stat.size > MAX_BG_IMAGE_BYTES) {
+      return { ok: false, error: 'Background image exceeds maximum 8 MB limit.' };
+    }
+    const data = fs.readFileSync(resolved).toString('base64');
+    return { ok: true, dataUrl: `data:${mime};base64,${data}` };
+  });
+
+  // --- Window Management (Multi-Window, Quake, Taskbar Progress, Tab Transfer) ---
+  handle(IPC_CHANNELS.WINDOW_MINIMIZE, (event) => {
+    deps.windowManager.getEntryByWebContents(event.sender)?.win.minimize();
+    return { ok: true };
+  });
+
+  handle(IPC_CHANNELS.WINDOW_MAXIMIZE_TOGGLE, (event) => {
+    const win = deps.windowManager.getEntryByWebContents(event.sender)?.win;
     if (!win) return { isMaximized: false };
     if (win.isMaximized()) {
       win.unmaximize();
@@ -121,21 +252,124 @@ export function registerIpcHandlers(deps: {
     return { isMaximized: win.isMaximized() };
   });
 
-  handle(IPC_CHANNELS.WINDOW_CLOSE, () => {
-    deps.getMainWindow()?.close();
+  handle(IPC_CHANNELS.WINDOW_CLOSE, (event) => {
+    const win = deps.windowManager.getEntryByWebContents(event.sender)?.win;
+    if (win && !win.isDestroyed()) {
+      setTimeout(() => {
+        if (!win.isDestroyed()) win.close();
+      }, 30);
+    }
     return { ok: true };
   });
 
-  handle(IPC_CHANNELS.WINDOW_IS_MAXIMIZED, () => ({
-    isMaximized: deps.getMainWindow()?.isMaximized() ?? false,
+  handle(IPC_CHANNELS.WINDOW_IS_MAXIMIZED, (event) => ({
+    isMaximized: deps.windowManager.getEntryByWebContents(event.sender)?.win.isMaximized() ?? false,
   }));
 
-  handle(IPC_CHANNELS.SHELLS_DISCOVER, async () => {
-    const profiles = await deps.getDiscoveredShells();
-    return { profiles };
+  handle(IPC_CHANNELS.WINDOW_GET_CONTEXT, (event) => {
+    return deps.windowManager.getWindowContextForRenderer(event.sender);
   });
 
-  handle(IPC_CHANNELS.PTY_CREATE, async (_event, rawArg) => {
+  handle(IPC_CHANNELS.WINDOW_CREATE, (_event, rawArg) => {
+    const req = WindowCreateRequestSchema.parse(rawArg ?? {});
+    const actions =
+      req.profileId || req.cwd
+        ? [{ type: 'new-tab' as const, profile: req.profileId, cwd: req.cwd }]
+        : [];
+    const created = deps.windowManager.createWindow({
+      name: req.name,
+      isQuake: req.isQuake,
+      initialCliActions: actions,
+      skipInitialRestore: true,
+    });
+    return { ok: true, windowId: created.id, name: created.name };
+  });
+
+  handle(IPC_CHANNELS.WINDOW_LIST, () => ({
+    windows: deps.windowManager.listWindowSummaries(),
+  }));
+
+  handle(IPC_CHANNELS.WINDOW_RENAME, (event, rawArg) => {
+    const { name } = WindowRenameRequestSchema.parse(rawArg);
+    return deps.windowManager.renameWindow(event.sender, name);
+  });
+
+  handle(IPC_CHANNELS.WINDOW_SET_PROGRESS, (event, rawArg) => {
+    const progress = WindowProgressRequestSchema.parse(rawArg);
+    const entry = deps.windowManager.getEntryByWebContents(event.sender);
+    if (entry) {
+      deps.windowManager.applyWindowProgress(entry.win, progress);
+    }
+    return { ok: true };
+  });
+
+  handle(IPC_CHANNELS.WINDOW_TRANSFER_TAB, (event, rawArg) => {
+    const req = WindowTransferTabRequestSchema.parse(rawArg);
+    return deps.windowManager.transferTab(event.sender, req.targetWindowId, {
+      tab: req.tab as TransferredTabPayload['tab'],
+      sessions: req.sessions as TransferredTabPayload['sessions'],
+      bufferSnapshots: req.bufferSnapshots,
+    });
+  });
+
+  handle(IPC_CHANNELS.WINDOW_TOGGLE_QUAKE, () => {
+    return deps.windowManager.toggleQuakeWindow();
+  });
+
+  // --- Windows OS Shell Integration (Strictly HKCU, Opt-In, Reversible) ---
+  handle(IPC_CHANNELS.WIN_SHELL_GET_STATUS, () => getWindowsShellIntegrationStatus());
+
+  handle(IPC_CHANNELS.WIN_SHELL_SET_CONTEXT_MENU, (_event, rawArg) => {
+    const { enabled } = WindowsShellToggleSchema.parse(rawArg);
+    const res = setExplorerContextMenu(enabled);
+    if (res.ok) {
+      const updated = deps.settingsStore.updateSettings({
+        windowsShell: { explorerContextMenu: enabled },
+      });
+      deps.windowManager.applySettingsToAllWindows(updated);
+    }
+    return { ...res, status: getWindowsShellIntegrationStatus() };
+  });
+
+  handle(IPC_CHANNELS.WIN_SHELL_SET_CLI_SHIM, (_event, rawArg) => {
+    const { enabled } = WindowsShellToggleSchema.parse(rawArg);
+    const res = setCliPathShim(enabled);
+    if (res.ok) {
+      const updated = deps.settingsStore.updateSettings({
+        windowsShell: { cliPathShim: enabled },
+      });
+      deps.windowManager.applySettingsToAllWindows(updated);
+    }
+    return { ...res, status: getWindowsShellIntegrationStatus() };
+  });
+
+  handle(IPC_CHANNELS.WIN_SHELL_OPEN_DEFAULT_TERMINAL_SETTINGS, async () => {
+    return openWindowsDefaultTerminalSettings();
+  });
+
+  // --- Shells & PTYs ---
+  handle(IPC_CHANNELS.SHELLS_DISCOVER, async () => {
+    const profiles = await deps.getDiscoveredShells();
+    const overrides = deps.settingsStore.getSettings().profileOverrides;
+    const merged = profiles.map((p) => {
+      const ov = overrides[p.id];
+      if (!ov) return p;
+      return {
+        ...p,
+        name: ov.name ?? p.name,
+        icon: ov.icon ?? p.icon,
+        executable: ov.executable ?? p.executable,
+        args: ov.args ?? p.args,
+        cwd: ov.cwd || p.cwd,
+        env: ov.env ? { ...(p.env ?? {}), ...ov.env } : p.env,
+        elevate: ov.elevate ?? p.elevate,
+        tabColor: ov.tabColor !== undefined ? ov.tabColor : p.tabColor,
+      };
+    });
+    return { profiles: merged };
+  });
+
+  handle(IPC_CHANNELS.PTY_CREATE, async (event, rawArg) => {
     const req = PtyCreateRequestSchema.parse(rawArg ?? {});
     const profiles = await deps.getDiscoveredShells();
     if (profiles.length === 0) {
@@ -144,18 +378,47 @@ export function registerIpcHandlers(deps: {
 
     const settings = deps.settingsStore.getSettings();
     const chosenId = req.profileId ?? settings.terminal.defaultProfileId;
-    const profile =
-      (chosenId ? profiles.find((p) => p.id === chosenId) : undefined) ??
+    const baseProfile =
+      (chosenId
+        ? profiles.find(
+            (p) =>
+              p.id === chosenId ||
+              p.name.toLowerCase() === chosenId.toLowerCase() ||
+              p.shellKind.toLowerCase() === chosenId.toLowerCase()
+          )
+        : undefined) ??
       profiles.find((p) => p.isDefault) ??
       profiles[0];
 
+    const ov = settings.profileOverrides[baseProfile.id];
+    const effectiveProfile: ShellProfile = ov
+      ? {
+          ...baseProfile,
+          name: ov.name ?? baseProfile.name,
+          executable: ov.executable ?? baseProfile.executable,
+          args: ov.args ?? baseProfile.args,
+          cwd: ov.cwd || baseProfile.cwd,
+          env: ov.env ? { ...(baseProfile.env ?? {}), ...ov.env } : baseProfile.env,
+          elevate: ov.elevate ?? baseProfile.elevate,
+          tabColor: ov.tabColor !== undefined ? ov.tabColor : baseProfile.tabColor,
+        }
+      : baseProfile;
+
     const session = deps.ptyService.createSession({
-      profile,
-      cwd: req.cwd || settings.terminal.defaultCwd || undefined,
+      profile: effectiveProfile,
+      cwd: req.cwd || effectiveProfile.cwd || settings.terminal.defaultCwd || undefined,
       cols: req.cols,
       rows: req.rows,
       shellIntegration: req.shellIntegration ?? settings.terminal.shellIntegrationEnabled,
+      deepPsReadLineSync: settings.terminal.deepPsReadLineSync,
+      command: req.command,
     });
+
+    const ownerEntry = deps.windowManager.getEntryByWebContents(event.sender);
+    if (ownerEntry) {
+      deps.windowManager.assignSessionOwner(session.sessionId, ownerEntry.id);
+    }
+
     return { session };
   });
 
@@ -171,6 +434,7 @@ export function registerIpcHandlers(deps: {
 
   handle(IPC_CHANNELS.PTY_KILL, (_event, rawArg) => {
     const { sessionId } = PtyKillRequestSchema.parse(rawArg);
+    deps.windowManager.removeSessionOwner(sessionId);
     return { ok: deps.ptyService.killSession(sessionId) };
   });
 
@@ -184,29 +448,35 @@ export function registerIpcHandlers(deps: {
     sessions: deps.ptyService.listSessions(),
   }));
 
+  // --- Settings & Raw JSON Editor ---
   handle(IPC_CHANNELS.SETTINGS_GET, () => ({
     settings: deps.settingsStore.getSettings(),
   }));
 
-  handle(IPC_CHANNELS.SETTINGS_UPDATE, (_event, rawArg) => {
+  handle(IPC_CHANNELS.SETTINGS_UPDATE, (event, rawArg) => {
     const patch = PartialUserSettingsSchema.parse(rawArg);
     const settings = deps.settingsStore.updateSettings(patch);
-    const win = deps.getMainWindow();
-    if (win) {
-      const theme = resolveActiveTheme(deps.settingsStore.listThemes(), settings);
-      applyWindowThemeChrome(win, theme);
-    }
+    deps.windowManager.applySettingsToAllWindows(settings, event.sender);
     return { settings };
   });
 
-  handle(IPC_CHANNELS.SETTINGS_RESET, () => {
+  handle(IPC_CHANNELS.SETTINGS_RESET, (event) => {
     const settings = deps.settingsStore.resetSettings();
-    const win = deps.getMainWindow();
-    if (win) {
-      const theme = resolveActiveTheme(deps.settingsStore.listThemes(), settings);
-      applyWindowThemeChrome(win, theme);
-    }
+    deps.windowManager.applySettingsToAllWindows(settings, event.sender);
     return { settings };
+  });
+
+  handle(IPC_CHANNELS.SETTINGS_GET_RAW_JSON, () => ({
+    rawJson: deps.settingsStore.getRawSettingsJson(),
+  }));
+
+  handle(IPC_CHANNELS.SETTINGS_SAVE_RAW_JSON, (_event, rawArg) => {
+    const { rawJson } = RawSettingsJsonSaveSchema.parse(rawArg);
+    const res = deps.settingsStore.saveRawSettingsJson(rawJson);
+    if (res.ok && res.settings) {
+      deps.windowManager.applySettingsToAllWindows(res.settings);
+    }
+    return res;
   });
 
   handle(IPC_CHANNELS.THEMES_LIST, () => ({
@@ -348,4 +618,59 @@ export function registerIpcHandlers(deps: {
     historyEntryCount: deps.intellisense.historyProvider.getEntryCount(),
     providerCount: deps.intellisense.engine.getProviders().length,
   }));
+
+  handle(IPC_CHANNELS.INTELLISENSE_DYNAMIC_STATUS, () =>
+    deps.intellisense.dynamicSpecProvider.getStatus()
+  );
+
+  handle(IPC_CHANNELS.INTELLISENSE_INDEX_LOCAL_SPECS, async (_event, rawArg) => {
+    const req = DynamicSpecIndexRequestSchema.parse(rawArg ?? {});
+    const targets = req.commandName
+      ? [req.commandName]
+      : ['git', 'node', 'cargo', 'docker', 'winget', 'python', 'gh', 'uv', 'dotnet', 'cmake'];
+
+    const [toolOutcomes, psOutcome] = await Promise.all([
+      Promise.all(
+        targets.map(async (tool) => {
+          const r = await deps.intellisense.dynamicSpecProvider.indexLocalCliHelp(
+            tool,
+            Boolean(req.force)
+          );
+          return { tool, ok: r.ok, reason: r.reason };
+        })
+      ),
+      req.includePowerShellCmdlets
+        ? deps.intellisense.dynamicSpecProvider.indexLocalPowerShellCmdlets(50)
+        : Promise.resolve({ ok: false, indexedCount: 0 }),
+    ]);
+
+    const results = req.commandName ? toolOutcomes : toolOutcomes.filter((r) => r.ok);
+    const psIndexed = psOutcome.ok ? psOutcome.indexedCount : 0;
+    const mergedIntoCommands = deps.ecosystem.commands.mergeDynamicSpecs(
+      deps.intellisense.dynamicSpecProvider.getDynamicSpecs()
+    );
+    deps.intellisense.engine.invalidateCache();
+    return {
+      ok: true,
+      indexedTools: results,
+      powershellCmdletsIndexed: psIndexed,
+      mergedIntoCommands,
+      status: deps.intellisense.dynamicSpecProvider.getStatus(),
+    };
+  });
+
+  handle(IPC_CHANNELS.INTELLISENSE_SYNC_SPEC_BUNDLE, async (_event, rawArg) => {
+    const req = SignedSpecBundleSyncSchema.parse(rawArg);
+    const res = await deps.intellisense.dynamicSpecProvider.syncSignedSpecBundle(req);
+    if (res.ok) {
+      deps.ecosystem.commands.mergeDynamicSpecs(
+        deps.intellisense.dynamicSpecProvider.getDynamicSpecs()
+      );
+      deps.intellisense.engine.invalidateCache();
+    }
+    return {
+      ...res,
+      status: deps.intellisense.dynamicSpecProvider.getStatus(),
+    };
+  });
 }

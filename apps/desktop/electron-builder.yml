@@ -15,6 +15,11 @@ files:
   - "package.json"
   - "!src/**"
   - "!scripts/**"
+extraResources:
+  - from: build-resources/termi-cli
+    to: cli
+    filter:
+      - "**/*"
 extraMetadata:
   main: dist/main/index.cjs
 win:
@@ -36,6 +41,7 @@ nsis:
   createStartMenuShortcut: true
   shortcutName: Termi
   deleteAppDataOnUninstall: false
+  include: build-resources/installer.nsh
   # Termi NEVER modifies Windows Terminal settings or HKCU:\Console\%%Startup on install or uninstall.
 portable:
   artifactName: "${productName}-${version}-win-${arch}-portable-unsigned-rc.${ext}"

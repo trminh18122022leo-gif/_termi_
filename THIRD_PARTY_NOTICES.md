@@ -1,6 +1,6 @@
 # THIRD_PARTY_NOTICES.md — Termi Third-Party Software & License Notices
 
-Generated from the actual locked dependency tree in `node_modules/.pnpm` (463 resolved packages; see `reports/sbom.cdx.json` for the complete CycloneDX 1.5 SBOM).
+Generated from the actual locked dependency tree in `node_modules/.pnpm` (471 resolved packages; see `reports/sbom.cdx.json` for the complete CycloneDX 1.5 SBOM).
 
 ## 1. Direct Runtime Dependencies (`@termi/desktop`)
 
@@ -10,6 +10,8 @@ Generated from the actual locked dependency tree in `node_modules/.pnpm` (463 re
 | `@radix-ui/react-dropdown-menu` | `2.1.15` | `MIT` |
 | `@radix-ui/react-switch` | `1.2.5` | `MIT` |
 | `@xterm/addon-fit` | `0.11.0` | `MIT` |
+| `@xterm/addon-image` | `0.9.0` | `MIT` |
+| `@xterm/addon-ligatures` | `0.10.0` | `MIT` |
 | `@xterm/addon-search` | `0.16.0` | `MIT` |
 | `@xterm/addon-unicode11` | `0.9.0` | `MIT` |
 | `@xterm/addon-web-links` | `0.12.0` | `MIT` |
@@ -27,7 +29,7 @@ Generated from the actual locked dependency tree in `node_modules/.pnpm` (463 re
 
 | License Identifier | Package Count |
 | :--- | :--- |
-| `MIT` | 381 |
+| `MIT` | 389 |
 | `ISC` | 38 |
 | `Apache-2.0` | 12 |
 | `BSD-3-Clause` | 10 |

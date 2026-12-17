@@ -1,4 +1,5 @@
 import { DeclarativeCliSpecSchema, type DeclarativeCliSpec } from '../engine/security.js';
+import { EXTENDED_RAW_CLI_SPECS } from './cli-specs-extended.js';
 
 const RAW_CLI_SPECS: DeclarativeCliSpec[] = [
   {
@@ -706,9 +707,10 @@ const RAW_CLI_SPECS: DeclarativeCliSpec[] = [
   },
 ];
 
-export const BUILTIN_CLI_SPECS: readonly DeclarativeCliSpec[] = RAW_CLI_SPECS.map((spec) =>
-  DeclarativeCliSpecSchema.parse(spec)
-);
+export const BUILTIN_CLI_SPECS: readonly DeclarativeCliSpec[] = [
+  ...RAW_CLI_SPECS,
+  ...EXTENDED_RAW_CLI_SPECS,
+].map((spec) => DeclarativeCliSpecSchema.parse(spec));
 
 const SPEC_LOOKUP = new Map<string, DeclarativeCliSpec>();
 for (const spec of BUILTIN_CLI_SPECS) {

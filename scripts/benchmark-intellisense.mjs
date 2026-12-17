@@ -36,10 +36,11 @@ async function main() {
 
     await page.evaluate(async ({ sessionId }) => {
       return new Promise((resolve) => {
+        const decoder = new TextDecoder();
         let buf = '';
         const unsub = window.termi.pty.onData((e) => {
           if (e.sessionId !== sessionId) return;
-          buf += e.data;
+          buf += typeof e.data === 'string' ? e.data : decoder.decode(e.data, { stream: true });
           if (buf.includes('BENCH_READY')) {
             unsub();
             resolve(true);

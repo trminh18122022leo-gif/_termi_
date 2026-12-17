@@ -3,20 +3,32 @@ import {
   ChevronDown,
   ChevronUp,
   Columns2,
+  Lock,
+  Maximize2,
+  Minimize2,
+  Radio,
   RotateCw,
   Rows2,
   Search,
   X,
 } from 'lucide-react';
+import type { CommandBlockMark } from '@termi/shared';
 import { useTermiStore } from '../store/useTermiStore.js';
+
+const EMPTY_COMMAND_MARKS: CommandBlockMark[] = [];
 import { useIntelliSenseStore } from '../intellisense/useIntelliSenseStore.js';
 import { terminalManager } from '../terminal/TerminalInstanceManager.js';
 import { IntelliSensePopup } from './IntelliSensePopup.js';
+import { useI18n } from '../i18n/messages.js';
 
 interface TerminalPaneProps {
   tabId: string;
   paneId: string;
   sessionId: string;
+  profileId: string;
+  readOnly: boolean;
+  isZoomed: boolean;
+  broadcastInput: boolean;
   isActive: boolean;
   isSplit: boolean;
   isVisibleTab: boolean;
@@ -26,6 +38,10 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
   tabId,
   paneId,
   sessionId,
+  profileId,
+  readOnly,
+  isZoomed,
+  broadcastInput,
   isActive,
   isSplit,
   isVisibleTab,
@@ -35,10 +51,14 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
 
   const session = useTermiStore((s) => s.sessions[sessionId]);
   const settings = useTermiStore((s) => s.settings);
+  const themes = useTermiStore((s) => s.themes);
   const appInfo = useTermiStore((s) => s.appInfo);
   const activeTheme = useTermiStore((s) => s.getActiveTheme());
   const searchOpenSessionId = useTermiStore((s) => s.searchOpenSessionId);
   const searchStats = useTermiStore((s) => s.searchStats[sessionId]);
+  const commandMarks = useTermiStore((s) => s.commandMarks[sessionId] ?? EMPTY_COMMAND_MARKS);
+  const markMode = useTermiStore((s) => s.markMode);
+  const bellFlashSessionId = useTermiStore((s) => s.bellFlashSessionId);
   const isGhostText = useIntelliSenseStore((s) =>
     s.sessionId === sessionId ? s.ghostText : null
   );
@@ -51,12 +71,51 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
   const closePane = useTermiStore((s) => s.closePane);
   const createTab = useTermiStore((s) => s.createTab);
   const closeSearch = useTermiStore((s) => s.closeSearch);
+  const togglePaneZoom = useTermiStore((s) => s.togglePaneZoom);
+  const duplicateActivePane = useTermiStore((s) => s.duplicateActivePane);
+  const swapActivePane = useTermiStore((s) => s.swapActivePane);
+  const moveActivePaneToNewTab = useTermiStore((s) => s.moveActivePaneToNewTab);
+  const toggleReadOnlyPane = useTermiStore((s) => s.toggleReadOnlyPane);
+  const toggleBroadcastInput = useTermiStore((s) => s.toggleBroadcastInput);
+  const toggleMarkMode = useTermiStore((s) => s.toggleMarkMode);
+  const exitMarkMode = useTermiStore((s) => s.exitMarkMode);
+  const copyLastCommandOutput = useTermiStore((s) => s.copyLastCommandOutput);
+  const exportActiveBuffer = useTermiStore((s) => s.exportActiveBuffer);
+  const openSearchForActivePane = useTermiStore((s) => s.openSearchForActivePane);
+  const zoomActiveFont = useTermiStore((s) => s.zoomActiveFont);
+  const t = useI18n();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [useRegex, setUseRegex] = useState(false);
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
+  const [bgDataUrl, setBgDataUrl] = useState<string | null>(null);
 
   const isSearchOpen = searchOpenSessionId === sessionId;
+  const isMarkModeHere = markMode.active && markMode.sessionId === sessionId;
+  const profileOv = settings.profileOverrides?.[profileId];
+  const bgConfig = profileOv?.backgroundImage ?? null;
+  const showRetroOverlay =
+    (profileOv?.retroEffect ?? settings.retroEffect) &&
+    !settings.performanceMode &&
+    !settings.reducedMotion;
+
+  // Load CSP-safe validated local profile background image as base64 data URL
+  useEffect(() => {
+    let cancelled = false;
+    if (!bgConfig?.path || settings.performanceMode) {
+      setBgDataUrl(null);
+      return;
+    }
+    void window.termi.app.getBackgroundImageData(bgConfig.path).then((res) => {
+      if (!cancelled) {
+        setBgDataUrl(res.ok && res.dataUrl ? res.dataUrl : null);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [bgConfig?.path, settings.performanceMode]);
 
   // Mount / reparent persistent xterm instance without recreating PTY
   useEffect(() => {
@@ -68,7 +127,9 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
       activeTheme,
       settings,
       appInfo?.platform ?? 'win32',
-      session ? { cols: session.cols, rows: session.rows } : undefined
+      session ? { cols: session.cols, rows: session.rows } : undefined,
+      profileId,
+      themes
     );
 
     const observer = new ResizeObserver(() => {
@@ -85,7 +146,6 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
     };
   }, [sessionId]);
 
-  // Refit & focus when tab becomes visible or pane gains focus
   useEffect(() => {
     if (!isVisibleTab) return;
     const frame = requestAnimationFrame(() => {
@@ -95,7 +155,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
       }
     });
     return () => cancelAnimationFrame(frame);
-  }, [isVisibleTab, isActive, isSearchOpen, sessionId]);
+  }, [isVisibleTab, isActive, isSearchOpen, isZoomed, sessionId]);
 
   useEffect(() => {
     if (isSearchOpen) {
@@ -114,33 +174,119 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
     }
   };
 
+  const metrics = terminalManager.getBufferMetrics(sessionId);
+  const totalLines = Math.max(1, metrics?.totalLines ?? 1);
+  const markCursorPixel = isMarkModeHere
+    ? terminalManager.getCellPixelPosition(sessionId, markMode.cursor.line, markMode.cursor.col)
+    : null;
+
+  const bgSize =
+    bgConfig?.stretchMode === 'none'
+      ? 'auto'
+      : bgConfig?.stretchMode === 'fill'
+        ? '100% 100%'
+        : bgConfig?.stretchMode === 'uniform'
+          ? 'contain'
+          : 'cover';
+
   return (
     <div
-      className={`termi-pane ${isActive ? 'is-active' : ''} ${isSplit ? 'is-split' : ''}`}
+      className={`termi-pane ${isActive ? 'is-active' : ''} ${isSplit ? 'is-split' : ''} ${broadcastInput && !readOnly ? 'is-broadcast' : ''} ${readOnly ? 'is-readonly' : ''} ${bellFlashSessionId === sessionId ? 'is-bell-flash' : ''}`}
       data-testid={`terminal-pane-${sessionId}`}
       data-active={String(isActive)}
+      data-readonly={String(readOnly)}
+      data-broadcast={String(broadcastInput)}
+      data-zoomed={String(isZoomed)}
       onMouseDown={() => {
         if (!isActive) focusPane(tabId, paneId);
       }}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        if (!terminalManager.copySelection(sessionId)) {
-          void terminalManager.pasteClipboard(sessionId);
+      onWheel={(e) => {
+        if (e.ctrlKey) {
+          e.preventDefault();
+          zoomActiveFont(e.deltaY < 0 ? 'in' : 'out');
         }
       }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        focusPane(tabId, paneId);
+        if (settings.terminal.rightClickAction === 'paste') {
+          if (!terminalManager.copySelection(sessionId)) {
+            void terminalManager.pasteClipboard(sessionId);
+          }
+          return;
+        }
+        setCtxMenu({
+          x: Math.min(e.clientX, window.innerWidth - 230),
+          y: Math.min(e.clientY, window.innerHeight - 360),
+        });
+      }}
     >
-      {isSplit && !settings.cleanMode && (
+      {broadcastInput && isActive && (
+        <div className="termi-broadcast-banner" data-testid="broadcast-warning-banner">
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Radio size={12} />
+            <strong>{t.badges.broadcast}:</strong> Typing sends input to all unlocked panes in this tab.
+          </span>
+          <button
+            type="button"
+            className="termi-btn-secondary"
+            style={{ height: 22, padding: '0 8px', fontSize: 11 }}
+            onClick={() => toggleBroadcastInput(tabId)}
+          >
+            Disable
+          </button>
+        </div>
+      )}
+
+      {(isSplit || readOnly || isZoomed) && !settings.cleanMode && (
         <div className="termi-pane-header">
           <div className="termi-pane-header-left">
             <span style={{ fontWeight: 500, color: 'var(--termi-text-primary)' }}>
               {session?.shellName ?? 'Terminal'}
             </span>
             <span className="termi-pane-header-cwd">{session?.cwd ?? ''}</span>
+            {readOnly && (
+              <span className="termi-badge is-warning" data-testid="badge-readonly-pane">
+                <Lock size={10} /> {t.badges.readOnly}
+              </span>
+            )}
+            {isZoomed && (
+              <span className="termi-badge is-success" data-testid="badge-zoomed-pane">
+                {t.badges.zoomed}
+              </span>
+            )}
             {session?.exitCode !== null && session?.exitCode !== undefined && session.exitCode !== 0 && (
               <span className="termi-badge is-error">exit {session.exitCode}</span>
             )}
           </div>
           <div className="termi-pane-header-actions">
+            <button
+              type="button"
+              className={`termi-icon-btn ${readOnly ? 'is-active' : ''}`}
+              style={{ width: 22, height: 22 }}
+              title={t.contextMenu.readOnly}
+              aria-label="Toggle Read-Only"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleReadOnlyPane(tabId, paneId);
+              }}
+            >
+              <Lock size={11} />
+            </button>
+            <button
+              type="button"
+              className={`termi-icon-btn ${isZoomed ? 'is-active' : ''}`}
+              style={{ width: 22, height: 22 }}
+              title={t.contextMenu.paneZoom}
+              aria-label="Toggle Pane Zoom"
+              onClick={(e) => {
+                e.stopPropagation();
+                focusPane(tabId, paneId);
+                togglePaneZoom(tabId);
+              }}
+            >
+              {isZoomed ? <Minimize2 size={11} /> : <Maximize2 size={11} />}
+            </button>
             <button
               type="button"
               className="termi-icon-btn"
@@ -284,9 +430,78 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
       )}
 
       <div className="termi-pane-stage">
+        {bgDataUrl && (
+          <div
+            className="termi-pane-bg-image"
+            style={{
+              backgroundImage: `url(${bgDataUrl})`,
+              backgroundSize: bgSize,
+              backgroundPosition: bgConfig?.alignment ?? 'center',
+              opacity: bgConfig?.opacity ?? 0.25,
+            }}
+          />
+        )}
+
         <div ref={containerRef} className="termi-pane-terminal-wrap" />
 
+        {showRetroOverlay && <div className="termi-retro-crt-overlay" aria-hidden="true" />}
+
+        {/* OSC 133 Color-Coded Scrollbar Marks */}
+        {commandMarks.length > 0 && (
+          <div className="termi-scrollbar-marks" data-testid="scrollbar-marks" aria-hidden="true">
+            {commandMarks.map((mark) => {
+              const pct = Math.max(0, Math.min(99, (mark.line / totalLines) * 100));
+              const cls =
+                mark.exitCode === null
+                  ? 'is-neutral'
+                  : mark.exitCode === 0
+                    ? 'is-success'
+                    : 'is-error';
+              return (
+                <span
+                  key={mark.id}
+                  className={`termi-scrollbar-mark ${cls}`}
+                  style={{ top: `${pct}%` }}
+                />
+              );
+            })}
+          </div>
+        )}
+
+        {/* Mark Mode Keyboard Cursor & Indicator */}
+        {isMarkModeHere && (
+          <>
+            <div className="termi-mark-mode-pill" data-testid="mark-mode-indicator">
+              <span>
+                <strong>{t.badges.markMode}</strong> · Ln {markMode.cursor.line + 1}, Col{' '}
+                {markMode.cursor.col + 1} · Shift+Arrows select · Enter copy · Esc exit
+              </span>
+              <button
+                type="button"
+                className="termi-icon-btn"
+                style={{ width: 18, height: 18 }}
+                onClick={exitMarkMode}
+              >
+                <X size={11} />
+              </button>
+            </div>
+            {markCursorPixel?.visible && (
+              <div
+                className="termi-mark-cursor"
+                data-testid="mark-mode-cursor"
+                style={{
+                  left: markCursorPixel.x,
+                  top: markCursorPixel.y,
+                  width: Math.max(6, Math.round(markCursorPixel.cellWidth)),
+                  height: Math.max(12, Math.round(markCursorPixel.cellHeight)),
+                }}
+              />
+            )}
+          </>
+        )}
+
         {isActive &&
+          !isMarkModeHere &&
           settings.intellisense.mode !== 'off' &&
           settings.intellisense.showGhostText &&
           isGhostText &&
@@ -307,7 +522,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
             </div>
           )}
 
-        {isActive && <IntelliSensePopup sessionId={sessionId} />}
+        {isActive && !isMarkModeHere && <IntelliSensePopup sessionId={sessionId} />}
       </div>
 
       {session?.status === 'exited' && (
@@ -332,6 +547,210 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
           >
             Close
           </button>
+        </div>
+      )}
+
+      {ctxMenu && (
+        <div
+          className="termi-ctx-backdrop"
+          onClick={() => setCtxMenu(null)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            setCtxMenu(null);
+          }}
+        >
+          <div
+            className="termi-ctx-menu"
+            data-testid="pane-context-menu"
+            style={{ left: ctxMenu.x, top: ctxMenu.y }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="termi-ctx-item"
+              onClick={() => {
+                terminalManager.copySelection(sessionId);
+                setCtxMenu(null);
+              }}
+            >
+              <span>{t.contextMenu.copy}</span>
+              <span className="termi-kbd">Ctrl+Shift+C</span>
+            </button>
+            <button
+              type="button"
+              className="termi-ctx-item"
+              onClick={() => {
+                void terminalManager.pasteClipboard(sessionId);
+                setCtxMenu(null);
+              }}
+            >
+              <span>{t.contextMenu.paste}</span>
+              <span className="termi-kbd">Ctrl+Shift+V</span>
+            </button>
+            <button
+              type="button"
+              className="termi-ctx-item"
+              onClick={() => {
+                openSearchForActivePane();
+                setCtxMenu(null);
+              }}
+            >
+              <span>{t.contextMenu.search}</span>
+              <span className="termi-kbd">Ctrl+Shift+F</span>
+            </button>
+            <div className="termi-ctx-sep" />
+            <button
+              type="button"
+              className="termi-ctx-item"
+              onClick={() => {
+                void splitActivePane('vertical');
+                setCtxMenu(null);
+              }}
+            >
+              <span>{t.contextMenu.splitRight}</span>
+              <span className="termi-kbd">Ctrl+Shift+D</span>
+            </button>
+            <button
+              type="button"
+              className="termi-ctx-item"
+              onClick={() => {
+                void splitActivePane('horizontal');
+                setCtxMenu(null);
+              }}
+            >
+              <span>{t.contextMenu.splitDown}</span>
+              <span className="termi-kbd">Ctrl+Shift+E</span>
+            </button>
+            <button
+              type="button"
+              className="termi-ctx-item"
+              onClick={() => {
+                void duplicateActivePane();
+                setCtxMenu(null);
+              }}
+            >
+              <span>{t.contextMenu.duplicatePane}</span>
+              <span className="termi-kbd">Alt+Shift+D</span>
+            </button>
+            {isSplit && (
+              <>
+                <button
+                  type="button"
+                  className="termi-ctx-item"
+                  onClick={() => {
+                    togglePaneZoom(tabId);
+                    setCtxMenu(null);
+                  }}
+                >
+                  <span>{t.contextMenu.paneZoom}</span>
+                  <span className="termi-kbd">Ctrl+Shift+Enter</span>
+                </button>
+                <button
+                  type="button"
+                  className="termi-ctx-item"
+                  onClick={() => {
+                    swapActivePane();
+                    setCtxMenu(null);
+                  }}
+                >
+                  <span>{t.contextMenu.swapPane}</span>
+                </button>
+                <button
+                  type="button"
+                  className="termi-ctx-item"
+                  onClick={() => {
+                    moveActivePaneToNewTab();
+                    setCtxMenu(null);
+                  }}
+                >
+                  <span>{t.contextMenu.movePaneNewTab}</span>
+                </button>
+              </>
+            )}
+            <div className="termi-ctx-sep" />
+            <button
+              type="button"
+              className="termi-ctx-item"
+              data-testid="pane-ctx-readonly"
+              onClick={() => {
+                toggleReadOnlyPane(tabId, paneId);
+                setCtxMenu(null);
+              }}
+            >
+              <span>{t.contextMenu.readOnly}</span>
+              <span className="termi-kbd">{readOnly ? 'ON' : 'OFF'}</span>
+            </button>
+            <button
+              type="button"
+              className="termi-ctx-item"
+              data-testid="pane-ctx-broadcast"
+              onClick={() => {
+                toggleBroadcastInput(tabId);
+                setCtxMenu(null);
+              }}
+            >
+              <span>{t.contextMenu.broadcastInput}</span>
+              <span className="termi-kbd">{broadcastInput ? 'ON' : 'OFF'}</span>
+            </button>
+            <button
+              type="button"
+              className="termi-ctx-item"
+              data-testid="pane-ctx-markmode"
+              onClick={() => {
+                toggleMarkMode();
+                setCtxMenu(null);
+              }}
+            >
+              <span>{t.contextMenu.markMode}</span>
+              <span className="termi-kbd">Ctrl+Shift+M</span>
+            </button>
+            <div className="termi-ctx-sep" />
+            <button
+              type="button"
+              className="termi-ctx-item"
+              onClick={() => {
+                void copyLastCommandOutput();
+                setCtxMenu(null);
+              }}
+            >
+              <span>{t.contextMenu.copyLastOutput}</span>
+            </button>
+            <button
+              type="button"
+              className="termi-ctx-item"
+              onClick={() => {
+                void exportActiveBuffer();
+                setCtxMenu(null);
+              }}
+            >
+              <span>{t.contextMenu.exportBuffer}</span>
+            </button>
+            <button
+              type="button"
+              className="termi-ctx-item"
+              onClick={() => {
+                terminalManager.clear(sessionId);
+                setCtxMenu(null);
+              }}
+            >
+              <span>{t.contextMenu.clearBuffer}</span>
+            </button>
+            {session?.cwd && (
+              <button
+                type="button"
+                className="termi-ctx-item"
+                onClick={() => {
+                  void window.termi.app.openLocalPath({
+                    targetPath: session.cwd,
+                    revealInFolder: true,
+                  });
+                  setCtxMenu(null);
+                }}
+              >
+                <span>{t.contextMenu.openInExplorer}</span>
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>

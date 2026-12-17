@@ -1,16 +1,28 @@
 import React, { Suspense, lazy, useEffect } from 'react';
 import { Minimize2 } from 'lucide-react';
+import {
+  eventToKeyChord,
+  matchKeybindingAction,
+  resolveEffectiveKeybindings,
+} from '@termi/shared';
 import { useTermiStore } from './store/useTermiStore.js';
 import { TitleBar } from './components/TitleBar.js';
 import { Sidebar } from './components/Sidebar.js';
 import { SplitPaneContainer } from './components/SplitPaneContainer.js';
 import { StatusBar } from './components/StatusBar.js';
+import { MultiLinePasteModal } from './components/MultiLinePasteModal.js';
 
 const CommandPalette = lazy(() =>
   import('./components/CommandPalette.js').then((m) => ({ default: m.CommandPalette }))
 );
 const SettingsModal = lazy(() =>
   import('./components/SettingsModal.js').then((m) => ({ default: m.SettingsModal }))
+);
+const SettingsJsonModal = lazy(() =>
+  import('./components/SettingsJsonModal.js').then((m) => ({ default: m.SettingsJsonModal }))
+);
+const TabSwitcherModal = lazy(() =>
+  import('./components/TabSwitcherModal.js').then((m) => ({ default: m.TabSwitcherModal }))
 );
 const CommandsView = lazy(() => import('./views/CommandsView.js'));
 const WorkflowsView = lazy(() => import('./views/WorkflowsView.js'));
@@ -26,16 +38,11 @@ export const App: React.FC = () => {
   const settings = useTermiStore((s) => s.settings);
   const activeView = useTermiStore((s) => s.activeView);
   const commandPaletteOpen = useTermiStore((s) => s.commandPaletteOpen);
+  const tabSwitcherOpen = useTermiStore((s) => s.tabSwitcherOpen);
   const settingsOpen = useTermiStore((s) => s.settingsOpen);
-
-  const createTab = useTermiStore((s) => s.createTab);
-  const splitActivePane = useTermiStore((s) => s.splitActivePane);
-  const closePane = useTermiStore((s) => s.closePane);
-  const focusAdjacentPane = useTermiStore((s) => s.focusAdjacentPane);
+  const settingsJsonOpen = useTermiStore((s) => s.settingsJsonOpen);
+  const statusBanner = useTermiStore((s) => s.statusBanner);
   const updateSettings = useTermiStore((s) => s.updateSettings);
-  const setCommandPaletteOpen = useTermiStore((s) => s.setCommandPaletteOpen);
-  const setSettingsOpen = useTermiStore((s) => s.setSettingsOpen);
-  const openSearchForActivePane = useTermiStore((s) => s.openSearchForActivePane);
 
   useEffect(() => {
     void initialize();
@@ -45,108 +52,169 @@ export const App: React.FC = () => {
     document.documentElement.lang = settings.locale ?? 'en';
   }, [settings.locale]);
 
-  // Global keyboard shortcuts (never intercept IME composition)
+  // Unified Zod-validated Keybinding Dispatcher (never intercepts IME composition)
   useEffect(() => {
-    const isMac = appInfo?.platform === 'darwin';
+    const platform = appInfo?.platform ?? 'win32';
+    const isMac = platform === 'darwin';
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.isComposing || e.keyCode === 229) return;
 
+      const state = useTermiStore.getState();
+
+      // When user is actively typing inside an input/textarea (e.g. Settings, Search, JSON editor),
+      // avoid stealing simple navigation keys unless it's Command Palette / Settings JSON / Settings.
+      const targetTag = (e.target as HTMLElement | null)?.tagName;
+      const inFormField =
+        targetTag === 'INPUT' || targetTag === 'TEXTAREA' || targetTag === 'SELECT';
+      const isXtermTextarea = (e.target as HTMLElement | null)?.classList?.contains(
+        'xterm-helper-textarea'
+      );
+      if (inFormField && !isXtermTextarea) return;
+
+      // Also support legacy Ctrl+K / Cmd+K alias for Command Palette
       const mod = isMac ? e.metaKey : e.ctrlKey;
-      const key = e.key.toLowerCase();
-
-      if ((mod && e.shiftKey && key === 'p') || (mod && !e.shiftKey && !e.altKey && key === 'k')) {
+      if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setCommandPaletteOpen(!useTermiStore.getState().commandPaletteOpen);
+        state.setCommandPaletteOpen(!state.commandPaletteOpen);
         return;
       }
 
-      if (mod && !e.shiftKey && !e.altKey && key === ',') {
-        e.preventDefault();
-        setSettingsOpen(!useTermiStore.getState().settingsOpen);
-        return;
-      }
-
-      if (mod && !e.shiftKey && !e.altKey && key === 'b') {
-        e.preventDefault();
-        const cur = useTermiStore.getState().settings.sidebarCollapsed;
-        void updateSettings({ sidebarCollapsed: !cur });
-        return;
-      }
-
-      if ((isMac && e.metaKey && !e.shiftKey && key === 't') || (!isMac && e.ctrlKey && e.shiftKey && key === 't')) {
-        e.preventDefault();
-        void createTab();
-        return;
-      }
-
-      if ((isMac && e.metaKey && !e.shiftKey && key === 'w') || (!isMac && e.ctrlKey && e.shiftKey && key === 'w')) {
-        e.preventDefault();
-        const activeTab = useTermiStore.getState().getActiveTab();
-        if (activeTab) {
-          void closePane(activeTab.id, activeTab.activePaneId);
+      // Support Alt+ArrowDown / Alt+ArrowUp as focus adjacent pane aliases
+      if (e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          state.focusAdjacentPane(1);
+          return;
         }
-        return;
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          state.focusAdjacentPane(-1);
+          return;
+        }
       }
 
-      if ((isMac && e.metaKey && !e.shiftKey && key === 'd') || (!isMac && e.ctrlKey && e.shiftKey && key === 'd')) {
-        e.preventDefault();
-        void splitActivePane('vertical');
-        return;
-      }
+      const chord = eventToKeyChord(e);
+      if (!chord) return;
 
-      if ((isMac && e.metaKey && e.shiftKey && key === 'd') || (!isMac && e.ctrlKey && e.shiftKey && key === 'e')) {
-        e.preventDefault();
-        void splitActivePane('horizontal');
-        return;
-      }
+      const effectiveBindings = resolveEffectiveKeybindings(state.settings.keybindings, platform);
+      const action = matchKeybindingAction(chord, effectiveBindings);
+      if (!action) return;
 
-      if ((isMac && e.metaKey && !e.shiftKey && key === 'f') || (!isMac && e.ctrlKey && e.shiftKey && key === 'f')) {
-        e.preventDefault();
-        openSearchForActivePane();
-        return;
-      }
-
-      if (mod && e.shiftKey && key === 'z') {
-        e.preventDefault();
-        const cur = useTermiStore.getState().settings.focusMode;
-        void updateSettings({ focusMode: !cur });
-        return;
-      }
-
-      if (mod && e.shiftKey && key === 'l') {
-        e.preventDefault();
-        const cur = useTermiStore.getState().settings.cleanMode;
-        void updateSettings({ cleanMode: !cur });
-        return;
-      }
-
-      if (e.altKey && (e.key === 'ArrowRight' || e.key === 'ArrowDown')) {
-        e.preventDefault();
-        focusAdjacentPane(1);
-        return;
-      }
-
-      if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowUp')) {
-        e.preventDefault();
-        focusAdjacentPane(-1);
-        return;
+      e.preventDefault();
+      switch (action) {
+        case 'commandPalette':
+          state.setCommandPaletteOpen(!state.commandPaletteOpen);
+          break;
+        case 'openSettings':
+          state.setSettingsOpen(!state.settingsOpen);
+          break;
+        case 'openSettingsJson':
+          state.setSettingsJsonOpen(!state.settingsJsonOpen);
+          break;
+        case 'toggleSidebar':
+          void state.updateSettings({ sidebarCollapsed: !state.settings.sidebarCollapsed });
+          break;
+        case 'newTab':
+          void state.createTab();
+          break;
+        case 'closePane': {
+          const activeTab = state.getActiveTab();
+          if (activeTab) void state.closePane(activeTab.id, activeTab.activePaneId);
+          break;
+        }
+        case 'closeTab': {
+          const activeTab = state.getActiveTab();
+          if (activeTab) void state.closeTab(activeTab.id);
+          break;
+        }
+        case 'newWindow':
+          void state.createNewWindow();
+          break;
+        case 'toggleQuake':
+          void state.toggleQuakeMode();
+          break;
+        case 'splitVertical':
+          void state.splitActivePane('vertical');
+          break;
+        case 'splitHorizontal':
+          void state.splitActivePane('horizontal');
+          break;
+        case 'togglePaneZoom':
+          state.togglePaneZoom();
+          break;
+        case 'resizePaneLeft':
+          state.resizeActivePane('left');
+          break;
+        case 'resizePaneRight':
+          state.resizeActivePane('right');
+          break;
+        case 'resizePaneUp':
+          state.resizeActivePane('up');
+          break;
+        case 'resizePaneDown':
+          state.resizeActivePane('down');
+          break;
+        case 'swapPane':
+          state.swapActivePane();
+          break;
+        case 'duplicatePane':
+          void state.duplicateActivePane();
+          break;
+        case 'toggleReadOnly':
+          state.toggleReadOnlyPane();
+          break;
+        case 'toggleBroadcast':
+          state.toggleBroadcastInput();
+          break;
+        case 'toggleMarkMode':
+          state.toggleMarkMode();
+          break;
+        case 'jumpPrevPrompt':
+          state.jumpToPromptMark('prev');
+          break;
+        case 'jumpNextPrompt':
+          state.jumpToPromptMark('next');
+          break;
+        case 'findInTerminal':
+          state.openSearchForActivePane();
+          break;
+        case 'toggleFocusMode':
+          void state.updateSettings({ focusMode: !state.settings.focusMode });
+          break;
+        case 'toggleCleanMode':
+          void state.updateSettings({ cleanMode: !state.settings.cleanMode });
+          break;
+        case 'zoomIn':
+          state.zoomActiveFont('in');
+          break;
+        case 'zoomOut':
+          state.zoomActiveFont('out');
+          break;
+        case 'zoomReset':
+          state.zoomActiveFont('reset');
+          break;
+        case 'nextTab':
+          state.cycleTab(1);
+          break;
+        case 'prevTab':
+          state.cycleTab(-1);
+          break;
+        case 'tabSwitcher':
+          state.setTabSwitcherOpen(!state.tabSwitcherOpen);
+          break;
+        case 'focusNextPane':
+          state.focusAdjacentPane(1);
+          break;
+        case 'focusPrevPane':
+          state.focusAdjacentPane(-1);
+          break;
       }
     };
 
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [
-    appInfo?.platform,
-    createTab,
-    splitActivePane,
-    closePane,
-    focusAdjacentPane,
-    updateSettings,
-    setCommandPaletteOpen,
-    setSettingsOpen,
-    openSearchForActivePane,
-  ]);
+  }, [appInfo?.platform]);
 
   return (
     <div className="termi-shell" data-testid="termi-app" data-initialized={String(initialized)}>
@@ -163,6 +231,12 @@ export const App: React.FC = () => {
           <span>Exit Focus Mode</span>
           <span className="termi-kbd">Ctrl+Shift+Z</span>
         </button>
+      )}
+
+      {statusBanner && (
+        <div className="termi-status-toast" data-testid="status-toast" role="status">
+          {statusBanner}
+        </div>
       )}
 
       <div className="termi-body">
@@ -183,6 +257,8 @@ export const App: React.FC = () => {
                   tabId={tab.id}
                   node={tab.root}
                   activePaneId={tab.activePaneId}
+                  zoomedPaneId={tab.zoomedPaneId}
+                  broadcastInput={tab.broadcastInput}
                   isRootSplit={tab.root.type === 'split'}
                   isVisibleTab={isVisible}
                 />
@@ -202,14 +278,25 @@ export const App: React.FC = () => {
       </div>
 
       <StatusBar />
+      <MultiLinePasteModal />
       {commandPaletteOpen && (
         <Suspense fallback={null}>
           <CommandPalette />
         </Suspense>
       )}
+      {tabSwitcherOpen && (
+        <Suspense fallback={null}>
+          <TabSwitcherModal />
+        </Suspense>
+      )}
       {settingsOpen && (
         <Suspense fallback={null}>
           <SettingsModal />
+        </Suspense>
+      )}
+      {settingsJsonOpen && (
+        <Suspense fallback={null}>
+          <SettingsJsonModal />
         </Suspense>
       )}
     </div>

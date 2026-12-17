@@ -36,9 +36,10 @@ test.describe('Termi Phase 3 Developer Productivity Ecosystem E2E Suite', () => 
     await page.evaluate(async (sid) => {
       return new Promise((resolve) => {
         let out = '';
+        const dec = new TextDecoder();
         const unsub = window.termi.pty.onData((e) => {
           if (e.sessionId !== sid) return;
-          out += e.data;
+          out += e.data instanceof Uint8Array ? dec.decode(e.data, { stream: true }) : e.data;
           if (out.includes('P3_CWD_READY')) {
             unsub();
             resolve(true);
@@ -91,7 +92,13 @@ test.describe('Termi Phase 3 Developer Productivity Ecosystem E2E Suite', () => 
     await expect(output).toContainText('PASSED');
     await expect(output).toContainText('v24.');
 
-    await page.screenshot({ path: path.join(screenshotsDir, '13-phase3-automation-studio.png') });
+    const shotBuf = await page.screenshot();
+    try {
+      fs.writeFileSync(path.join(screenshotsDir, '13-phase3-automation-studio.png'), shotBuf);
+    } catch {
+      await page.waitForTimeout(150);
+      fs.writeFileSync(path.join(screenshotsDir, '13-phase3-automation-studio.png'), shotBuf);
+    }
   });
 
   test('3B & 3D DevTools, Project DNA, Git Center, SSH/GPG Identity, and 3E AI Hub preserve live PTY session', async () => {

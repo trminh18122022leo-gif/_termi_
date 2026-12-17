@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { BrowserWindow, nativeTheme } from 'electron';
-import type { TermiTheme } from '@termi/shared';
+import { BrowserWindow, nativeTheme, screen } from 'electron';
+import type { BackdropMaterial, TermiTheme } from '@termi/shared';
 import type { PlatformAdapter } from '@termi/platform';
 
 export function resolveActiveTheme(
@@ -30,18 +30,63 @@ export function createMainWindow(options: {
   rendererHtmlPath: string;
   initialTheme: TermiTheme;
   performanceMode: boolean;
+  backdropMaterial?: BackdropMaterial;
+  isQuake?: boolean;
+  quakeHeightPercent?: number;
+  quakeAlwaysOnTop?: boolean;
+  quakeMonitor?: 'active' | 'primary';
+  windowName?: string;
+  isElevated?: boolean;
 }): BrowserWindow {
   const winBehavior = options.platform.getWindowBehavior();
+  const isQuake = Boolean(options.isQuake);
+
+  let width = 1280;
+  let height = 820;
+  let x: number | undefined;
+  let y: number | undefined;
+
+  if (isQuake) {
+    const display =
+      options.quakeMonitor === 'primary'
+        ? screen.getPrimaryDisplay()
+        : screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+    const workArea = display.workArea;
+    width = workArea.width;
+    height = Math.max(260, Math.round((workArea.height * (options.quakeHeightPercent ?? 48)) / 100));
+    x = workArea.x;
+    y = workArea.y;
+  }
+
+  const effectiveMaterial: BackdropMaterial =
+    process.platform === 'win32' && !options.performanceMode
+      ? (options.backdropMaterial ?? 'none')
+      : 'none';
 
   const browserWindowOptions: Electron.BrowserWindowConstructorOptions = {
-    width: 1280,
-    height: 820,
-    minWidth: 760,
-    minHeight: 480,
+    width,
+    height,
+    ...(x !== undefined ? { x, y } : {}),
+    minWidth: isQuake ? 480 : 760,
+    minHeight: isQuake ? 220 : 480,
     show: false,
-    title: 'Termi',
-    backgroundColor: options.initialTheme.app.background,
+    title: options.isElevated
+      ? `Administrator: Termi${options.windowName ? ` — ${options.windowName}` : ''}`
+      : options.windowName
+        ? `Termi — ${options.windowName}`
+        : 'Termi',
+    backgroundColor: effectiveMaterial !== 'none' ? '#00000000' : options.initialTheme.app.background,
     autoHideMenuBar: true,
+    ...(isQuake
+      ? {
+          frame: false,
+          skipTaskbar: true,
+          alwaysOnTop: options.quakeAlwaysOnTop ?? true,
+          resizable: true,
+          movable: false,
+        }
+      : {}),
+    ...(effectiveMaterial !== 'none' ? { backgroundMaterial: effectiveMaterial } : {}),
     webPreferences: {
       preload: options.preloadPath,
       contextIsolation: true,
@@ -55,21 +100,21 @@ export function createMainWindow(options: {
     },
   };
 
-  if (winBehavior.useCustomTitleBarOverlay) {
+  if (!isQuake && winBehavior.useCustomTitleBarOverlay) {
     browserWindowOptions.titleBarStyle = 'hidden';
     browserWindowOptions.titleBarOverlay = {
       color: options.initialTheme.app.surface,
       symbolColor: options.initialTheme.app.textSecondary,
       height: winBehavior.titleBarHeightPx,
     };
-  } else if (winBehavior.useMacTrafficLights) {
+  } else if (!isQuake && winBehavior.useMacTrafficLights) {
     browserWindowOptions.titleBarStyle = 'hiddenInset';
     browserWindowOptions.trafficLightPosition = { x: 14, y: 12 };
     if (winBehavior.supportsVibrancy && !options.performanceMode) {
       browserWindowOptions.vibrancy = 'under-window';
       browserWindowOptions.visualEffectState = 'active';
     }
-  } else {
+  } else if (!isQuake) {
     // Linux compatible frame fallback
     browserWindowOptions.frame = true;
   }
@@ -92,11 +137,11 @@ export function createMainWindow(options: {
 
   // Deny unneeded browser device/sensor/external permissions from renderer
   win.webContents.session.setPermissionRequestHandler((_webContents, permission, callback) => {
-    const allowedPermissions = new Set(['clipboard-sanitized-write']);
+    const allowedPermissions = new Set(['clipboard-sanitized-write', 'clipboard-read']);
     callback(allowedPermissions.has(permission));
   });
   win.webContents.session.setPermissionCheckHandler((_webContents, permission) => {
-    return permission === 'clipboard-sanitized-write';
+    return permission === 'clipboard-sanitized-write' || permission === 'clipboard-read';
   });
 
   // Restrictive Content Security Policy via response headers (works in dev & file://)
@@ -144,14 +189,30 @@ export function createMainWindow(options: {
   return win;
 }
 
-export function applyWindowThemeChrome(win: BrowserWindow, theme: TermiTheme): void {
+export function applyWindowThemeChrome(
+  win: BrowserWindow,
+  theme: TermiTheme,
+  options?: { backdropMaterial?: BackdropMaterial; performanceMode?: boolean; isQuake?: boolean }
+): void {
   if (win.isDestroyed()) return;
+  const effectiveMaterial: BackdropMaterial =
+    process.platform === 'win32' && !options?.performanceMode
+      ? (options?.backdropMaterial ?? 'none')
+      : 'none';
+
+  if (process.platform === 'win32' && typeof win.setBackgroundMaterial === 'function') {
+    try {
+      win.setBackgroundMaterial(effectiveMaterial);
+    } catch {
+      // Unsupported on older Windows builds; keep opaque fallback
+    }
+  }
   try {
-    win.setBackgroundColor(theme.app.background);
+    win.setBackgroundColor(effectiveMaterial !== 'none' ? '#00000000' : theme.app.background);
   } catch {
     // Ignore on platforms that disallow dynamic background change
   }
-  if (process.platform === 'win32' && typeof win.setTitleBarOverlay === 'function') {
+  if (!options?.isQuake && process.platform === 'win32' && typeof win.setTitleBarOverlay === 'function') {
     try {
       win.setTitleBarOverlay({
         color: theme.app.surface,

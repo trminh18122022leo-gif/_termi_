@@ -3,19 +3,26 @@ import {
   BUILTIN_THEMES,
   DEFAULT_USER_SETTINGS,
   GRAPHITE_GLASS_THEME,
+  type CommandBlockMark,
+  type PaneNode,
   type PartialUserSettings,
   type PersistedPaneNode,
   type PersistedWorkspaceLayout,
   type RendererEngine,
   type ShellProfile,
   type SplitDirection,
+  type TermiCliAction,
   type TerminalSessionInfo,
   type TermiTheme,
+  type TransferredTabPayload,
   type UserSettings,
   type WorkspaceTab,
-  type PaneNode,
 } from '@termi/shared';
-import type { AppInfoResponse, SecurityStatusResponse } from '../../preload/index.js';
+import type {
+  AppInfoResponse,
+  SecurityStatusResponse,
+  WindowSummaryItem,
+} from '../../preload/index.js';
 import {
   collectLeafPanes,
   createLeafPane,
@@ -24,13 +31,32 @@ import {
   getAdjacentLeafId,
   nextClientId,
   removePaneNode,
+  resizePaneInDirection,
   serializePaneNode,
+  setPaneReadOnly,
   splitPaneNode,
+  swapPaneWithNeighbor,
   updateSplitRatio,
 } from '../terminal/paneTree.js';
+import {
+  extractMarkedText,
+  moveMarkCursor,
+  type MarkModeState,
+  type MarkMoveKind,
+} from '../terminal/markMode.js';
 import { terminalManager, type SearchMatchStats } from '../terminal/TerminalInstanceManager.js';
 import { commandBufferTracker } from '../intellisense/CommandBufferTracker.js';
 import { useIntelliSenseStore } from '../intellisense/useIntelliSenseStore.js';
+
+export const TAB_COLOR_PRESETS = [
+  '#AEC3F0',
+  '#92D5AC',
+  '#E4BD83',
+  '#F28B9A',
+  '#C4A7E7',
+  '#7DCFFF',
+  '#FF9E64',
+] as const;
 
 export interface TermiStoreState {
   initialized: boolean;
@@ -38,21 +64,43 @@ export interface TermiStoreState {
   securityStatus: SecurityStatusResponse | null;
   systemAppearance: 'dark' | 'light';
   isMaximized: boolean;
+  windowId: number | null;
+  windowName: string;
+  isQuake: boolean;
+  isSecondaryWindow: boolean;
+  isElevated: boolean;
+  openWindows: WindowSummaryItem[];
+
   profiles: ShellProfile[];
   themes: TermiTheme[];
   settings: UserSettings;
   previewThemeId: string | null;
 
   tabs: WorkspaceTab[];
+  tabMruOrder: string[];
   activeTabId: string | null;
   sessions: Record<string, TerminalSessionInfo>;
   rendererEngines: Record<string, RendererEngine>;
+  commandMarks: Record<string, CommandBlockMark[]>;
+  bellFlashSessionId: string | null;
   searchOpenSessionId: string | null;
   searchStats: Record<string, SearchMatchStats>;
 
+  markMode: MarkModeState;
+  pendingMultiLinePaste: { sessionId: string; text: string } | null;
+
   commandPaletteOpen: boolean;
+  tabSwitcherOpen: boolean;
   settingsOpen: boolean;
-  settingsTab: 'appearance' | 'terminal' | 'intellisense' | 'security' | 'diagnostics';
+  settingsJsonOpen: boolean;
+  settingsTab:
+    | 'appearance'
+    | 'terminal'
+    | 'profiles'
+    | 'keybindings'
+    | 'intellisense'
+    | 'security'
+    | 'diagnostics';
   activeView: 'terminal' | 'commands' | 'workflows' | 'devtools' | 'ai-hub';
   statusBanner: string | null;
 
@@ -60,24 +108,73 @@ export interface TermiStoreState {
   getActiveTheme: () => TermiTheme;
   getActiveTab: () => WorkspaceTab | null;
   getActiveSession: () => TerminalSessionInfo | null;
+  getActiveLeaf: () => Extract<PaneNode, { type: 'leaf' }> | null;
 
-  createTab: (options?: { profileId?: string; cwd?: string }) => Promise<void>;
+  createTab: (options?: {
+    profileId?: string;
+    cwd?: string;
+    title?: string;
+    tabColor?: string | null;
+    command?: string[];
+  }) => Promise<void>;
   closeTab: (tabId: string) => Promise<void>;
+  closeOtherTabs: (tabId: string) => Promise<void>;
+  closeTabsToRight: (tabId: string) => Promise<void>;
+  duplicateTab: (tabId: string) => Promise<void>;
+  reorderTabs: (fromIndex: number, toIndex: number) => void;
+  renameTab: (tabId: string, title: string) => void;
+  setTabColor: (tabId: string, color: string | null) => void;
   setActiveTab: (tabId: string) => void;
+  cycleTab: (delta: 1 | -1) => void;
+
   focusPane: (tabId: string, paneId: string) => void;
   focusAdjacentPane: (delta: 1 | -1) => void;
-  splitActivePane: (direction: SplitDirection, profileId?: string) => Promise<void>;
+  splitActivePane: (
+    direction: SplitDirection,
+    profileId?: string,
+    opts?: { cwd?: string; ratio?: number; command?: string[] }
+  ) => Promise<void>;
   closePane: (tabId: string, paneId: string) => Promise<void>;
   setSplitRatio: (tabId: string, splitId: string, ratio: number) => void;
+  togglePaneZoom: (tabId?: string) => void;
+  resizeActivePane: (dir: 'left' | 'right' | 'up' | 'down') => void;
+  swapActivePane: () => void;
+  duplicateActivePane: () => Promise<void>;
+  moveActivePaneToNewTab: () => void;
+  toggleReadOnlyPane: (tabId?: string, paneId?: string) => void;
+  toggleBroadcastInput: (tabId?: string) => void;
+
+  // Multi-window, Quake & Elevation
+  createNewWindow: (opts?: { name?: string; profileId?: string; cwd?: string }) => Promise<void>;
+  renameCurrentWindow: (name: string) => Promise<void>;
+  transferTabToWindow: (tabId: string, targetWindowId: 'new' | number) => Promise<void>;
+  receiveTransferredTab: (payload: TransferredTabPayload) => void;
+  toggleQuakeMode: () => Promise<void>;
+  launchElevated: (opts?: { profileId?: string; cwd?: string }) => Promise<void>;
+  executeCliActions: (actions: TermiCliAction[]) => Promise<void>;
+
+  // Mark Mode, Prompt Marks, Multi-Line Paste, Buffer Export & Zoom
+  toggleMarkMode: () => void;
+  exitMarkMode: () => void;
+  handleMarkModeKey: (ev: KeyboardEvent) => boolean;
+  jumpToPromptMark: (direction: 'prev' | 'next') => void;
+  copyLastCommandOutput: () => Promise<boolean>;
+  exportActiveBuffer: () => Promise<void>;
+  zoomActiveFont: (action: 'in' | 'out' | 'reset') => void;
+  confirmMultiLinePaste: () => void;
+  cancelMultiLinePaste: () => void;
 
   updateSettings: (patch: PartialUserSettings) => Promise<void>;
   resetSettings: () => Promise<void>;
+  refreshProfiles: () => Promise<void>;
   setPreviewThemeId: (themeId: string | null) => void;
   importThemeJson: (rawJson: string) => Promise<{ ok: boolean; errors: string[]; warnings: string[] }>;
   deleteCustomTheme: (themeId: string) => Promise<void>;
 
   setCommandPaletteOpen: (open: boolean) => void;
+  setTabSwitcherOpen: (open: boolean) => void;
   setSettingsOpen: (open: boolean, tab?: TermiStoreState['settingsTab']) => void;
+  setSettingsJsonOpen: (open: boolean) => void;
   setActiveView: (view: TermiStoreState['activeView']) => void;
   insertCommandIntoTerminal: (command: string) => void;
   launchCommandInNewTab: (command: string, cwd?: string) => Promise<void>;
@@ -93,6 +190,10 @@ function applyThemeCssVariables(theme: TermiTheme, settings: UserSettings): void
   root.dataset.focusMode = String(settings.focusMode);
   root.dataset.reducedMotion = String(settings.reducedMotion);
   root.dataset.performanceMode = String(settings.performanceMode);
+  root.dataset.backdropMaterial = settings.performanceMode ? 'none' : settings.backdropMaterial;
+  root.dataset.retroEffect = String(
+    settings.retroEffect && !settings.performanceMode && !settings.reducedMotion
+  );
 
   const app = theme.app;
   root.style.setProperty('--termi-bg', app.background);
@@ -112,13 +213,16 @@ function applyThemeCssVariables(theme: TermiTheme, settings: UserSettings): void
   root.style.setProperty('--termi-focus-ring', app.focusRing);
   root.style.setProperty('--termi-terminal-bg', theme.terminal.background);
   root.style.setProperty('--termi-surface-opacity', String(settings.terminal.opacity));
+  root.style.setProperty('--termi-pane-padding', `${settings.terminal.padding ?? 8}px`);
   root.style.setProperty(
     '--termi-glass-blur',
-    settings.performanceMode
-      ? '0px'
-      : `${theme.surfacePreferences?.blurRadiusPx ?? 16}px`
+    settings.performanceMode ? '0px' : `${theme.surfacePreferences?.blurRadiusPx ?? 16}px`
   );
   root.style.setProperty('--termi-font-mono', settings.terminal.fontFamily);
+  root.style.setProperty(
+    '--termi-font-ligatures',
+    settings.terminal.fontLigatures ? '"liga" 1, "calt" 1' : '"liga" 0, "calt" 0'
+  );
 }
 
 function resolveThemeFromState(state: {
@@ -142,8 +246,17 @@ function resolveThemeFromState(state: {
   return state.themes.find((t) => t.meta.id === targetId) ?? state.themes[0] ?? GRAPHITE_GLASS_THEME;
 }
 
+const INITIAL_MARK_MODE: MarkModeState = {
+  active: false,
+  sessionId: null,
+  cursor: { line: 0, col: 0 },
+  anchor: null,
+};
+
 let saveLayoutTimer: ReturnType<typeof setTimeout> | null = null;
 let intelliSenseDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+let bellFlashTimer: ReturnType<typeof setTimeout> | null = null;
+let statusBannerTimer: ReturnType<typeof setTimeout> | null = null;
 let ipcWired = false;
 
 function scheduleIntelliSenseQuery(
@@ -159,7 +272,7 @@ function scheduleIntelliSenseQuery(
   const run = () => {
     const storeState = useTermiStore.getState();
     const isCfg = storeState.settings.intellisense;
-    if (isCfg.mode === 'off') {
+    if (isCfg.mode === 'off' || storeState.markMode.active) {
       useIntelliSenseStore.getState().dismiss(sessionId);
       return;
     }
@@ -183,7 +296,6 @@ function scheduleIntelliSenseQuery(
       return;
     }
 
-    // Measure cursor after current frame paints the just-typed character
     requestAnimationFrame(() => {
       const coords = terminalManager.getCursorPixelPosition(sessionId);
       void useIntelliSenseStore.getState().requestCompletions({
@@ -211,8 +323,24 @@ function scheduleWorkspaceSave(get: () => TermiStoreState): void {
   if (saveLayoutTimer) clearTimeout(saveLayoutTimer);
   saveLayoutTimer = setTimeout(() => {
     const state = get();
-    if (!state.initialized || state.tabs.length === 0) return;
+    if (!state.initialized || state.tabs.length === 0 || state.isQuake || state.isSecondaryWindow) return;
     const fallbackCwd = state.appInfo?.defaultCwd || '';
+    const includeBuffer = state.settings.terminal.startupBehavior === 'restore-layout-and-buffer';
+    const maxLines = state.settings.terminal.maxPersistedBufferLines ?? 200;
+
+    let bufferSnapshots: Record<string, string[]> | undefined;
+    if (includeBuffer) {
+      bufferSnapshots = {};
+      for (const tab of state.tabs) {
+        for (const leaf of collectLeafPanes(tab.root)) {
+          bufferSnapshots[leaf.sessionId] = terminalManager.getRedactedBufferSnapshot(
+            leaf.sessionId,
+            maxLines
+          );
+        }
+      }
+    }
+
     const layout: PersistedWorkspaceLayout = {
       schemaVersion: 1,
       savedAt: Date.now(),
@@ -220,8 +348,10 @@ function scheduleWorkspaceSave(get: () => TermiStoreState): void {
       tabs: state.tabs.map((tab) => ({
         id: tab.id,
         title: tab.title,
+        customTitle: tab.customTitle,
+        tabColor: tab.tabColor ?? null,
         activePaneId: tab.activePaneId,
-        root: serializePaneNode(tab.root, state.sessions, fallbackCwd),
+        root: serializePaneNode(tab.root, state.sessions, fallbackCwd, bufferSnapshots),
       })),
     };
     void window.termi.workspace.saveLayout(layout);
@@ -232,7 +362,8 @@ async function hydratePersistedPaneNode(
   node: PersistedPaneNode,
   validProfileIds: Set<string>,
   sessionsOut: Record<string, TerminalSessionInfo>,
-  shellIntegration: boolean
+  shellIntegration: boolean,
+  restoreBuffers: boolean
 ): Promise<PaneNode> {
   if (node.type === 'leaf') {
     const profileId = validProfileIds.has(node.profileId) ? node.profileId : undefined;
@@ -244,16 +375,20 @@ async function hydratePersistedPaneNode(
       shellIntegration,
     });
     sessionsOut[session.sessionId] = session;
+    if (restoreBuffers && node.bufferSnapshot && node.bufferSnapshot.length > 0) {
+      terminalManager.replayRestoredSnapshot(session.sessionId, node.bufferSnapshot);
+    }
     return {
       type: 'leaf',
       id: node.id,
       sessionId: session.sessionId,
       profileId: session.profileId,
+      readOnly: Boolean(node.readOnly),
     };
   }
   const [first, second] = await Promise.all([
-    hydratePersistedPaneNode(node.first, validProfileIds, sessionsOut, shellIntegration),
-    hydratePersistedPaneNode(node.second, validProfileIds, sessionsOut, shellIntegration),
+    hydratePersistedPaneNode(node.first, validProfileIds, sessionsOut, shellIntegration, restoreBuffers),
+    hydratePersistedPaneNode(node.second, validProfileIds, sessionsOut, shellIntegration, restoreBuffers),
   ]);
   return {
     type: 'split',
@@ -271,20 +406,35 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
   securityStatus: null,
   systemAppearance: 'dark',
   isMaximized: false,
+  windowId: null,
+  windowName: 'Termi',
+  isQuake: false,
+  isSecondaryWindow: false,
+  isElevated: false,
+  openWindows: [],
+
   profiles: [],
   themes: [...BUILTIN_THEMES],
   settings: DEFAULT_USER_SETTINGS,
   previewThemeId: null,
 
   tabs: [],
+  tabMruOrder: [],
   activeTabId: null,
   sessions: {},
   rendererEngines: {},
+  commandMarks: {},
+  bellFlashSessionId: null,
   searchOpenSessionId: null,
   searchStats: {},
 
+  markMode: INITIAL_MARK_MODE,
+  pendingMultiLinePaste: null,
+
   commandPaletteOpen: false,
+  tabSwitcherOpen: false,
   settingsOpen: false,
+  settingsJsonOpen: false,
   settingsTab: 'appearance',
   activeView: 'terminal',
   statusBanner: null,
@@ -296,11 +446,15 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
     return tabs.find((t) => t.id === activeTabId) ?? tabs[0] ?? null;
   },
 
+  getActiveLeaf: () => {
+    const tab = get().getActiveTab();
+    if (!tab) return null;
+    return findLeafById(tab.root, tab.activePaneId) ?? collectLeafPanes(tab.root)[0] ?? null;
+  },
+
   getActiveSession: () => {
     const state = get();
-    const tab = state.getActiveTab();
-    if (!tab) return null;
-    const leaf = findLeafById(tab.root, tab.activePaneId) ?? collectLeafPanes(tab.root)[0];
+    const leaf = state.getActiveLeaf();
     if (!leaf) return null;
     return state.sessions[leaf.sessionId] ?? null;
   },
@@ -308,7 +462,7 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
   initialize: async () => {
     if (get().initialized) return;
 
-    const [appInfo, shellsRes, settingsRes, themesRes, securityStatus, maxRes, layoutRes] =
+    const [appInfo, shellsRes, settingsRes, themesRes, securityStatus, maxRes, layoutRes, winCtx] =
       await Promise.all([
         window.termi.app.getInfo(),
         window.termi.shells.discover(),
@@ -317,6 +471,7 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
         window.termi.security.getStatus(),
         window.termi.window.isMaximized(),
         window.termi.workspace.getLayout(),
+        window.termi.window.getContext(),
       ]);
 
     const themes = themesRes.themes.length > 0 ? themesRes.themes : [...BUILTIN_THEMES];
@@ -336,12 +491,17 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
       securityStatus,
       systemAppearance,
       isMaximized: maxRes.isMaximized,
+      windowId: winCtx?.windowId ?? null,
+      windowName: winCtx?.name ?? 'Termi',
+      isQuake: winCtx?.isQuake ?? false,
+      isSecondaryWindow: Boolean(winCtx?.skipInitialRestore),
+      isElevated: winCtx?.isElevated ?? appInfo.isElevated ?? false,
+      openWindows: winCtx?.windows ?? [],
       profiles: shellsRes.profiles,
       themes,
       settings,
     });
 
-    // Wire PTY + window IPC listeners once
     if (!ipcWired) {
       ipcWired = true;
 
@@ -368,8 +528,60 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
             searchStats: { ...s.searchStats, [sessionId]: stats },
           }));
         },
+        onMarksChange: (sessionId, marks) => {
+          set((s) => ({
+            commandMarks: { ...s.commandMarks, [sessionId]: marks },
+          }));
+        },
+        getSessionCwd: (sessionId) => get().sessions[sessionId]?.cwd,
+        onBell: (sessionId) => {
+          set({ bellFlashSessionId: sessionId });
+          if (bellFlashTimer) clearTimeout(bellFlashTimer);
+          bellFlashTimer = setTimeout(() => set({ bellFlashSessionId: null }), 180);
+        },
+        onRouteInput: (sessionId, data) => {
+          const state = get();
+          if (state.markMode.active && state.markMode.sessionId === sessionId) {
+            return;
+          }
+          const ownerTab = state.tabs.find((t) => Boolean(findLeafBySessionId(t.root, sessionId)));
+          if (!ownerTab) {
+            void window.termi.pty.write(sessionId, data);
+            return;
+          }
+          const sourceLeaf = findLeafBySessionId(ownerTab.root, sessionId);
+          if (sourceLeaf?.readOnly) {
+            state.setStatusBanner('Pane is in Read-Only mode (Ctrl+Shift+R to unlock).');
+            return;
+          }
+          if (ownerTab.broadcastInput) {
+            const leaves = collectLeafPanes(ownerTab.root);
+            for (const leaf of leaves) {
+              if (!leaf.readOnly) {
+                void window.termi.pty.write(leaf.sessionId, data);
+              }
+            }
+          } else {
+            void window.termi.pty.write(sessionId, data);
+          }
+        },
+        onPasteIntercept: (sessionId, text) => {
+          const state = get();
+          const ownerTab = state.tabs.find((t) => Boolean(findLeafBySessionId(t.root, sessionId)));
+          const leaf = ownerTab ? findLeafBySessionId(ownerTab.root, sessionId) : null;
+          if (leaf?.readOnly) {
+            state.setStatusBanner('Paste blocked: pane is in Read-Only mode.');
+            return true;
+          }
+          if (state.settings.terminal.warnOnMultiLinePaste && /[\r\n]/.test(text)) {
+            set({ pendingMultiLinePaste: { sessionId, text } });
+            return true;
+          }
+          return false;
+        },
         onUserInput: (sessionId, data) => {
           const state = get();
+          if (state.markMode.active) return;
           const session = state.sessions[sessionId];
           const eligible = Boolean(
             session &&
@@ -392,8 +604,26 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
         },
         onKeyIntercept: (sessionId, ev) => {
           if (ev.type !== 'keydown') return false;
-
           const state = get();
+
+          // Mark Mode owns keyboard navigation completely while active
+          if (state.markMode.active && state.markMode.sessionId === sessionId) {
+            return state.handleMarkModeKey(ev);
+          }
+
+          // Block typing into Read-Only panes cleanly while allowing selection/copy/app shortcuts
+          const ownerTab = state.tabs.find((t) => Boolean(findLeafBySessionId(t.root, sessionId)));
+          const leaf = ownerTab ? findLeafBySessionId(ownerTab.root, sessionId) : null;
+          if (leaf?.readOnly) {
+            const isCopy =
+              (ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'c';
+            const isModShortcut = ev.ctrlKey || ev.metaKey || ev.altKey;
+            if (!isCopy && !isModShortcut) {
+              state.setStatusBanner('Pane is locked in Read-Only mode (Ctrl+Shift+R to unlock).');
+              return true;
+            }
+          }
+
           const isCfg = state.settings.intellisense;
           if (isCfg.mode === 'off') return false;
 
@@ -408,9 +638,9 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
           if (!isEligibleSession) return false;
 
           const isState = useIntelliSenseStore.getState();
-          const popupActiveForSession = isState.open && isState.sessionId === sessionId && isState.items.length > 0;
+          const popupActiveForSession =
+            isState.open && isState.sessionId === sessionId && isState.items.length > 0;
 
-          // Manual Ctrl+Space trigger when cursor is at an authoritative prompt
           if (ev.ctrlKey && !ev.altKey && !ev.metaKey && (ev.code === 'Space' || ev.key === ' ')) {
             const tracked = commandBufferTracker.getState(sessionId);
             if (tracked.confidence === 'authoritative') {
@@ -432,7 +662,6 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
             if (ev.key === 'Tab' && !ev.shiftKey) {
               const accepted = isState.acceptSelected(sessionId);
               if (accepted) {
-                // Re-query immediately if inserted a directory or subcommand with trailing space
                 if (accepted.kind === 'directory' || accepted.appendSpace) {
                   scheduleIntelliSenseQuery(sessionId, 'character');
                 }
@@ -444,13 +673,11 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
               return true;
             }
             if (ev.key === 'Enter') {
-              // Dismiss popup and let Enter reach the shell cleanly (never hijacks Enter)
               isState.dismiss(sessionId);
               return false;
             }
           }
 
-          // Ghost text acceptance via Tab or Right Arrow at end of line (even when popup is hidden)
           if (
             isCfg.showGhostText &&
             isState.sessionId === sessionId &&
@@ -458,8 +685,13 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
             isState.items.length > 0
           ) {
             const tracked = commandBufferTracker.getState(sessionId);
-            const atEnd = tracked.confidence === 'authoritative' && tracked.cursor === tracked.line.length;
-            if (atEnd && ((ev.key === 'Tab' && !ev.shiftKey) || (ev.key === 'ArrowRight' && !ev.ctrlKey && !ev.altKey && !ev.shiftKey))) {
+            const atEnd =
+              tracked.confidence === 'authoritative' && tracked.cursor === tracked.line.length;
+            if (
+              atEnd &&
+              ((ev.key === 'Tab' && !ev.shiftKey) ||
+                (ev.key === 'ArrowRight' && !ev.ctrlKey && !ev.altKey && !ev.shiftKey))
+            ) {
               const accepted = isState.acceptSelected(sessionId);
               if (accepted) return true;
             }
@@ -477,8 +709,21 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
       });
 
       window.termi.pty.onMeta((meta) => {
-        // Synchronize authoritative shell prompt boundaries with CommandBufferTracker
-        if (meta.isAlternateScreen === true || meta.isSecretInput === true || meta.promptState === 'executing') {
+        if (meta.osc133Marker) {
+          terminalManager.recordCommandMark(meta.sessionId, meta.osc133Marker, meta.exitCode);
+        }
+        if (meta.liveBuffer !== undefined && !meta.isSecretInput && !meta.isAlternateScreen) {
+          commandBufferTracker.onAuthoritativeSync(
+            meta.sessionId,
+            meta.liveBuffer,
+            meta.liveCursor ?? meta.liveBuffer.length
+          );
+        }
+        if (
+          meta.isAlternateScreen === true ||
+          meta.isSecretInput === true ||
+          meta.promptState === 'executing'
+        ) {
           commandBufferTracker.onExecutionStarted(meta.sessionId);
           useIntelliSenseStore.getState().dismiss(meta.sessionId);
         } else if (meta.promptState === 'command') {
@@ -495,6 +740,7 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
             ...(meta.title !== undefined ? { title: meta.title } : {}),
             ...(meta.exitCode !== undefined ? { exitCode: meta.exitCode } : {}),
             ...(meta.promptState !== undefined ? { promptState: meta.promptState } : {}),
+            ...(meta.progress !== undefined ? { progress: meta.progress } : {}),
             ...(meta.isAlternateScreen !== undefined
               ? { isAlternateScreen: meta.isAlternateScreen }
               : {}),
@@ -504,8 +750,8 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
               : {}),
           };
 
-          // Keep single-pane tab title subtly synced to directory basename or shell name
           const tabs = state.tabs.map((tab) => {
+            if (tab.customTitle) return tab;
             const leaf = findLeafBySessionId(tab.root, meta.sessionId);
             if (!leaf || collectLeafPanes(tab.root).length > 1) return tab;
             if (meta.cwd) {
@@ -539,25 +785,67 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
 
       window.termi.app.onSystemThemeChanged(({ appearance }) => {
         set({ systemAppearance: appearance });
-        const nextTheme = resolveThemeFromState(get());
-        const currentSettings = get().settings;
-        applyThemeCssVariables(nextTheme, currentSettings);
-        terminalManager.applyThemeAndSettings(nextTheme, currentSettings);
+        const st = get();
+        const nextTheme = resolveThemeFromState(st);
+        applyThemeCssVariables(nextTheme, st.settings);
+        terminalManager.applyThemeAndSettings(nextTheme, st.settings, st.themes);
+      });
+
+      window.termi.app.onCliAction(({ actions }) => {
+        void get().executeCliActions(actions);
       });
 
       window.termi.window.onMaximizedChanged(({ isMaximized }) => {
         set({ isMaximized });
       });
+
+      window.termi.window.onTabTransferredIn((payload) => {
+        get().receiveTransferredTab(payload);
+      });
+
+      window.termi.window.onWindowListChanged(({ windows }) => {
+        set({ openWindows: windows });
+      });
+
+      window.termi.settings.onSettingsSynced(({ settings: synced }) => {
+        set({ settings: synced });
+        const st = get();
+        const nextTheme = resolveThemeFromState(st);
+        applyThemeCssVariables(nextTheme, synced);
+        terminalManager.applyThemeAndSettings(nextTheme, synced, st.themes);
+        void st.refreshProfiles();
+      });
     }
 
-    // Restore workspace layout (profiles + split structure + cwds) if enabled, else open 1 fresh tab
-    const persisted = layoutRes.layout;
-    if (
+    // 1. Handle any pending tab transferred into this newly spawned window
+    if (winCtx?.pendingTransferredTabs && winCtx.pendingTransferredTabs.length > 0) {
+      set({ initialized: true });
+      for (const transferred of winCtx.pendingTransferredTabs) {
+        get().receiveTransferredTab(transferred);
+      }
+      return;
+    }
+
+    // 2. Handle any CLI actions passed on launch (e.g. `termi -d C:\Projects`)
+    if (winCtx?.pendingCliActions && winCtx.pendingCliActions.length > 0) {
+      set({ initialized: true });
+      await get().executeCliActions(winCtx.pendingCliActions);
+      if (get().tabs.length === 0) {
+        await get().createTab();
+      }
+      return;
+    }
+
+    // 3. Restore workspace layout (and optional redacted buffer snapshot) when enabled
+    const startupMode = settings.terminal.startupBehavior ?? (settings.terminal.restoreLayoutOnLaunch ? 'restore-layout' : 'fresh');
+    const shouldRestore =
+      !winCtx?.skipInitialRestore &&
       settings.terminal.restoreLayoutOnLaunch &&
-      persisted &&
-      persisted.tabs.length > 0 &&
-      shellsRes.profiles.length > 0
-    ) {
+      startupMode !== 'fresh';
+    const restoreBuffers = startupMode === 'restore-layout-and-buffer';
+    const persisted = layoutRes.layout;
+
+    if (shouldRestore && persisted && persisted.tabs.length > 0 && shellsRes.profiles.length > 0) {
       const validIds = new Set(shellsRes.profiles.map((p) => p.id));
       const restoredSessions: Record<string, TerminalSessionInfo> = {};
       const restoredTabs: WorkspaceTab[] = [];
@@ -568,7 +856,8 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
             savedTab.root,
             validIds,
             restoredSessions,
-            settings.terminal.shellIntegrationEnabled
+            settings.terminal.shellIntegrationEnabled,
+            restoreBuffers
           );
           const leaves = collectLeafPanes(root);
           const activePaneId = leaves.some((l) => l.id === savedTab.activePaneId)
@@ -577,12 +866,14 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
           restoredTabs.push({
             id: savedTab.id,
             title: savedTab.title,
+            customTitle: savedTab.customTitle,
+            tabColor: savedTab.tabColor ?? null,
             root,
             activePaneId,
             createdAt: Date.now(),
           });
         } catch {
-          // Skip broken tab restoration entry cleanly
+          // Skip broken tab entry cleanly
         }
       }
 
@@ -592,6 +883,7 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
           : restoredTabs[0].id;
         set({
           tabs: restoredTabs,
+          tabMruOrder: restoredTabs.map((t) => t.id),
           activeTabId,
           sessions: restoredSessions,
           initialized: true,
@@ -606,6 +898,21 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
 
   createTab: async (options) => {
     const state = get();
+    const chosenProfile = options?.profileId
+      ? state.profiles.find(
+          (p) =>
+            p.id === options.profileId ||
+            p.name.toLowerCase() === options.profileId!.toLowerCase()
+        )
+      : state.profiles.find((p) => p.id === state.settings.terminal.defaultProfileId) ??
+        state.profiles.find((p) => p.isDefault);
+
+    // If profile requests elevation and current window is unelevated, spawn dedicated elevated window
+    if (chosenProfile?.elevate && !state.isElevated && state.appInfo?.platform === 'win32') {
+      await get().launchElevated({ profileId: chosenProfile.id, cwd: options?.cwd });
+      return;
+    }
+
     const grid = terminalManager.estimateGridForContainer(state.settings);
     const { session } = await window.termi.pty.create({
       profileId: options?.profileId,
@@ -613,13 +920,17 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
       cols: grid.cols,
       rows: grid.rows,
       shellIntegration: state.settings.terminal.shellIntegrationEnabled,
+      command: options?.command,
     });
 
     const leaf = createLeafPane(session.sessionId, session.profileId);
     const tabId = nextClientId('tab');
+    const profileOv = state.settings.profileOverrides?.[session.profileId];
     const newTab: WorkspaceTab = {
       id: tabId,
-      title: session.shellName,
+      title: options?.title || session.shellName,
+      customTitle: Boolean(options?.title),
+      tabColor: options?.tabColor !== undefined ? options.tabColor : (profileOv?.tabColor ?? null),
       root: leaf,
       activePaneId: leaf.id,
       createdAt: Date.now(),
@@ -627,7 +938,9 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
 
     set((s) => ({
       tabs: [...s.tabs, newTab],
+      tabMruOrder: [tabId, ...s.tabMruOrder.filter((id) => id !== tabId)],
       activeTabId: tabId,
+      activeView: 'terminal',
       sessions: { ...s.sessions, [session.sessionId]: session },
     }));
     scheduleWorkspaceSave(get);
@@ -655,29 +968,110 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
     if (remainingTabs.length === 0) {
       set({
         tabs: [],
+        tabMruOrder: [],
         activeTabId: null,
         sessions: nextSessions,
         searchOpenSessionId: null,
+        markMode: INITIAL_MARK_MODE,
       });
       await get().createTab();
       return;
     }
 
+    const nextMru = state.tabMruOrder.filter((id) => id !== tabId);
     const nextActiveTabId =
-      state.activeTabId === tabId ? remainingTabs[remainingTabs.length - 1].id : state.activeTabId;
+      state.activeTabId === tabId
+        ? nextMru[0] ?? remainingTabs[remainingTabs.length - 1].id
+        : state.activeTabId;
 
     set({
       tabs: remainingTabs,
+      tabMruOrder: nextMru,
       activeTabId: nextActiveTabId,
       sessions: nextSessions,
       searchOpenSessionId: null,
+      markMode: INITIAL_MARK_MODE,
     });
+    scheduleWorkspaceSave(get);
+  },
+
+  closeOtherTabs: async (tabId) => {
+    const others = get().tabs.filter((t) => t.id !== tabId).map((t) => t.id);
+    for (const id of others) {
+      await get().closeTab(id);
+    }
+  },
+
+  closeTabsToRight: async (tabId) => {
+    const tabs = get().tabs;
+    const idx = tabs.findIndex((t) => t.id === tabId);
+    if (idx === -1) return;
+    const toRight = tabs.slice(idx + 1).map((t) => t.id);
+    for (const id of toRight) {
+      await get().closeTab(id);
+    }
+  },
+
+  duplicateTab: async (tabId) => {
+    const state = get();
+    const tab = state.tabs.find((t) => t.id === tabId);
+    if (!tab) return;
+    const activeLeaf = findLeafById(tab.root, tab.activePaneId) ?? collectLeafPanes(tab.root)[0];
+    const sess = activeLeaf ? state.sessions[activeLeaf.sessionId] : undefined;
+    await get().createTab({
+      profileId: activeLeaf?.profileId,
+      cwd: sess?.cwd,
+      tabColor: tab.tabColor,
+    });
+  },
+
+  reorderTabs: (fromIndex, toIndex) => {
+    set((s) => {
+      if (
+        fromIndex < 0 ||
+        toIndex < 0 ||
+        fromIndex >= s.tabs.length ||
+        toIndex >= s.tabs.length ||
+        fromIndex === toIndex
+      ) {
+        return s;
+      }
+      const next = [...s.tabs];
+      const [moved] = next.splice(fromIndex, 1);
+      next.splice(toIndex, 0, moved);
+      return { tabs: next };
+    });
+    scheduleWorkspaceSave(get);
+  },
+
+  renameTab: (tabId, title) => {
+    const clean = title.trim().slice(0, 80);
+    set((s) => ({
+      tabs: s.tabs.map((t) =>
+        t.id === tabId
+          ? { ...t, title: clean || t.title, customTitle: Boolean(clean) }
+          : t
+      ),
+    }));
+    scheduleWorkspaceSave(get);
+  },
+
+  setTabColor: (tabId, color) => {
+    set((s) => ({
+      tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, tabColor: color } : t)),
+    }));
     scheduleWorkspaceSave(get);
   },
 
   setActiveTab: (tabId) => {
     useIntelliSenseStore.getState().dismiss();
-    set({ activeTabId: tabId, searchOpenSessionId: null });
+    set((s) => ({
+      activeTabId: tabId,
+      activeView: 'terminal',
+      searchOpenSessionId: null,
+      markMode: INITIAL_MARK_MODE,
+      tabMruOrder: [tabId, ...s.tabMruOrder.filter((id) => id !== tabId)],
+    }));
     scheduleWorkspaceSave(get);
     const tab = get().tabs.find((t) => t.id === tabId);
     if (tab) {
@@ -691,9 +1085,18 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
     }
   },
 
+  cycleTab: (delta) => {
+    const { tabs, activeTabId } = get();
+    if (tabs.length <= 1) return;
+    const idx = tabs.findIndex((t) => t.id === activeTabId);
+    const nextIdx = (idx + delta + tabs.length) % tabs.length;
+    get().setActiveTab(tabs[nextIdx].id);
+  },
+
   focusPane: (tabId, paneId) => {
     set((s) => ({
       activeTabId: tabId,
+      markMode: INITIAL_MARK_MODE,
       tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, activePaneId: paneId } : t)),
     }));
     const tab = get().tabs.find((t) => t.id === tabId);
@@ -712,11 +1115,11 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
     }
   },
 
-  splitActivePane: async (direction, profileId) => {
+  splitActivePane: async (direction, profileId, opts) => {
     const state = get();
     const tab = state.getActiveTab();
     if (!tab) {
-      await get().createTab({ profileId });
+      await get().createTab({ profileId, cwd: opts?.cwd, command: opts?.command });
       return;
     }
 
@@ -731,10 +1134,11 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
 
     const { session } = await window.termi.pty.create({
       profileId: profileId ?? activeLeaf?.profileId,
-      cwd: activeSession?.cwd,
+      cwd: opts?.cwd ?? activeSession?.cwd,
       cols: splitCols,
       rows: splitRows,
       shellIntegration: state.settings.terminal.shellIntegrationEnabled,
+      command: opts?.command,
     });
 
     const newLeaf = createLeafPane(session.sessionId, session.profileId) as Extract<
@@ -746,11 +1150,12 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
       sessions: { ...s.sessions, [session.sessionId]: session },
       tabs: s.tabs.map((t) => {
         if (t.id !== tab.id) return t;
-        const nextRoot = splitPaneNode(t.root, activeLeaf.id, direction, newLeaf);
+        const nextRoot = splitPaneNode(t.root, activeLeaf.id, direction, newLeaf, opts?.ratio ?? 0.5);
         return {
           ...t,
           root: nextRoot,
           activePaneId: newLeaf.id,
+          zoomedPaneId: null,
         };
       }),
     }));
@@ -794,7 +1199,14 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
       searchOpenSessionId:
         s.searchOpenSessionId === leaf.sessionId ? null : s.searchOpenSessionId,
       tabs: s.tabs.map((t) =>
-        t.id === tabId ? { ...t, root: nextRoot, activePaneId: nextActivePaneId } : t
+        t.id === tabId
+          ? {
+              ...t,
+              root: nextRoot,
+              activePaneId: nextActivePaneId,
+              zoomedPaneId: t.zoomedPaneId === paneId ? null : t.zoomedPaneId,
+            }
+          : t
       ),
     }));
     scheduleWorkspaceSave(get);
@@ -809,12 +1221,422 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
     scheduleWorkspaceSave(get);
   },
 
+  togglePaneZoom: (tabId) => {
+    set((s) => {
+      const targetId = tabId ?? s.activeTabId;
+      return {
+        tabs: s.tabs.map((t) => {
+          if (t.id !== targetId) return t;
+          if (collectLeafPanes(t.root).length <= 1) return { ...t, zoomedPaneId: null };
+          return {
+            ...t,
+            zoomedPaneId: t.zoomedPaneId ? null : t.activePaneId,
+          };
+        }),
+      };
+    });
+    const activeLeaf = get().getActiveLeaf();
+    if (activeLeaf) {
+      requestAnimationFrame(() => terminalManager.fit(activeLeaf.sessionId));
+    }
+  },
+
+  resizeActivePane: (dir) => {
+    const tab = get().getActiveTab();
+    if (!tab) return;
+    set((s) => ({
+      tabs: s.tabs.map((t) =>
+        t.id === tab.id ? { ...t, root: resizePaneInDirection(t.root, t.activePaneId, dir) } : t
+      ),
+    }));
+    scheduleWorkspaceSave(get);
+  },
+
+  swapActivePane: () => {
+    const tab = get().getActiveTab();
+    if (!tab) return;
+    set((s) => ({
+      tabs: s.tabs.map((t) =>
+        t.id === tab.id ? { ...t, root: swapPaneWithNeighbor(t.root, t.activePaneId) } : t
+      ),
+    }));
+    scheduleWorkspaceSave(get);
+  },
+
+  duplicateActivePane: async () => {
+    await get().splitActivePane('vertical');
+  },
+
+  moveActivePaneToNewTab: () => {
+    const state = get();
+    const tab = state.getActiveTab();
+    if (!tab) return;
+    const leaves = collectLeafPanes(tab.root);
+    if (leaves.length <= 1) return;
+    const leaf = findLeafById(tab.root, tab.activePaneId);
+    if (!leaf) return;
+
+    const remainingRoot = removePaneNode(tab.root, leaf.id);
+    if (!remainingRoot) return;
+    const remainingLeaves = collectLeafPanes(remainingRoot);
+    const sess = state.sessions[leaf.sessionId];
+    const newTabId = nextClientId('tab');
+    const newTab: WorkspaceTab = {
+      id: newTabId,
+      title: sess?.shellName ?? 'Terminal',
+      root: leaf,
+      activePaneId: leaf.id,
+      createdAt: Date.now(),
+    };
+
+    set((s) => ({
+      tabs: [
+        ...s.tabs.map((t) =>
+          t.id === tab.id
+            ? {
+                ...t,
+                root: remainingRoot,
+                activePaneId: remainingLeaves[0].id,
+                zoomedPaneId: null,
+              }
+            : t
+        ),
+        newTab,
+      ],
+      activeTabId: newTabId,
+      tabMruOrder: [newTabId, ...s.tabMruOrder],
+    }));
+    scheduleWorkspaceSave(get);
+  },
+
+  toggleReadOnlyPane: (tabId, paneId) => {
+    const state = get();
+    const tab = tabId ? state.tabs.find((t) => t.id === tabId) : state.getActiveTab();
+    if (!tab) return;
+    const targetPaneId = paneId ?? tab.activePaneId;
+    const leaf = findLeafById(tab.root, targetPaneId);
+    if (!leaf) return;
+    const nextReadOnly = !leaf.readOnly;
+    set((s) => ({
+      tabs: s.tabs.map((t) =>
+        t.id === tab.id ? { ...t, root: setPaneReadOnly(t.root, targetPaneId, nextReadOnly) } : t
+      ),
+    }));
+    get().setStatusBanner(
+      nextReadOnly ? 'Pane locked in Read-Only mode.' : 'Pane unlocked for keyboard input.'
+    );
+  },
+
+  toggleBroadcastInput: (tabId) => {
+    const state = get();
+    const targetId = tabId ?? state.activeTabId;
+    if (!targetId) return;
+    let enabled = false;
+    set((s) => ({
+      tabs: s.tabs.map((t) => {
+        if (t.id !== targetId) return t;
+        enabled = !t.broadcastInput;
+        return { ...t, broadcastInput: enabled };
+      }),
+    }));
+    get().setStatusBanner(
+      enabled
+        ? 'Broadcast Input ACTIVE: typing sends keystrokes to all unlocked panes in this tab.'
+        : 'Broadcast Input disabled.'
+    );
+  },
+
+  createNewWindow: async (opts) => {
+    await window.termi.window.create(opts);
+  },
+
+  renameCurrentWindow: async (name) => {
+    const res = await window.termi.window.rename(name);
+    if (res.ok) {
+      set({ windowName: res.name });
+    }
+  },
+
+  transferTabToWindow: async (tabId, targetWindowId) => {
+    const state = get();
+    const tab = state.tabs.find((t) => t.id === tabId);
+    if (!tab) return;
+
+    const leaves = collectLeafPanes(tab.root);
+    const tabSessions: Record<string, TerminalSessionInfo> = {};
+    const bufferSnapshots: Record<string, string> = {};
+    for (const leaf of leaves) {
+      const sess = state.sessions[leaf.sessionId];
+      if (sess) tabSessions[leaf.sessionId] = sess;
+      const snap = terminalManager.getBufferText(leaf.sessionId, 80);
+      if (snap) bufferSnapshots[leaf.sessionId] = snap;
+    }
+
+    const res = await window.termi.window.transferTab(targetWindowId, {
+      tab,
+      sessions: tabSessions,
+      bufferSnapshots,
+    });
+    if (!res.ok) {
+      state.setStatusBanner(res.error ?? 'Failed to transfer tab.');
+      return;
+    }
+
+    // Dispose ONLY local xterm UI instances — NEVER kill the live PTYs (they now belong to target window!)
+    for (const leaf of leaves) {
+      terminalManager.dispose(leaf.sessionId);
+      commandBufferTracker.dispose(leaf.sessionId);
+      useIntelliSenseStore.getState().dismiss(leaf.sessionId);
+    }
+
+    const remainingTabs = state.tabs.filter((t) => t.id !== tabId);
+    const nextSessions = { ...state.sessions };
+    for (const leaf of leaves) {
+      delete nextSessions[leaf.sessionId];
+    }
+
+    if (remainingTabs.length === 0) {
+      set({ tabs: [], tabMruOrder: [], activeTabId: null, sessions: nextSessions });
+      await window.termi.window.close();
+      return;
+    }
+
+    set({
+      tabs: remainingTabs,
+      tabMruOrder: state.tabMruOrder.filter((id) => id !== tabId),
+      activeTabId: state.activeTabId === tabId ? remainingTabs[0].id : state.activeTabId,
+      sessions: nextSessions,
+    });
+    scheduleWorkspaceSave(get);
+  },
+
+  receiveTransferredTab: (payload) => {
+    const { tab, sessions: incomingSessions, bufferSnapshots } = payload;
+    if (bufferSnapshots) {
+      for (const [sid, text] of Object.entries(bufferSnapshots)) {
+        if (text.trim()) {
+          terminalManager.replayRestoredSnapshot(sid, text.split('\n').slice(-60));
+        }
+      }
+    }
+    set((s) => ({
+      tabs: [...s.tabs.filter((t) => t.id !== tab.id), tab],
+      tabMruOrder: [tab.id, ...s.tabMruOrder.filter((id) => id !== tab.id)],
+      activeTabId: tab.id,
+      activeView: 'terminal',
+      sessions: { ...s.sessions, ...incomingSessions },
+    }));
+    scheduleWorkspaceSave(get);
+  },
+
+  toggleQuakeMode: async () => {
+    await window.termi.window.toggleQuake();
+  },
+
+  launchElevated: async (opts) => {
+    const activeSess = get().getActiveSession();
+    const res = await window.termi.app.launchElevated({
+      profileId: opts?.profileId ?? activeSess?.profileId,
+      cwd: opts?.cwd ?? activeSess?.cwd,
+    });
+    if (!res.ok) {
+      get().setStatusBanner(res.error ?? 'Elevated launch cancelled.');
+    } else {
+      get().setStatusBanner('Launched dedicated Administrator Termi window.');
+    }
+  },
+
+  executeCliActions: async (actions) => {
+    for (const action of actions) {
+      if (action.type === 'new-tab') {
+        await get().createTab({
+          profileId: action.profile,
+          cwd: action.cwd,
+          title: action.title,
+          tabColor: action.tabColor,
+          command: action.command,
+        });
+      } else if (action.type === 'split-pane') {
+        await get().splitActivePane(action.direction, action.profile, {
+          cwd: action.cwd,
+          ratio: action.size,
+          command: action.command,
+        });
+      } else if (action.type === 'focus-tab') {
+        const tabs = get().tabs;
+        if (action.targetIndex !== undefined && tabs[action.targetIndex]) {
+          get().setActiveTab(tabs[action.targetIndex].id);
+        } else if (action.next) {
+          get().cycleTab(1);
+        } else if (action.previous) {
+          get().cycleTab(-1);
+        }
+      } else if (action.type === 'quake') {
+        await get().toggleQuakeMode();
+      }
+    }
+  },
+
+  toggleMarkMode: () => {
+    const state = get();
+    if (state.markMode.active) {
+      state.exitMarkMode();
+      return;
+    }
+    const activeLeaf = state.getActiveLeaf();
+    if (!activeLeaf) return;
+    const metrics = terminalManager.getBufferMetrics(activeLeaf.sessionId);
+    if (!metrics) return;
+    useIntelliSenseStore.getState().dismiss(activeLeaf.sessionId);
+    set({
+      markMode: {
+        active: true,
+        sessionId: activeLeaf.sessionId,
+        cursor: {
+          line: Math.min(metrics.totalLines - 1, metrics.baseY + metrics.cursorY),
+          col: metrics.cursorX,
+        },
+        anchor: null,
+      },
+    });
+  },
+
+  exitMarkMode: () => {
+    const sid = get().markMode.sessionId;
+    set({ markMode: INITIAL_MARK_MODE });
+    if (sid) {
+      requestAnimationFrame(() => terminalManager.focus(sid));
+    }
+  },
+
+  handleMarkModeKey: (ev) => {
+    const state = get();
+    const mm = state.markMode;
+    if (!mm.active || !mm.sessionId) return false;
+    const sid = mm.sessionId;
+    const metrics = terminalManager.getBufferMetrics(sid);
+    if (!metrics) return false;
+
+    if (ev.key === 'Escape') {
+      state.exitMarkMode();
+      return true;
+    }
+
+    if (
+      ev.key === 'Enter' ||
+      ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'c')
+    ) {
+      const selected = extractMarkedText(
+        mm,
+        (l) => terminalManager.getLineText(sid, l),
+        state.settings.terminal.trimTrailingWhitespaceOnCopy
+      );
+      if (selected) {
+        void navigator.clipboard.writeText(selected);
+        state.setStatusBanner(`Copied ${selected.length} chars from Mark Mode.`);
+      }
+      state.exitMarkMode();
+      return true;
+    }
+
+    let move: MarkMoveKind | null = null;
+    if (ev.key === 'ArrowLeft') move = ev.ctrlKey ? 'wordLeft' : 'left';
+    else if (ev.key === 'ArrowRight') move = ev.ctrlKey ? 'wordRight' : 'right';
+    else if (ev.key === 'ArrowUp') move = 'up';
+    else if (ev.key === 'ArrowDown') move = 'down';
+    else if (ev.key === 'Home') move = 'home';
+    else if (ev.key === 'End') move = 'end';
+    else if (ev.key === 'PageUp') move = 'pageUp';
+    else if (ev.key === 'PageDown') move = 'pageDown';
+
+    if (!move) return true; // Swallow typing keys while Mark Mode is active
+
+    const next = moveMarkCursor(mm, move, {
+      extending: ev.shiftKey,
+      cols: metrics.cols,
+      rows: metrics.rows,
+      totalLines: metrics.totalLines,
+      getLineText: (l) => terminalManager.getLineText(sid, l),
+    });
+
+    // Keep mark cursor scrolled in view
+    if (next.cursor.line < metrics.viewportY) {
+      terminalManager.scrollToLine(sid, next.cursor.line);
+    } else if (next.cursor.line >= metrics.viewportY + metrics.rows) {
+      terminalManager.scrollToLine(sid, next.cursor.line - metrics.rows + 1);
+    }
+
+    set({ markMode: next });
+    return true;
+  },
+
+  jumpToPromptMark: (direction) => {
+    const sess = get().getActiveSession();
+    if (!sess) return;
+    const jumped = terminalManager.jumpToCommandMark(sess.sessionId, direction);
+    if (!jumped) {
+      get().setStatusBanner('No OSC 133 command marks recorded yet in this session.');
+    }
+  },
+
+  copyLastCommandOutput: async () => {
+    const sess = get().getActiveSession();
+    if (!sess) return false;
+    const output = terminalManager.getLastCommandOutput(sess.sessionId);
+    if (!output) return false;
+    await navigator.clipboard.writeText(output);
+    get().setStatusBanner('Copied last command output to clipboard.');
+    return true;
+  },
+
+  exportActiveBuffer: async () => {
+    const sess = get().getActiveSession();
+    if (!sess) return;
+    const content = terminalManager.getFullBufferText(sess.sessionId);
+    const res = await window.termi.app.exportBuffer({
+      defaultFileName: `termi-${sess.shellKind}-${Date.now()}.log`,
+      content,
+    });
+    if (res.ok && res.filePath) {
+      get().setStatusBanner(`Exported buffer to ${res.filePath}`);
+    }
+  },
+
+  zoomActiveFont: (action) => {
+    const sess = get().getActiveSession();
+    if (!sess) return;
+    const nextSize = terminalManager.zoomPaneFont(sess.sessionId, action);
+    if (nextSize !== null) {
+      get().setStatusBanner(`Terminal font size: ${nextSize}px`);
+    }
+  },
+
+  confirmMultiLinePaste: () => {
+    const pending = get().pendingMultiLinePaste;
+    set({ pendingMultiLinePaste: null });
+    if (pending) {
+      terminalManager.pasteText(pending.sessionId, pending.text, true);
+      terminalManager.focus(pending.sessionId);
+    }
+  },
+
+  cancelMultiLinePaste: () => {
+    const pending = get().pendingMultiLinePaste;
+    set({ pendingMultiLinePaste: null });
+    if (pending) {
+      terminalManager.focus(pending.sessionId);
+    }
+  },
+
   updateSettings: async (patch) => {
     const { settings } = await window.termi.settings.update(patch);
-    set({ settings, previewThemeId: null });
+    set({ settings });
     const nextTheme = resolveThemeFromState(get());
     applyThemeCssVariables(nextTheme, settings);
-    terminalManager.applyThemeAndSettings(nextTheme, settings);
+    terminalManager.applyThemeAndSettings(nextTheme, settings, get().themes);
+    if (patch.profileOverrides !== undefined) {
+      await get().refreshProfiles();
+    }
   },
 
   resetSettings: async () => {
@@ -822,28 +1644,36 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
     set({ settings, previewThemeId: null });
     const nextTheme = resolveThemeFromState(get());
     applyThemeCssVariables(nextTheme, settings);
-    terminalManager.applyThemeAndSettings(nextTheme, settings);
+    terminalManager.applyThemeAndSettings(nextTheme, settings, get().themes);
+    await get().refreshProfiles();
+  },
+
+  refreshProfiles: async () => {
+    const res = await window.termi.shells.discover();
+    set({ profiles: res.profiles });
   },
 
   setPreviewThemeId: (themeId) => {
     set({ previewThemeId: themeId });
-    const nextTheme = resolveThemeFromState(get());
-    const settings = get().settings;
-    applyThemeCssVariables(nextTheme, settings);
-    terminalManager.applyThemeAndSettings(nextTheme, settings);
+    const state = get();
+    const nextTheme = resolveThemeFromState(state);
+    applyThemeCssVariables(nextTheme, state.settings);
+    terminalManager.applyThemeAndSettings(nextTheme, state.settings, state.themes);
   },
 
   importThemeJson: async (rawJson) => {
-    const result = await window.termi.themes.importTheme(rawJson);
-    if (result.ok && result.theme) {
+    const res = await window.termi.themes.importTheme(rawJson);
+    if (res.ok) {
       const { themes } = await window.termi.themes.list();
       set({ themes });
-      await get().updateSettings({
-        appearanceMode: result.theme.appearance,
-        themeId: result.theme.meta.id,
-      });
+      if (res.theme) {
+        await get().updateSettings({
+          appearanceMode: res.theme.appearance,
+          themeId: res.theme.meta.id,
+        });
+      }
     }
-    return { ok: result.ok, errors: result.errors, warnings: result.warnings };
+    return { ok: res.ok, errors: res.errors, warnings: res.warnings };
   },
 
   deleteCustomTheme: async (themeId) => {
@@ -855,16 +1685,11 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
     set({ themes, settings, previewThemeId: null });
     const nextTheme = resolveThemeFromState(get());
     applyThemeCssVariables(nextTheme, settings);
-    terminalManager.applyThemeAndSettings(nextTheme, settings);
+    terminalManager.applyThemeAndSettings(nextTheme, settings, themes);
   },
 
-  setCommandPaletteOpen: (open) => {
-    set({ commandPaletteOpen: open });
-    if (!open) {
-      const sess = get().getActiveSession();
-      if (sess) requestAnimationFrame(() => terminalManager.focus(sess.sessionId));
-    }
-  },
+  setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
+  setTabSwitcherOpen: (open) => set({ tabSwitcherOpen: open }),
 
   setSettingsOpen: (open, tab) => {
     set((s) => ({
@@ -873,43 +1698,46 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
       previewThemeId: open ? s.previewThemeId : null,
     }));
     if (!open) {
-      const nextTheme = resolveThemeFromState(get());
-      applyThemeCssVariables(nextTheme, get().settings);
-      terminalManager.applyThemeAndSettings(nextTheme, get().settings);
-      const sess = get().getActiveSession();
-      if (sess && get().activeView === 'terminal') {
-        requestAnimationFrame(() => terminalManager.focus(sess.sessionId));
+      const state = get();
+      const theme = resolveThemeFromState(state);
+      applyThemeCssVariables(theme, state.settings);
+      terminalManager.applyThemeAndSettings(theme, state.settings, state.themes);
+      const activeSess = state.getActiveSession();
+      if (activeSess && state.activeView === 'terminal') {
+        requestAnimationFrame(() => terminalManager.focus(activeSess.sessionId));
       }
     }
   },
 
+  setSettingsJsonOpen: (open) => set({ settingsJsonOpen: open }),
+
   setActiveView: (view) => {
+    useIntelliSenseStore.getState().dismiss();
     set({ activeView: view });
     if (view === 'terminal') {
-      const sess = get().getActiveSession();
-      if (sess) {
+      const activeSess = get().getActiveSession();
+      if (activeSess) {
         requestAnimationFrame(() => {
-          terminalManager.fit(sess.sessionId);
-          terminalManager.focus(sess.sessionId);
+          terminalManager.fit(activeSess.sessionId);
+          terminalManager.focus(activeSess.sessionId);
         });
       }
-    } else {
-      useIntelliSenseStore.getState().dismiss();
     }
   },
 
   insertCommandIntoTerminal: (command) => {
+    const state = get();
+    const activeSess = state.getActiveSession();
     const clean = command.replace(/[\r\n]+/g, ' ').trim();
     if (!clean) return;
     set({ activeView: 'terminal' });
-    const sess = get().getActiveSession();
-    if (!sess) return;
-    // Insert text into prompt WITHOUT trailing CR/LF (never auto-executes)
-    void window.termi.pty.write(sess.sessionId, clean);
-    requestAnimationFrame(() => {
-      terminalManager.fit(sess.sessionId);
-      terminalManager.focus(sess.sessionId);
-    });
+    if (activeSess && activeSess.status === 'running') {
+      void window.termi.pty.write(activeSess.sessionId, clean);
+      requestAnimationFrame(() => {
+        terminalManager.fit(activeSess.sessionId);
+        terminalManager.focus(activeSess.sessionId);
+      });
+    }
   },
 
   launchCommandInNewTab: async (command, cwd) => {
@@ -917,28 +1745,35 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
     if (!clean) return;
     set({ activeView: 'terminal' });
     await get().createTab({ cwd });
-    const sess = get().getActiveSession();
-    if (!sess) return;
-    setTimeout(() => {
-      void window.termi.pty.write(sess.sessionId, `${clean}\r`);
-      terminalManager.focus(sess.sessionId);
-    }, 650);
+    const activeSess = get().getActiveSession();
+    if (activeSess) {
+      setTimeout(() => {
+        void window.termi.pty.write(activeSess.sessionId, clean);
+        terminalManager.focus(activeSess.sessionId);
+      }, 350);
+    }
   },
 
   openSearchForActivePane: () => {
-    const sess = get().getActiveSession();
-    if (!sess) return;
-    set({ searchOpenSessionId: sess.sessionId });
+    const active = get().getActiveSession();
+    if (!active) return;
+    set({ searchOpenSessionId: active.sessionId });
   },
 
   closeSearch: () => {
-    const current = get().searchOpenSessionId;
-    if (current) {
-      terminalManager.clearSearch(current);
-      requestAnimationFrame(() => terminalManager.focus(current));
+    const sid = get().searchOpenSessionId;
+    if (sid) {
+      terminalManager.clearSearch(sid);
+      terminalManager.focus(sid);
     }
     set({ searchOpenSessionId: null });
   },
 
-  setStatusBanner: (msg) => set({ statusBanner: msg }),
+  setStatusBanner: (msg) => {
+    if (statusBannerTimer) clearTimeout(statusBannerTimer);
+    set({ statusBanner: msg });
+    if (msg) {
+      statusBannerTimer = setTimeout(() => set({ statusBanner: null }), 3500);
+    }
+  },
 }));

@@ -129,13 +129,14 @@ test.describe('Termi Phase 4 Production Hardening, Localization & Appearance Stu
     const cmdOutput = await page.evaluate(async (sid) => {
       return new Promise<string>((resolve) => {
         let out = '';
+        const dec = new TextDecoder();
         const timer = setTimeout(() => {
           unsub();
           resolve(out);
         }, 5000);
         const unsub = window.termi.pty.onData((evt) => {
           if (evt.sessionId !== sid) return;
-          out += evt.data;
+          out += evt.data instanceof Uint8Array ? dec.decode(evt.data, { stream: true }) : evt.data;
           if (out.includes('TERMI_CMD_VERIFIED')) {
             clearTimeout(timer);
             unsub();

@@ -1,15 +1,21 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import {
+  Code2,
   Columns2,
+  Download,
   Eye,
+  Keyboard,
+  Lock,
   Maximize2,
   Palette,
   PanelLeft,
   Plus,
+  Radio,
   Rows2,
   Search,
   Settings,
+  ShieldAlert,
   Terminal,
   Trash2,
   Zap,
@@ -40,6 +46,21 @@ export const CommandPalette: React.FC = () => {
   const createTab = useTermiStore((s) => s.createTab);
   const splitActivePane = useTermiStore((s) => s.splitActivePane);
   const closePane = useTermiStore((s) => s.closePane);
+  const createNewWindow = useTermiStore((s) => s.createNewWindow);
+  const toggleQuakeMode = useTermiStore((s) => s.toggleQuakeMode);
+  const launchElevated = useTermiStore((s) => s.launchElevated);
+  const togglePaneZoom = useTermiStore((s) => s.togglePaneZoom);
+  const swapActivePane = useTermiStore((s) => s.swapActivePane);
+  const duplicateActivePane = useTermiStore((s) => s.duplicateActivePane);
+  const moveActivePaneToNewTab = useTermiStore((s) => s.moveActivePaneToNewTab);
+  const toggleReadOnlyPane = useTermiStore((s) => s.toggleReadOnlyPane);
+  const toggleBroadcastInput = useTermiStore((s) => s.toggleBroadcastInput);
+  const toggleMarkMode = useTermiStore((s) => s.toggleMarkMode);
+  const jumpToPromptMark = useTermiStore((s) => s.jumpToPromptMark);
+  const copyLastCommandOutput = useTermiStore((s) => s.copyLastCommandOutput);
+  const exportActiveBuffer = useTermiStore((s) => s.exportActiveBuffer);
+  const setTabSwitcherOpen = useTermiStore((s) => s.setTabSwitcherOpen);
+  const setSettingsJsonOpen = useTermiStore((s) => s.setSettingsJsonOpen);
   const updateSettings = useTermiStore((s) => s.updateSettings);
   const setSettingsOpen = useTermiStore((s) => s.setSettingsOpen);
   const setActiveView = useTermiStore((s) => s.setActiveView);
@@ -134,12 +155,152 @@ export const CommandPalette: React.FC = () => {
         run: () => updateSettings({ performanceMode: !settings.performanceMode }),
       },
       {
+        id: 'new-window',
+        label: 'New Termi Window',
+        category: 'Window',
+        shortcut: 'Ctrl+Shift+N',
+        icon: <Plus size={14} />,
+        run: () => createNewWindow(),
+      },
+      {
+        id: 'toggle-quake',
+        label: 'Toggle Quake Dropdown Window',
+        category: 'Window',
+        shortcut: 'Ctrl+Alt+`',
+        icon: <Zap size={14} />,
+        run: () => toggleQuakeMode(),
+      },
+      {
+        id: 'open-as-admin',
+        label: 'Open Elevated Administrator Window',
+        category: 'Window',
+        icon: <ShieldAlert size={14} />,
+        run: () => launchElevated(),
+      },
+      {
+        id: 'tab-switcher',
+        label: 'Open Visual Tab Switcher',
+        category: 'Session',
+        shortcut: 'Ctrl+Alt+Tab',
+        icon: <Terminal size={14} />,
+        run: () => setTabSwitcherOpen(true),
+      },
+      {
+        id: 'pane-zoom',
+        label: 'Toggle Pane Zoom (Maximize Active Pane)',
+        category: 'Layout',
+        shortcut: 'Ctrl+Shift+Enter',
+        icon: <Maximize2 size={14} />,
+        run: () => togglePaneZoom(),
+      },
+      {
+        id: 'duplicate-pane',
+        label: 'Duplicate Active Pane',
+        category: 'Layout',
+        shortcut: 'Alt+Shift+D',
+        icon: <Columns2 size={14} />,
+        run: () => duplicateActivePane(),
+      },
+      {
+        id: 'swap-pane',
+        label: 'Swap Active Pane with Neighbor',
+        category: 'Layout',
+        shortcut: 'Ctrl+Alt+S',
+        icon: <Columns2 size={14} />,
+        run: () => swapActivePane(),
+      },
+      {
+        id: 'move-pane-new-tab',
+        label: 'Move Active Pane to New Tab',
+        category: 'Layout',
+        icon: <Terminal size={14} />,
+        run: () => moveActivePaneToNewTab(),
+      },
+      {
+        id: 'toggle-readonly',
+        label: 'Toggle Read-Only Lock on Active Pane',
+        category: 'Terminal',
+        shortcut: 'Ctrl+Shift+R',
+        icon: <Lock size={14} />,
+        run: () => toggleReadOnlyPane(),
+      },
+      {
+        id: 'toggle-broadcast',
+        label: 'Toggle Broadcast Input to Active Tab',
+        category: 'Terminal',
+        shortcut: 'Ctrl+Shift+B',
+        icon: <Radio size={14} />,
+        run: () => toggleBroadcastInput(),
+      },
+      {
+        id: 'toggle-mark-mode',
+        label: 'Toggle Mark Mode (Keyboard Text Selection)',
+        category: 'Terminal',
+        shortcut: 'Ctrl+Shift+M',
+        icon: <Keyboard size={14} />,
+        run: () => toggleMarkMode(),
+      },
+      {
+        id: 'jump-prev-prompt',
+        label: 'Jump to Previous Command Mark (OSC 133)',
+        category: 'Navigation',
+        shortcut: 'Ctrl+Shift+Up',
+        icon: <Search size={14} />,
+        run: () => jumpToPromptMark('prev'),
+      },
+      {
+        id: 'jump-next-prompt',
+        label: 'Jump to Next Command Mark (OSC 133)',
+        category: 'Navigation',
+        shortcut: 'Ctrl+Shift+Down',
+        icon: <Search size={14} />,
+        run: () => jumpToPromptMark('next'),
+      },
+      {
+        id: 'copy-last-output',
+        label: 'Copy Last Command Output',
+        category: 'Terminal',
+        icon: <Terminal size={14} />,
+        run: async () => {
+          await copyLastCommandOutput();
+        },
+      },
+      {
+        id: 'export-buffer',
+        label: 'Export Terminal Buffer to File...',
+        category: 'Terminal',
+        icon: <Download size={14} />,
+        run: () => exportActiveBuffer(),
+      },
+      {
         id: 'open-settings',
         label: 'Open Preferences & Settings',
         category: 'App',
         shortcut: kb?.settings,
         icon: <Settings size={14} />,
         run: () => setSettingsOpen(true),
+      },
+      {
+        id: 'open-settings-json',
+        label: 'Open Settings JSON Editor',
+        category: 'App',
+        shortcut: 'Ctrl+Shift+,',
+        icon: <Code2 size={14} />,
+        run: () => setSettingsJsonOpen(true),
+      },
+      {
+        id: 'open-keybindings',
+        label: 'Open Keyboard Shortcuts Editor',
+        category: 'App',
+        icon: <Keyboard size={14} />,
+        run: () => setSettingsOpen(true, 'keybindings'),
+      },
+      {
+        id: 'open-profiles',
+        label: 'Open Shell Profiles Customization',
+        category: 'App',
+        icon: <Terminal size={14} />,
+        run: () => setSettingsOpen(true, 'profiles'),
       },
       {
         id: 'is-smart',

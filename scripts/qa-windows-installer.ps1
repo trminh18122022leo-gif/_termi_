@@ -101,6 +101,7 @@ if ($installProc.ExitCode -ne 0) {
 }
 
 $installedExe = Join-Path $installDir "Termi.exe"
+$bundledCliShim = Join-Path $installDir "resources\cli\termi.cmd"
 $uninstallerExe = Join-Path $installDir "Uninstall Termi.exe"
 $startMenuLnk = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Termi.lnk"
 $uninstallReg = Get-ChildItem "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall" -ErrorAction SilentlyContinue |
@@ -108,10 +109,10 @@ $uninstallReg = Get-ChildItem "HKCU:\Software\Microsoft\Windows\CurrentVersion\U
   Where-Object { ($_.DisplayName -eq "Termi" -or $_.DisplayName -like "Termi *") } |
   Select-Object -First 1
 
-if ((Test-Path $installedExe) -and (Test-Path $uninstallerExe) -and ($null -ne $uninstallReg)) {
-  Add-StepResult "silent-nsis-install" "PASS" "Installed to $installedExe; StartMenu=$(Test-Path $startMenuLnk); UninstallReg=present"
+if ((Test-Path $installedExe) -and (Test-Path $bundledCliShim) -and (Test-Path $uninstallerExe) -and ($null -ne $uninstallReg)) {
+  Add-StepResult "silent-nsis-install" "PASS" "Installed to $installedExe; CliShim=present; StartMenu=$(Test-Path $startMenuLnk); UninstallReg=present"
 } else {
-  Add-StepResult "silent-nsis-install" "FAIL" "Missing expected binary or uninstall registration"
+  Add-StepResult "silent-nsis-install" "FAIL" "Missing expected binary, termi.cmd shim, or uninstall registration"
   throw "Post-install verification failed."
 }
 
@@ -155,17 +156,20 @@ $afterWt = Get-WindowsTerminalSettingsHash
 $consoleMatch = (($beforeConsole | ConvertTo-Json -Compress) -eq ($afterConsole | ConvertTo-Json -Compress))
 $wtMatch = ($beforeWt.sha256 -eq $afterWt.sha256)
 $exeRemoved = -not (Test-Path $installedExe)
+$cliRemoved = -not (Test-Path $bundledCliShim)
 $lnkRemoved = -not (Test-Path $startMenuLnk)
+$ctxDirRemoved = -not (Test-Path "HKCU:\Software\Classes\Directory\shell\Termi")
+$ctxBgRemoved = -not (Test-Path "HKCU:\Software\Classes\Directory\Background\shell\Termi")
 $regAfter = Get-ChildItem "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall" -ErrorAction SilentlyContinue |
   ForEach-Object { Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue } |
   Where-Object { ($_.DisplayName -eq "Termi" -or $_.DisplayName -like "Termi *") } |
   Select-Object -First 1
 $regRemoved = ($null -eq $regAfter)
 
-if ($uninstProc.ExitCode -eq 0 -and $exeRemoved -and $lnkRemoved -and $regRemoved -and $consoleMatch -and $wtMatch) {
-  Add-StepResult "silent-uninstall-and-residue" "PASS" "Clean uninstall verified; zero residue and zero diff in HKCU:\Console\%%Startup & Windows Terminal"
+if ($uninstProc.ExitCode -eq 0 -and $exeRemoved -and $cliRemoved -and $lnkRemoved -and $regRemoved -and $ctxDirRemoved -and $ctxBgRemoved -and $consoleMatch -and $wtMatch) {
+  Add-StepResult "silent-uninstall-and-residue" "PASS" "Clean uninstall verified; zero residue (exe, termi.cmd, HKCU Explorer keys) and zero diff in HKCU:\Console\%%Startup & Windows Terminal"
 } else {
-  Add-StepResult "silent-uninstall-and-residue" "FAIL" "exit=$($uninstProc.ExitCode) exeRemoved=$exeRemoved lnkRemoved=$lnkRemoved regRemoved=$regRemoved consoleMatch=$consoleMatch wtMatch=$wtMatch"
+  Add-StepResult "silent-uninstall-and-residue" "FAIL" "exit=$($uninstProc.ExitCode) exeRemoved=$exeRemoved cliRemoved=$cliRemoved lnkRemoved=$lnkRemoved regRemoved=$regRemoved ctxDirRemoved=$ctxDirRemoved ctxBgRemoved=$ctxBgRemoved consoleMatch=$consoleMatch wtMatch=$wtMatch"
 }
 
 $allPass = @($steps | Where-Object { $_.status -ne "PASS" }).Count -eq 0

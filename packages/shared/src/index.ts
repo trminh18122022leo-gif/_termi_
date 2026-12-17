@@ -6,5 +6,8 @@ export * from './intellisense/contracts.js';
 export * from './intellisense/osc-parser.js';
 export * from './security/policies.js';
 export * from './security/update-integrity.js';
+export * from './security/secret-redactor.js';
 export * from './extensions/contracts.js';
+export * from './cli/cli-parser.js';
+export * from './keybindings/registry.js';
 export * from './ipc/schemas.js';

@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
+import { ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import { z } from 'zod';
 import type { TermiEcosystemServices } from '@termi/ecosystem';
 
@@ -12,7 +12,7 @@ const PackageManagerIdSchema = z.enum([
 ]);
 
 export function registerEcosystemIpcHandlers(deps: {
-  getMainWindow: () => BrowserWindow | null;
+  isManagedWebContents: (wc: WebContents) => boolean;
   ecosystem: TermiEcosystemServices;
   defaultCwd: string;
   devServerUrl?: string;
@@ -23,8 +23,7 @@ export function registerEcosystemIpcHandlers(deps: {
     : 'file://';
 
   const validateSender = (event: IpcMainInvokeEvent): void => {
-    const win = deps.getMainWindow();
-    if (!win || win.isDestroyed() || event.sender !== win.webContents) {
+    if (!deps.isManagedWebContents(event.sender)) {
       throw new Error('Unauthorized IPC sender: unknown webContents');
     }
     const frameUrl = event.senderFrame?.url ?? '';

@@ -49,9 +49,10 @@ async function measureLaunch(label, userDataDir, opts = {}) {
             unsub();
             reject(new Error('RTT timeout'));
           }, 5000);
+          const decoder = new TextDecoder();
           const unsub = window.termi.pty.onData((evt) => {
             if (evt.sessionId !== sid) return;
-            buf += evt.data;
+            buf += evt.data instanceof Uint8Array ? decoder.decode(evt.data, { stream: true }) : evt.data;
             if (buf.includes(ch)) {
               clearTimeout(timer);
               unsub();
@@ -70,38 +71,52 @@ async function measureLaunch(label, userDataDir, opts = {}) {
   await page.waitForTimeout(250);
 
   // Measure PTY burst throughput (~423KB output burst)
-  const throughput = await page.evaluate(async (sid) => {
-    return new Promise((resolve, reject) => {
-      const marker = '__TERMI_BENCH_END__';
-      let bytes = 0;
-      let buf = '';
-      const t0 = performance.now();
-      const timer = setTimeout(() => {
-        unsub();
-        reject(new Error('Throughput timeout'));
-      }, 20000);
+  const runBurst = async (lineCount, markerToken) =>
+    page.evaluate(
+      async ({ sid, count, marker }) => {
+        return new Promise((resolve, reject) => {
+          let bytes = 0;
+          let buf = '';
+          const decoder = new TextDecoder();
+          const t0 = performance.now();
+          const timer = setTimeout(() => {
+            unsub();
+            reject(new Error(`Throughput timeout (${marker})`));
+          }, 45000);
 
-      const unsub = window.termi.pty.onData((evt) => {
-        if (evt.sessionId !== sid) return;
-        bytes += evt.data.length;
-        buf += evt.data;
-        if (buf.length > 4096) buf = buf.slice(-4096);
-        if (buf.includes(marker)) {
-          const elapsedMs = performance.now() - t0;
-          clearTimeout(timer);
-          unsub();
-          resolve({
-            bytes,
-            elapsedMs: Number(elapsedMs.toFixed(1)),
-            mbPerSec: Number(((bytes / (1024 * 1024)) / (elapsedMs / 1000)).toFixed(2)),
+          const unsub = window.termi.pty.onData((evt) => {
+            if (evt.sessionId !== sid) return;
+            const chunkLen = evt.data instanceof Uint8Array ? evt.data.byteLength : evt.data.length;
+            bytes += chunkLen;
+            const text =
+              evt.data instanceof Uint8Array ? decoder.decode(evt.data, { stream: true }) : evt.data;
+            buf += text;
+            if (buf.length > 4096) buf = buf.slice(-4096);
+            if (buf.includes(marker)) {
+              const elapsedMs = performance.now() - t0;
+              clearTimeout(timer);
+              unsub();
+              resolve({
+                bytes,
+                elapsedMs: Number(elapsedMs.toFixed(1)),
+                mbPerSec: Number(((bytes / (1024 * 1024)) / (elapsedMs / 1000)).toFixed(2)),
+              });
+            }
           });
-        }
-      });
 
-      const cmd = `node -e "const s='0123456789abcdef'.repeat(4)+'\\n'; for(let i=0;i<6400;i++) process.stdout.write(s); console.log('__TERMI_'+'BENCH_END__');"\r`;
-      void window.termi.pty.write(sid, cmd);
-    });
-  }, sessionId);
+          const prefix = marker.slice(0, 8);
+          const suffix = marker.slice(8);
+          const cmd = `node -e "const s='0123456789abcdef'.repeat(4)+'\\n'; for(let i=0;i<${count};i++) process.stdout.write(s); console.log('${prefix}'+'${suffix}');"\r`;
+          void window.termi.pty.write(sid, cmd);
+        });
+      },
+      { sid: sessionId, count: lineCount, marker: markerToken }
+    );
+
+  const throughput = await runBurst(6400, '__TERMI_BENCH_END__');
+  await page.waitForTimeout(250);
+  // M7.2: 5 MB sustained log burst (80,000 lines * 65 bytes ≈ 5.2 MB)
+  const throughput5Mb = opts.run5MbBurst ? await runBurst(80000, '__TERMI_5MB_DONE__') : undefined;
 
   // Optional 5-cycle tab open/close memory-leak check
   let tabCycleCheck = undefined;
@@ -154,6 +169,7 @@ async function measureLaunch(label, userDataDir, opts = {}) {
       maxMs: sortedLat[sortedLat.length - 1],
     },
     ptyThroughput: throughput,
+    ...(throughput5Mb ? { ptyThroughput5Mb: throughput5Mb } : {}),
     backpressurePauseEvents: idleDiag.pty.backpressurePauseEvents,
     droppedOverflowBytes: idleDiag.pty.droppedOverflowBytes,
     ...(tabCycleCheck ? { tabCycleCheck } : {}),
@@ -165,7 +181,10 @@ async function main() {
   const dirDefault = fs.mkdtempSync(path.join(os.tmpdir(), 'termi-bench-def-'));
   const dirLowMem = fs.mkdtempSync(path.join(os.tmpdir(), 'termi-bench-low-'));
   try {
-    const cold = await measureLaunch('default-webgl-cold', dirDefault, { runTabCycleCheck: true });
+    const cold = await measureLaunch('default-webgl-cold', dirDefault, {
+      runTabCycleCheck: true,
+      run5MbBurst: true,
+    });
     const warm = await measureLaunch('default-webgl-warm', dirDefault);
     const lightweight = await measureLaunch('lightweight-low-memory-dom', dirLowMem, {
       extraArgs: ['--termi-low-memory'],

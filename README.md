@@ -1,36 +1,51 @@
-# Termi — Your command universe
+# Termi
 
-**Intelligent Command-Line IDE** built with Electron (`42.11.18`), React, TypeScript, `xterm.js` v6, `node-pty`, and Zod (`4.6.7`).
+A fast, local-first desktop terminal for Windows 11 with split panes, inline command completion, an offline command library, and built-in developer tools.
 
-Termi combines a real OS pseudo-terminal (ConPTY on Windows), a restrained Apple-inspired **Graphite Glass** interface, local IDE-quality **IntelliSense**, and an integrated developer productivity ecosystem — strictly local-first, with zero production dependency vulnerabilities (`pnpm audit --prod`: `0`), 6/6 Electron Security Fuses verified, zero telemetry, and zero modification to Windows Terminal or system defaults.
+![Termi Command Palette](assets/screenshots/palette.png)
 
-## Platform Verification Matrix (`v0.1.0`)
+## Highlights
 
-| Platform | Arch | Build & Tests | Packaging & Fuses | Signing / Distribution |
-| :--- | :--- | :--- | :--- | :--- |
-| **Windows 11** | `x64` | `VERIFIED` (`40` unit / `14` E2E) | `VERIFIED` (RC NSIS + Portable + 6/6 Fuses + fused smoke `PASS`; MSIX ready) | `BLOCKED (USER CREDENTIALS)` for Signed GA / Store |
-| **macOS** | `arm64`, `x64` | `CONFIGURED (DEFERRED OS)` | `CONFIGURED (DEFERRED OS)` | Gated behind `workflow_dispatch` `enable_unix_ci` |
-| **Ubuntu 24.04** | `x64` | `CONFIGURED (DEFERRED OS)` | `CONFIGURED (DEFERRED OS)` | Gated behind `workflow_dispatch` `enable_unix_ci` |
+- **Real shells, zero lock-in** — Connects to PowerShell 7, Windows PowerShell, Command Prompt, Git Bash, and WSL through native ConPTY. Leaves Windows Terminal and your default shell settings untouched.
+- **Tabs, splits, and Quake mode** — Vertical/horizontal split panes, pane zoom, read-only locks, broadcast input, tab tear-out across windows, and a `Ctrl+Alt+\`` dropdown window.
+- **Local command IntelliSense** — Context-aware completions and inline ghost text for Git branches, `package.json` scripts, local paths, PowerShell cmdlets, and installed CLIs. Suppresses itself automatically inside TUIs, REPLs, and password prompts.
+- **Offline command reference & workflows** — Searchable cheat sheets, shell translation, error diagnostics, and approval-gated command workflows that never auto-run copied snippets.
+- **Themes without interrupting shells** — Switch between Graphite Glass, Porcelain Light, Midnight Glass, Tokyo Night, Nord, Pure OLED, and High Contrast (or import your own palette) while sessions keep running.
+- **Private by default** — Everything runs locally with no telemetry and no account required.
 
-## Development & Release Commands (Inside `C:\termi`)
+## Screenshots
+
+| Command Library | Themes & Preferences |
+| :---: | :---: |
+| ![Command Library](assets/screenshots/commands.png) | ![Themes and Preferences](assets/screenshots/themes.png) |
+
+## Getting Started
+
+### Requirements
+
+- Windows 11 (`x64`)
+- Node.js 22+ and `pnpm` (via Corepack)
+
+### Run from source
+
 ```powershell
 corepack pnpm install
-corepack pnpm audit --prod --audit-level=high
 corepack pnpm build
-corepack pnpm typecheck
-corepack pnpm test              # 40 Vitest unit & security tests (7 suites)
-corepack pnpm test:e2e          # 14 Playwright live Electron 42 E2E tests (4 suites)
-corepack pnpm bench             # Default WebGL2 vs Lightweight DOM (--termi-low-memory)
-corepack pnpm bench:intellisense
-corepack pnpm package:win:rc    # Unsigned Windows x64 RC + 6/6 Electron Security Fuses
-corepack pnpm verify:fuses      # Assert all 6 security fuses on Termi.exe
-corepack pnpm package:win:prod  # Signed Windows GA (fails fast without signing certs)
-corepack pnpm package:win:msix  # Microsoft Store MSIX/AppX package
+corepack pnpm --filter @termi/desktop dev
 ```
 
-## Governing & Release Documentation
-- [AGENTS.md](AGENTS.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
-- [SECURITY.md](SECURITY.md) · [PRIVACY.md](PRIVACY.md) · [INSTALL.md](INSTALL.md) · [CHANGELOG.md](CHANGELOG.md)
-- [docs/RELEASE_WINDOWS.md](docs/RELEASE_WINDOWS.md) · [docs/QA_WINDOWS_MANUAL.md](docs/QA_WINDOWS_MANUAL.md)
-- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) · [FEATURE_MATRIX.md](FEATURE_MATRIX.md) · [HANDOFF.md](HANDOFF.md)
-- Reports: [FINAL_AUDIT.md](reports/FINAL_AUDIT.md) · [PHASE_01.md](reports/PHASE_01.md) · [PHASE_02.md](reports/PHASE_02.md) · [PHASE_03.md](reports/PHASE_03.md) · [PHASE_04.md](reports/PHASE_04.md)
+### Build Windows packages
+
+```powershell
+corepack pnpm package:win:rc
+```
+
+See [INSTALL.md](INSTALL.md) for installation, updates, and uninstall notes.
+
+## Security & Privacy
+
+Termi runs in a sandboxed renderer with strict process isolation, never uploads terminal history, and keeps credentials inside the OS keychain. For details, see [SECURITY.md](SECURITY.md) and [PRIVACY.md](PRIVACY.md).
+
+## License & Notices
+
+Third-party dependency licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

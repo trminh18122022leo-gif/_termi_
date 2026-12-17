@@ -1,0 +1,41 @@
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+    open-pull-requests-limit: 6
+    groups:
+      electron-runtime:
+        patterns:
+          - "electron"
+          - "@electron/*"
+          - "electron-builder"
+      vite-and-testing:
+        patterns:
+          - "vite"
+          - "@vitejs/*"
+          - "vitest"
+          - "@playwright/*"
+          - "esbuild"
+      xterm-and-ui:
+        patterns:
+          - "@xterm/*"
+          - "@radix-ui/*"
+          - "lucide-react"
+          - "react*"
+          - "zustand"
+      runtime-validation:
+        patterns:
+          - "zod"
+          - "node-pty"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+    open-pull-requests-limit: 4

@@ -1,34 +1,35 @@
-# INSTALL.md — Termi Installation, Uninstall & Windows Release Guide (`v0.1.0`)
+# Termi Installation & Uninstall Guide (`v0.1.0`)
 
-> **Release Channel Notice:** Current local builds in `release/` are **unsigned release-candidate (`unsigned-rc`)** binaries with all 6 Electron Security Fuses verified (`corepack pnpm verify:fuses`) and in-app auto-updating strictly disabled. Signed production GA builds (`package:win:prod`) and Microsoft Store MSIX builds (`package:win:msix`) require user-provisioned signing credentials (see [docs/RELEASE_WINDOWS.md](docs/RELEASE_WINDOWS.md)).
+> **Release Channel Notice:** Current release-candidate (`unsigned-rc`) builds have all 6 Electron Security Fuses enabled and in-app auto-updating disabled. Signed production builds (`package:win:prod`) and Microsoft Store MSIX packages (`package:win:msix`) require your own signing credentials.
 
-## 1. Windows 11 x64 (`VERIFIED` Local RC Artifacts)
+## 1. Windows 11 (`x64`)
 
-### Synchronized Artifacts (`release/SHA256SUMS.txt`)
-- **Per-User NSIS Installer:** `Termi-0.1.0-win-x64-setup-unsigned-rc.exe` (`120,260,015` bytes / `114.69 MiB`)
-  - SHA-256: `b356539f94b1bb17d7c955204cad2d7776b5f1bea598b35970b882d7b648708c`
-- **Portable Executable:** `Termi-0.1.0-win-x64-portable-unsigned-rc.exe` (`106,067,452` bytes / `101.15 MiB`)
-  - SHA-256: `05d67d49d9ee4d04b9f5738230700a875d9a3cf2389201cbb215b98c72720d44`
-- **Unpacked Directory:** `release/win-unpacked/Termi.exe` (6/6 Electron Security Fuses verified `PASS`; direct fused live smoke `PASS`)
+### Release Candidate Artifacts (`release/SHA256SUMS.txt`)
+- **Per-User NSIS Installer:** `Termi-0.1.0-win-x64-setup-unsigned-rc.exe` (`121,183,563` bytes / `115.57 MiB`)
+  - SHA-256: `99093145b28b6fa340c4011ce5456acb2c20385117afe685583ba8fe813ae0d5`
+- **Portable Executable:** `Termi-0.1.0-win-x64-portable-unsigned-rc.exe` (`106,679,997` bytes / `101.74 MiB`)
+  - SHA-256: `f6dbcb87e25ee30779edaeca58822f5135e2d94be4afb3b78ae612a774160d38`
+- **Unpacked Build:** `release/win-unpacked/Termi.exe` (includes bundled `resources/cli/termi.cmd` CLI launcher)
 
-Verify checksum before running:
+Verify the checksum before running:
 ```powershell
 Get-FileHash -Algorithm SHA256 .\release\Termi-0.1.0-win-x64-setup-unsigned-rc.exe
 ```
 
 ### Low-Memory Launch Option
-To start Termi in pure DOM Low-Memory mode (skips WebGL2 context allocation, caps scrollback to 1,000 lines):
+Start Termi in pure DOM Low-Memory mode (skips WebGL2 context allocation, caps scrollback to 1,000 lines):
 ```powershell
 .\release\win-unpacked\Termi.exe --termi-low-memory
 ```
 
 ### System Non-Interference & Clean Uninstall
 - Installing, launching, updating, or uninstalling Termi **never** modifies Windows Terminal, PowerShell `$PROFILE`, or `HKCU:\Console\%%Startup`.
-- **Automated Clean-VM / Sandbox Verification:** Double-click `scripts/termi-clean-sandbox.wsb` (or run `scripts/qa-windows-installer.ps1`) to run unattended SHA-256 verification, silent NSIS `/S` install, launch smoke, unattended uninstall, and zero-residue / zero-diff verification into `reports/clean-vm-qa-result.json`.
-- **Manual Uninstall:** *Windows Settings → Apps → Installed apps → Termi → Uninstall*. User settings in `%APPDATA%\Termi` are preserved unless manually deleted.
+- **Optional Windows Sandbox Verification:** Double-click `scripts/termi-clean-sandbox.wsb` (or run `scripts/qa-windows-installer.ps1`) to test silent install, launch smoke, and clean uninstall in an isolated Windows Sandbox.
+- **Uninstall:** Open *Windows Settings → Apps → Installed apps → Termi → Uninstall*. User settings in `%APPDATA%\Termi` are preserved unless manually deleted.
 
-### Microsoft Store MSIX Packaging & WACK
-MSIX packaging (`corepack pnpm package:win:msix`) and all 5 Store visual assets (`apps/desktop/build-resources/appx/`) are ready. See [docs/RELEASE_WINDOWS.md](docs/RELEASE_WINDOWS.md) for `WIN_STORE_PUBLISHER` setup and Windows App Certification Kit (WACK) steps.
+### Building Signed or MSIX Packages
+- **Signed Direct Installer:** Set `WIN_CSC_LINK` + `WIN_CSC_KEY_PASSWORD` (or Azure Trusted Signing environment variables) and run `corepack pnpm package:win:prod`.
+- **Microsoft Store MSIX:** Set `WIN_STORE_PUBLISHER` and run `corepack pnpm package:win:msix`.
 
-## 2. macOS & Linux (`CONFIGURED — DEFERRED FROM v0.1.0 WINDOWS GA`)
-macOS (`.dmg`/`.zip` with Hardened Runtime plist) and Linux (`AppImage`/`.deb`/`.rpm` + XDG `.desktop`) packaging configurations and Unix adapters remain maintained and unit-tested, gated behind manual `workflow_dispatch` (`enable_unix_ci: true`) in `.github/workflows/ci.yml` until dedicated Unix releases are scheduled.
+## 2. macOS & Linux
+macOS (`.dmg`/`.zip`) and Linux (`AppImage`/`.deb`/`.rpm`) packaging targets are configured for future releases; `v0.1.0` targets Windows 11 `x64`.

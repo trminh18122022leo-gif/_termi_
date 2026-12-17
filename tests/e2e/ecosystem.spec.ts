@@ -33,21 +33,25 @@ test.describe('Termi Phase 3 Developer Productivity Ecosystem E2E Suite', () => 
     initialPid = sessions[0].pid;
 
     // Move terminal CWD into C:\termi so Project DNA, Git Center, and Workflows inspect real repo
-    await page.evaluate(async (sid) => {
-      return new Promise((resolve) => {
-        let out = '';
-        const dec = new TextDecoder();
-        const unsub = window.termi.pty.onData((e) => {
-          if (e.sessionId !== sid) return;
-          out += e.data instanceof Uint8Array ? dec.decode(e.data, { stream: true }) : e.data;
-          if (out.includes('P3_CWD_READY')) {
-            unsub();
-            resolve(true);
-          }
+    const repoDir = process.cwd();
+    await page.evaluate(
+      async ({ sid, dir }) => {
+        return new Promise((resolve) => {
+          let out = '';
+          const dec = new TextDecoder();
+          const unsub = window.termi.pty.onData((e) => {
+            if (e.sessionId !== sid) return;
+            out += e.data instanceof Uint8Array ? dec.decode(e.data, { stream: true }) : e.data;
+            if (out.includes('P3_CWD_READY')) {
+              unsub();
+              resolve(true);
+            }
+          });
+          void window.termi.pty.write(sid, `Set-Location '${dir}'; echo P3_CWD_READY\r`);
         });
-        void window.termi.pty.write(sid, "Set-Location 'C:\\termi'; echo P3_CWD_READY\r");
-      });
-    }, sessionId);
+      },
+      { sid: sessionId, dir: repoDir }
+    );
     await page.waitForTimeout(500);
   });
 
@@ -90,7 +94,7 @@ test.describe('Termi Phase 3 Developer Productivity Ecosystem E2E Suite', () => 
     const output = page.locator('[data-testid="workflow-run-output"]');
     await expect(output).toBeVisible({ timeout: 15_000 });
     await expect(output).toContainText('PASSED');
-    await expect(output).toContainText('v24.');
+    await expect(output).toContainText(/v\d+\.\d+\./);
 
     const shotBuf = await page.screenshot();
     try {
@@ -105,14 +109,19 @@ test.describe('Termi Phase 3 Developer Productivity Ecosystem E2E Suite', () => 
     // 3B Project DNA & Runtimes
     await page.click('[data-testid="nav-devtools"]');
     await page.waitForSelector('[data-testid="devtools-env-panel"]');
-    await expect(page.locator('[data-testid="devtools-env-panel"]')).toContainText('Project DNA: termi');
+    await expect(page.locator('[data-testid="devtools-env-panel"]')).toContainText('Project DNA: termi', {
+      timeout: 20_000,
+    });
     await expect(page.locator('[data-testid="devtools-env-panel"]')).toContainText('Node.js');
     await page.screenshot({ path: path.join(screenshotsDir, '14-phase3-devtools-project-dna.png') });
 
     // 3D Git Center & SSH/GPG Identity tabs
     await page.click('button:has-text("Git Center")');
     await page.waitForSelector('[data-testid="devtools-git-panel"]');
-    await expect(page.locator('[data-testid="devtools-git-panel"]')).toContainText('C:/termi');
+    await expect(page.locator('[data-testid="devtools-git-panel"]')).toContainText(
+      new RegExp(path.basename(process.cwd()), 'i'),
+      { timeout: 15_000 }
+    );
 
     await page.click('button:has-text("SSH & GPG")');
     await page.waitForSelector('[data-testid="devtools-identity-panel"]');

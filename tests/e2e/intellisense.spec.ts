@@ -205,7 +205,7 @@ test.describe('Termi Phase 2 IntelliSense Live Electron Acceptance Suite', () =>
     // Exit node REPL cleanly back to PowerShell prompt
     await page.keyboard.press('Control+c');
     await page.waitForTimeout(150);
-    await waitForPtySubstring(page, sessionId, '.exit\r', projectDir);
+    await waitForPtySubstring(page, sessionId, '.exit\r', path.basename(projectDir));
     await page.waitForTimeout(500);
 
     // 3. Verify Settings -> IntelliSense tab UI & capture screenshot

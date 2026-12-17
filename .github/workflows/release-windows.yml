@@ -72,7 +72,7 @@ jobs:
           Get-Content release/SHA256SUMS.txt
 
       - name: Upload Windows Release & Store Build Artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: termi-windows-x64-release
           path: |

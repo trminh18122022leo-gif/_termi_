@@ -51,9 +51,10 @@ portable:
   artifactName: "${productName}-${version}-win-${arch}-portable-unsigned-rc.${ext}"
 appx:
   applicationId: Termi
-  identityName: dev.termi.desktop
+  identityName: Katarinabluu.Termi
+  publisher: CN=E1D47F77-4A83-491A-988E-77E0D945C830
   displayName: Termi
-  publisherDisplayName: Termi Contributors
+  publisherDisplayName: Katarinabluu
   backgroundColor: "#101216"
   languages:
     - en-US

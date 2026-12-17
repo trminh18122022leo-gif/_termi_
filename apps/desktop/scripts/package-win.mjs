@@ -119,9 +119,9 @@ if (mode === 'msix') {
   if (!env.WIN_CSC_LINK) {
     env.CSC_IDENTITY_AUTO_DISCOVERY = 'false';
   }
-  const identityName = env.WIN_STORE_IDENTITY_NAME || 'dev.termi.desktop';
-  const publisher = env.WIN_STORE_PUBLISHER || 'CN=TermiContributors';
-  const publisherDisplayName = env.WIN_STORE_PUBLISHER_DISPLAY_NAME || 'Termi Contributors';
+  const identityName = env.WIN_STORE_IDENTITY_NAME || 'Katarinabluu.Termi';
+  const publisher = env.WIN_STORE_PUBLISHER || 'CN=E1D47F77-4A83-491A-988E-77E0D945C830';
+  const publisherDisplayName = env.WIN_STORE_PUBLISHER_DISPLAY_NAME || 'Katarinabluu';
   console.log(
     `[package-win:msix] Building Windows Store MSIX/AppX package (identity=${identityName}, publisher=${publisher}, autoUpdate disabled)...`
   );

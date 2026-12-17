@@ -241,9 +241,13 @@ test.describe('Termi Phase 2 IntelliSense Live Electron Acceptance Suite', () =>
     await page.locator('[data-testid="settings-modal"] button:has-text("Appearance & Themes")').click();
     await page.click('[data-testid="theme-card-porcelain-light"]');
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(250);
+    await expect(page.locator('[data-testid="settings-modal"]')).toBeHidden({ timeout: 5000 });
+    await expect(page.locator('[data-testid="status-integration"]')).toContainText('IntelliSense · Smart', {
+      timeout: 5000,
+    });
 
-    await page.click(`[data-testid="terminal-pane-${sessionId}"]`);
+    await page.locator(`[data-testid="terminal-pane-${sessionId}"] .xterm-screen`).click();
+    await page.waitForTimeout(150);
     await page.keyboard.type('docker co', { delay: 30 });
     await expect(popup).toBeVisible({ timeout: 5000 });
     await expect(popup).toContainText('compose');

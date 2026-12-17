@@ -6,12 +6,12 @@
 
 ## 1. Windows 11 (`x64`) Artifacts (`release/SHA256SUMS.txt`)
 
-- **Per-User NSIS Installer (GitHub Releases):** `Termi-0.1.0-win-x64-setup-unsigned-rc.exe` (`121,520,040` bytes / `115.89 MiB`)
-  - SHA-256: `2e1c5da035a1de37124559db9fbe30e15250bd81af0fa8ddcd5456286b27182f`
-- **Portable Executable (GitHub Releases):** `Termi-0.1.0-win-x64-portable-unsigned-rc.exe` (`106,970,956` bytes / `102.02 MiB`)
-  - SHA-256: `8f0fc6f7218411bb838b78fd7290d28596bb0f4528162ff39a370b67ddcfe3a7`
-- **Microsoft Store Package:** `Termi-0.1.0-win-x64-store.appx` (`170,159,604` bytes / `162.28 MiB`)
-  - SHA-256: `2bffbe185e19d7d3994bc6b6a75a39b08572949e04ae85d57f14cd64103b294e`
+- **Per-User NSIS Installer (GitHub Releases):** `Termi-0.1.0-win-x64-setup-unsigned-rc.exe` (`121,520,082` bytes / `115.89 MiB`)
+  - SHA-256: `14c8789840caec271672ccbd6538fa4d156017ea2b4556950e51a51fbc9f0d53`
+- **Portable Executable (GitHub Releases):** `Termi-0.1.0-win-x64-portable-unsigned-rc.exe` (`106,952,809` bytes / `102.00 MiB`)
+  - SHA-256: `573433ca54a80d509d2c4c7898c8bdddb5c669721eb5cc66c00c2dd3532428ca`
+- **Microsoft Store Package (`Katarinabluu.Termi` · Store ID `9N3J79PS5J77`):** `Termi-0.1.0-win-x64-store.appx` (`170,159,608` bytes / `162.28 MiB`)
+  - SHA-256: `83bc5003168e8945a697b75e3344492c30ae24ca2bc5388321813b456013b294e`
 - **Unpacked Build:** `release/win-unpacked/Termi.exe` (includes bundled `resources/cli/termi.cmd` CLI launcher)
 
 Verify checksums locally:

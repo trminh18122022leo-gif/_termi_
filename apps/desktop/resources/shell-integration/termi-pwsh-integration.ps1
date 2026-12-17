@@ -59,9 +59,10 @@ if (-not $global:__TermiIntegrationLoaded) {
             if (-not [string]::IsNullOrWhiteSpace($line)) {
                 $encoded = __TermiEscapeOsc633 $line
                 [Console]::Write("${esc}]633;E;${encoded}${bel}")
+                # Signal command execution started ONLY for non-empty commands so Ctrl+C / bare Enter
+                # never leaves promptState stranded in 'executing' on slower systems.
+                [Console]::Write("${esc}]133;C${bel}")
             }
-            # Signal command execution started so IntelliSense immediately yields input ownership
-            [Console]::Write("${esc}]133;C${bel}")
             return $line
         }
     }

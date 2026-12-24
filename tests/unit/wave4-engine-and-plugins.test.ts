@@ -53,6 +53,21 @@ describe('Wave 4 (v0.2.0) — Kitty Guard, Declarative Packs & Sandboxed WASM Pl
       } finally {
         fs.rmSync(otherDir, { recursive: true, force: true });
       }
+
+      // CI regression (GitHub Actions windows-latest os.tmpdir() contains RUNNER~1):
+      // Allow OS 8.3 short-name segment in trusted allowedTempDir prefix,
+      // but still strictly block untrusted 8.3 short-name segments inside it.
+      const shortRoot = path.join(tmpRoot, 'RUNNER~1');
+      const shortNested = path.join(shortRoot, 'EVIL~1');
+      fs.mkdirSync(shortNested, { recursive: true });
+      const fileInShortRoot = path.join(shortRoot, 'safe.png');
+      const fileInEvilShortSub = path.join(shortNested, 'x.png');
+      fs.writeFileSync(fileInShortRoot, Buffer.alloc(64, 0x41));
+      fs.writeFileSync(fileInEvilShortSub, Buffer.alloc(64, 0x41));
+      expect(validateKittyGraphicsFileTransfer(fileInShortRoot, { allowedTempDir: shortRoot }).ok).toBe(true);
+      const nestedRes = validateKittyGraphicsFileTransfer(fileInEvilShortSub, { allowedTempDir: shortRoot });
+      expect(nestedRes.ok).toBe(false);
+      expect(nestedRes.reason).toMatch(/8\.3 short-name/i);
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }

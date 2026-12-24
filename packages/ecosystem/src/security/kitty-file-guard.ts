@@ -20,6 +20,18 @@ const RESERVED_WIN_DEVICE_RE = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$
 const SHORT_8_3_SEGMENT_RE = /~[0-9]+(?:\.|$)/;
 const DEFAULT_MAX_BYTES = 8 * 1024 * 1024;
 
+function resolveCanonicalPath(p: string): string {
+  const realpathFn =
+    typeof fs.realpathSync.native === 'function' ? fs.realpathSync.native : fs.realpathSync;
+  return realpathFn(p);
+}
+
+function isUnderRoot(candidate: string, root: string): boolean {
+  const candCmp = process.platform === 'win32' ? candidate.toLowerCase() : candidate;
+  const rootCmp = (process.platform === 'win32' ? root.toLowerCase() : root).replace(/[\\/]+$/, '');
+  return candCmp === rootCmp || candCmp.startsWith(`${rootCmp}${path.sep}`);
+}
+
 /**
  * Contour 0.8.0-grade Windows & POSIX hardening for Kitty Graphics Protocol
  * file-transfer (`t=f` / `t=t`) payloads.
@@ -28,9 +40,11 @@ const DEFAULT_MAX_BYTES = 8 * 1024 * 1024;
  * - No null bytes or C0/C1 control characters
  * - No UNC paths (`\\server\share`) or Win32 device paths (`\\?\`, `\\.\`, `CON`/`NUL`/`AUX`/`PRN`)
  * - No NTFS Alternate Data Streams (`:` after drive letter prefix)
- * - No Windows 8.3 short-name aliases (`~1` segments)
+ * - No Windows 8.3 short-name aliases (`~1` segments) in the untrusted relative path
+ *   (allows OS-assigned short names inside the trusted `allowedTempDir` prefix such as
+ *   `C:\Users\RUNNER~1\AppData\Local\Temp` on GitHub Actions `windows-latest`)
  * - No `..` traversal segments
- * - Regular non-symlink/non-junction file strictly inside `allowedTempDir` (verified via `realpathSync`)
+ * - Regular non-symlink/non-junction file strictly inside `allowedTempDir` (verified via `realpathSync.native`)
  * - Bounded file size (default <= 8 MB)
  */
 export function validateKittyGraphicsFileTransfer(
@@ -69,9 +83,6 @@ export function validateKittyGraphicsFileTransfer(
     if (seg === '..') {
       return { ok: false, reason: 'Path traversal ("..") is blocked.' };
     }
-    if (SHORT_8_3_SEGMENT_RE.test(seg)) {
-      return { ok: false, reason: `Windows 8.3 short-name alias ("${seg}") is blocked.` };
-    }
     if (RESERVED_WIN_DEVICE_RE.test(seg)) {
       return { ok: false, reason: `Reserved Windows device name ("${seg}") is blocked.` };
     }
@@ -79,11 +90,26 @@ export function validateKittyGraphicsFileTransfer(
 
   const allowedRoot = path.resolve(options?.allowedTempDir ?? os.tmpdir());
   const resolvedCandidate = path.resolve(rawPath);
+  const rootExists = fs.existsSync(allowedRoot);
+  const realRoot = rootExists ? resolveCanonicalPath(allowedRoot) : null;
 
-  if (!fs.existsSync(allowedRoot)) {
+  // Check Windows 8.3 short-name aliases on the UNTRUSTED portion of the path
+  // (excluding any OS-generated short-name segment inside the trusted allowedTempDir prefix).
+  let segmentsToCheckFor8_3 = rawSegments;
+  if (isUnderRoot(resolvedCandidate, allowedRoot)) {
+    segmentsToCheckFor8_3 = path.relative(allowedRoot, resolvedCandidate).split(/[\\/]/).filter(Boolean);
+  } else if (realRoot && isUnderRoot(resolvedCandidate, realRoot)) {
+    segmentsToCheckFor8_3 = path.relative(realRoot, resolvedCandidate).split(/[\\/]/).filter(Boolean);
+  }
+  for (const seg of segmentsToCheckFor8_3) {
+    if (SHORT_8_3_SEGMENT_RE.test(seg)) {
+      return { ok: false, reason: `Windows 8.3 short-name alias ("${seg}") is blocked.` };
+    }
+  }
+
+  if (!rootExists || !realRoot) {
     return { ok: false, reason: 'Allowlisted temp directory does not exist.' };
   }
-  const realRoot = fs.realpathSync(allowedRoot);
 
   // Check existence and reject symlinks/junctions/reparse points BEFORE realpath
   let lstat: fs.Stats;
@@ -101,15 +127,12 @@ export function validateKittyGraphicsFileTransfer(
 
   let realCandidate: string;
   try {
-    realCandidate = fs.realpathSync(resolvedCandidate);
+    realCandidate = resolveCanonicalPath(resolvedCandidate);
   } catch {
     return { ok: false, reason: 'Failed to resolve canonical realpath of Kitty graphics file.' };
   }
 
-  const rootCmp = process.platform === 'win32' ? realRoot.toLowerCase() : realRoot;
-  const candCmp = process.platform === 'win32' ? realCandidate.toLowerCase() : realCandidate;
-  const sep = path.sep;
-  if (candCmp !== rootCmp && !candCmp.startsWith(`${rootCmp.replace(/[\\/]+$/, '')}${sep}`)) {
+  if (!isUnderRoot(realCandidate, realRoot)) {
     return { ok: false, reason: `Kitty graphics file escapes allowlisted temp directory (${allowedRoot}).` };
   }
 

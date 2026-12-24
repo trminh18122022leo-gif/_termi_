@@ -1,14 +1,18 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import {
   IPC_CHANNELS,
   type CompletionResponse,
   type PartialUserSettings,
   type PersistedWorkspaceLayout,
+  type ProjectWorkspacePreset,
   type ShellProfile,
+  type SshEnvTag,
+  type SshSessionContext,
   type TermiCliAction,
   type TerminalProgressState,
   type TerminalSessionInfo,
   type TermiTheme,
+  type TermiThemePackAmbient,
   type TransferredTabPayload,
   type UpdateIntegrityStatus,
   type UserSettings,
@@ -20,11 +24,14 @@ import type {
   CommandInspectionResult,
   CommandLibraryEntry,
   CommandTranslationResult,
+  CommunityPackPreview,
+  CuratedMcpTemplate,
   ErrorDoctorDiagnosis,
   ExecutionResult,
   FavoriteCommand,
   GitRepositoryOverview,
   GpgOverview,
+  InstalledCommunityPack,
   ListeningPortEntry,
   LocalAgentStatus,
   LocalProcessEntry,
@@ -33,15 +40,20 @@ import type {
   PackageEntry,
   PackageManagerId,
   PackageManagerStatus,
+  ParameterizedSnippet,
   PathDiagnosticEntry,
   ProjectDnaReport,
   PromptTemplate,
   RemoteAiProviderConfig,
   RuntimeInfo,
   SafeFilePreview,
+  SftpConnectionTarget,
+  SftpRemoteEntry,
   SkillsAndPluginsReport,
   SshOverview,
   ToolCollection,
+  WasmExecutionResult,
+  WasmPluginStatus,
   WorkflowDefinition,
   WorkflowExecutionPreview,
   WorkflowRunRecord,
@@ -162,6 +174,9 @@ export interface DiagnosticsMetricsResponse {
     droppedOverflowBytes: number;
     queuedBytesTotal: number;
     ownedPids: number[];
+    conptyRuntime?: string;
+    conptyBinaryPath?: string | null;
+    conptyVersion?: string | null;
   };
 }
 
@@ -184,7 +199,8 @@ export interface TermiPreloadApi {
     getInfo(): Promise<AppInfoResponse>;
     openExternal(url: string): Promise<{ ok: boolean; reason?: string }>;
     readClipboard(): Promise<{ text: string }>;
-    writeClipboard(text: string): Promise<{ ok: boolean }>;
+    writeClipboard(text: string, opts?: { requireFocused?: boolean }): Promise<{ ok: boolean; reason?: string }>;
+    getDroppedFilePath(file: File): string;
     openLocalPath(req: {
       targetPath: string;
       cwd?: string;
@@ -200,6 +216,44 @@ export interface TermiPreloadApi {
     }): Promise<{ ok: boolean; error?: string }>;
     pickBackgroundImage(): Promise<{ ok: boolean; filePath?: string; canceled?: boolean }>;
     getBackgroundImageData(imagePath: string): Promise<{ ok: boolean; dataUrl?: string; error?: string }>;
+    getPowerState(): Promise<{
+      onBattery: boolean;
+      systemSuspended: boolean;
+      screenLocked: boolean;
+      windowFocused: boolean;
+      windowMinimized: boolean;
+      lowMemoryMode: boolean;
+    }>;
+    pickAmbientMedia(): Promise<{
+      ok: boolean;
+      filePath?: string;
+      kind?: 'image' | 'video';
+      canceled?: boolean;
+      error?: string;
+    }>;
+    getAmbientMediaData(mediaPath: string): Promise<{
+      ok: boolean;
+      kind?: 'image' | 'video';
+      mime?: string;
+      base64?: string;
+      error?: string;
+    }>;
+    onPowerStateChanged(
+      cb: (payload: {
+        onBattery: boolean;
+        systemSuspended: boolean;
+        screenLocked: boolean;
+        windowFocused: boolean;
+        windowMinimized: boolean;
+        lowMemoryMode: boolean;
+      }) => void
+    ): () => void;
+    notify(req: { title: string; body: string }): Promise<{
+      ok: boolean;
+      shown: boolean;
+      suppressedReason?: string;
+    }>;
+    onSystemResume(cb: (payload: { timestamp: number }) => void): () => void;
     onSystemThemeChanged(cb: (payload: { appearance: 'dark' | 'light' }) => void): () => void;
     onCliAction(cb: (payload: { actions: TermiCliAction[] }) => void): () => void;
   };
@@ -244,12 +298,14 @@ export interface TermiPreloadApi {
       rows?: number;
       shellIntegration?: boolean;
       command?: string[];
+      sshContext?: SshSessionContext;
     }): Promise<{ session: TerminalSessionInfo }>;
     write(sessionId: string, data: string): Promise<{ ok: boolean }>;
     resize(sessionId: string, cols: number, rows: number): Promise<{ ok: boolean }>;
     kill(sessionId: string): Promise<{ ok: boolean }>;
     ack(sessionId: string, bytes: number): Promise<{ ok: boolean }>;
     list(): Promise<{ sessions: TerminalSessionInfo[] }>;
+    reattach(sessionId: string): Promise<{ ok: boolean; session?: TerminalSessionInfo; replayBase64?: string }>;
     onData(cb: (payload: PtyDataPayload) => void): () => void;
     onExit(cb: (payload: PtyExitPayload) => void): () => void;
     onMeta(cb: (payload: PtyMetaPayload) => void): () => void;
@@ -272,10 +328,21 @@ export interface TermiPreloadApi {
     }>;
     exportTheme(themeId: string): Promise<{ ok: boolean; json: string | null }>;
     deleteCustomTheme(themeId: string): Promise<{ ok: boolean }>;
+    exportThemePack(themeId: string): Promise<{ ok: boolean; json: string | null }>;
+    importThemePack(rawJson: string): Promise<{
+      ok: boolean;
+      theme?: TermiTheme;
+      ambient?: TermiThemePackAmbient;
+      errors: string[];
+      warnings: string[];
+    }>;
   };
   workspace: {
     getLayout(): Promise<{ layout: PersistedWorkspaceLayout | null }>;
     saveLayout(layout: PersistedWorkspaceLayout): Promise<{ ok: boolean }>;
+    listPresets(): Promise<{ presets: ProjectWorkspacePreset[] }>;
+    savePreset(preset: ProjectWorkspacePreset): Promise<{ ok: boolean; presets: ProjectWorkspacePreset[] }>;
+    deletePreset(id: string): Promise<{ ok: boolean; presets: ProjectWorkspacePreset[] }>;
   };
   security: {
     getStatus(): Promise<SecurityStatusResponse>;
@@ -294,6 +361,23 @@ export interface TermiPreloadApi {
       triggerCharacter?: string;
     }): Promise<CompletionResponse>;
     clearHistory(): Promise<{ ok: boolean; entryCount: number }>;
+    queryHistory(filter?: {
+      query?: string;
+      cwd?: string;
+      status?: 'all' | 'success' | 'failed';
+      minDurationMs?: number;
+      limit?: number;
+    }): Promise<{
+      entries: Array<{
+        command: string;
+        cwd?: string;
+        lastUsedAt: number;
+        count: number;
+        exitCode?: number | null;
+        durationMs?: number;
+        shellKind?: string;
+      }>;
+    }>;
     getMetrics(): Promise<IntelliSenseMetricsResponse>;
     getDynamicStatus(): Promise<{
       totalDynamicSpecs: number;
@@ -341,6 +425,7 @@ export interface TermiPreloadApi {
       listFavorites(): Promise<{ favorites: FavoriteCommand[] }>;
       addFavorite(title: string, command: string, tags?: string[]): Promise<{ ok: boolean; favorite?: FavoriteCommand; error?: string }>;
       removeFavorite(id: string): Promise<{ ok: boolean }>;
+      listSnippets(): Promise<{ snippets: ParameterizedSnippet[] }>;
     };
     devtools: {
       getManagers(forceRefresh?: boolean): Promise<{
@@ -405,9 +490,63 @@ export interface TermiPreloadApi {
         passphrase?: string;
         approvalToken: string;
       }): Promise<{ ok: boolean; publicKeyPath?: string; error?: string }>;
+      sshSavePreview(req: {
+        host: string;
+        hostName: string;
+        user?: string;
+        port?: string;
+        identityFile?: string;
+        tag?: SshEnvTag;
+        folder?: string;
+        tmuxAttach?: boolean;
+      }): Promise<{ ok: true; challenge: ApprovalChallenge; configPath: string } | { ok: false; error: string }>;
+      sshSaveApply(req: {
+        host: string;
+        hostName: string;
+        user?: string;
+        port?: string;
+        identityFile?: string;
+        tag?: SshEnvTag;
+        folder?: string;
+        tmuxAttach?: boolean;
+        approvalToken: string;
+      }): Promise<{ ok: boolean; configPath?: string; error?: string }>;
+      sftpList(req: { target: SftpConnectionTarget; remotePath?: string; baseRoot?: string }): Promise<{
+        ok: boolean;
+        path: string;
+        entries: SftpRemoteEntry[];
+        error?: string;
+      }>;
+      sftpPreview(req: { target: SftpConnectionTarget; remotePath: string; baseRoot?: string }): Promise<{
+        ok: boolean;
+        path: string;
+        content?: string;
+        truncated?: boolean;
+        error?: string;
+      }>;
+      sftpUpload(req: { target: SftpConnectionTarget; localPath: string; remoteDir: string; baseRoot?: string }): Promise<{
+        ok: boolean;
+        remotePath?: string;
+        bytesTransferred?: number;
+        error?: string;
+      }>;
+      sftpDownload(req: {
+        target: SftpConnectionTarget;
+        remotePath: string;
+        localDir: string;
+        baseRoot?: string;
+        allowOverwrite?: boolean;
+      }): Promise<{ ok: boolean; localPath?: string; bytesTransferred?: number; error?: string }>;
       gpgOverview(): Promise<GpgOverview>;
       gpgExportPublic(fingerprint: string): Promise<{ ok: boolean; armoredPublicKey?: string; error?: string }>;
       gitInspect(cwd?: string): Promise<GitRepositoryOverview>;
+      gitDiff(cwd?: string, filePath?: string): Promise<{
+        ok: boolean;
+        repoRoot: string | null;
+        diffText: string;
+        truncated: boolean;
+        files: Array<{ code: string; filePath: string }>;
+      }>;
       gitPreviewSigning(req: {
         repoRoot: string;
         format: 'openpgp' | 'ssh';
@@ -441,6 +580,7 @@ export interface TermiPreloadApi {
       mcpPreviewRegister(req: { projectCwd: string; serverName: string; command: string; args: string[] }): Promise<
         { ok: true; challenge: ApprovalChallenge } | { ok: false; error: string }
       >;
+      mcpListTemplates(): Promise<{ templates: CuratedMcpTemplate[] }>;
       mcpApplyRegister(req: {
         projectCwd: string;
         serverName: string;
@@ -475,6 +615,28 @@ export interface TermiPreloadApi {
     audit: {
       list(): Promise<{ records: AuditRecord[] }>;
     };
+    extensions: {
+      listPacks(): Promise<{ packs: InstalledCommunityPack[] }>;
+      previewPack(rawJson: string): Promise<CommunityPackPreview>;
+      installPack(rawJson: string): Promise<{
+        ok: boolean;
+        installed?: InstalledCommunityPack;
+        errors: string[];
+        warnings: string[];
+      }>;
+      uninstallPack(id: string): Promise<{ ok: boolean; packs: InstalledCommunityPack[] }>;
+      exportPack(id: string): Promise<{ ok: boolean; json?: string; sha256?: string }>;
+      listWasmPlugins(): Promise<{ plugins: WasmPluginStatus[] }>;
+      approveWasmPlugin(pluginId: string): Promise<{ ok: boolean; plugins: WasmPluginStatus[] }>;
+      revokeWasmPlugin(pluginId: string): Promise<{ ok: boolean; plugins: WasmPluginStatus[] }>;
+      runBuiltinWasmPlugin(req: {
+        pluginId: string;
+        inputText?: string;
+        activeTabs?: number;
+        lastExitCode?: number;
+        failedBlocks?: number;
+      }): Promise<WasmExecutionResult>;
+    };
   };
 }
 
@@ -491,13 +653,31 @@ const api: TermiPreloadApi = {
     getInfo: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_INFO),
     openExternal: (url) => ipcRenderer.invoke(IPC_CHANNELS.APP_OPEN_EXTERNAL, { url }),
     readClipboard: () => ipcRenderer.invoke(IPC_CHANNELS.APP_CLIPBOARD_READ),
-    writeClipboard: (text) => ipcRenderer.invoke(IPC_CHANNELS.APP_CLIPBOARD_WRITE, { text }),
+    writeClipboard: (text, opts) =>
+      ipcRenderer.invoke(IPC_CHANNELS.APP_CLIPBOARD_WRITE, {
+        text,
+        ...(opts?.requireFocused !== undefined ? { requireFocused: opts.requireFocused } : {}),
+      }),
+    getDroppedFilePath: (file) => {
+      try {
+        return webUtils.getPathForFile(file) || '';
+      } catch {
+        return '';
+      }
+    },
     openLocalPath: (req) => ipcRenderer.invoke(IPC_CHANNELS.APP_OPEN_LOCAL_PATH, req),
     exportBuffer: (req) => ipcRenderer.invoke(IPC_CHANNELS.APP_EXPORT_BUFFER, req),
     launchElevated: (req) => ipcRenderer.invoke(IPC_CHANNELS.APP_LAUNCH_ELEVATED, req ?? {}),
     pickBackgroundImage: () => ipcRenderer.invoke(IPC_CHANNELS.APP_PICK_BACKGROUND_IMAGE),
     getBackgroundImageData: (imagePath) =>
       ipcRenderer.invoke(IPC_CHANNELS.APP_GET_BACKGROUND_IMAGE_DATA, { imagePath }),
+    getPowerState: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_POWER_STATE),
+    pickAmbientMedia: () => ipcRenderer.invoke(IPC_CHANNELS.APP_PICK_AMBIENT_MEDIA),
+    getAmbientMediaData: (mediaPath) =>
+      ipcRenderer.invoke(IPC_CHANNELS.APP_GET_AMBIENT_MEDIA_DATA, { mediaPath }),
+    onPowerStateChanged: (cb) => subscribe(IPC_CHANNELS.EVT_POWER_STATE, cb),
+    notify: (req) => ipcRenderer.invoke(IPC_CHANNELS.APP_NOTIFY, req),
+    onSystemResume: (cb) => subscribe(IPC_CHANNELS.EVT_SYSTEM_RESUME, cb),
     onSystemThemeChanged: (cb) => subscribe(IPC_CHANNELS.EVT_SYSTEM_THEME, cb),
     onCliAction: (cb) => subscribe(IPC_CHANNELS.EVT_CLI_ACTION, cb),
   },
@@ -537,6 +717,7 @@ const api: TermiPreloadApi = {
     kill: (sessionId) => ipcRenderer.invoke(IPC_CHANNELS.PTY_KILL, { sessionId }),
     ack: (sessionId, bytes) => ipcRenderer.invoke(IPC_CHANNELS.PTY_ACK, { sessionId, bytes }),
     list: () => ipcRenderer.invoke(IPC_CHANNELS.PTY_LIST),
+    reattach: (sessionId) => ipcRenderer.invoke(IPC_CHANNELS.PTY_REATTACH, { sessionId }),
     onData: (cb) => subscribe(IPC_CHANNELS.EVT_PTY_DATA, cb),
     onExit: (cb) => subscribe(IPC_CHANNELS.EVT_PTY_EXIT, cb),
     onMeta: (cb) => subscribe(IPC_CHANNELS.EVT_PTY_META, cb),
@@ -554,10 +735,15 @@ const api: TermiPreloadApi = {
     importTheme: (rawJson) => ipcRenderer.invoke(IPC_CHANNELS.THEMES_IMPORT, { rawJson }),
     exportTheme: (themeId) => ipcRenderer.invoke(IPC_CHANNELS.THEMES_EXPORT, { themeId }),
     deleteCustomTheme: (themeId) => ipcRenderer.invoke(IPC_CHANNELS.THEMES_DELETE, { themeId }),
+    exportThemePack: (themeId) => ipcRenderer.invoke(IPC_CHANNELS.THEMES_EXPORT_PACK, { themeId }),
+    importThemePack: (rawJson) => ipcRenderer.invoke(IPC_CHANNELS.THEMES_IMPORT_PACK, { rawJson }),
   },
   workspace: {
     getLayout: () => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_GET_LAYOUT),
     saveLayout: (layout) => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_SAVE_LAYOUT, layout),
+    listPresets: () => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_LIST_PRESETS),
+    savePreset: (preset) => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_SAVE_PRESET, preset),
+    deletePreset: (id) => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_DELETE_PRESET, { id }),
   },
   security: {
     getStatus: () => ipcRenderer.invoke(IPC_CHANNELS.SECURITY_GET_STATUS),
@@ -568,6 +754,7 @@ const api: TermiPreloadApi = {
   intellisense: {
     query: (req) => ipcRenderer.invoke(IPC_CHANNELS.INTELLISENSE_QUERY, req),
     clearHistory: () => ipcRenderer.invoke(IPC_CHANNELS.INTELLISENSE_CLEAR_HISTORY),
+    queryHistory: (filter) => ipcRenderer.invoke(IPC_CHANNELS.INTELLISENSE_QUERY_HISTORY, filter ?? {}),
     getMetrics: () => ipcRenderer.invoke(IPC_CHANNELS.INTELLISENSE_GET_METRICS),
     getDynamicStatus: () => ipcRenderer.invoke(IPC_CHANNELS.INTELLISENSE_DYNAMIC_STATUS),
     indexLocalSpecs: (req) => ipcRenderer.invoke(IPC_CHANNELS.INTELLISENSE_INDEX_LOCAL_SPECS, req ?? {}),
@@ -582,6 +769,7 @@ const api: TermiPreloadApi = {
       listFavorites: () => ipcRenderer.invoke('termi:eco:commands:listFavorites'),
       addFavorite: (title, command, tags) => ipcRenderer.invoke('termi:eco:commands:addFavorite', { title, command, tags }),
       removeFavorite: (id) => ipcRenderer.invoke('termi:eco:commands:removeFavorite', { id }),
+      listSnippets: () => ipcRenderer.invoke('termi:eco:commands:snippets'),
     },
     devtools: {
       getManagers: (forceRefresh) => ipcRenderer.invoke('termi:eco:devtools:managers', { forceRefresh }),
@@ -612,9 +800,16 @@ const api: TermiPreloadApi = {
       sshOverview: () => ipcRenderer.invoke('termi:eco:identity:sshOverview'),
       sshPreviewKeygen: (req) => ipcRenderer.invoke('termi:eco:identity:sshPreviewKeygen', req),
       sshExecuteKeygen: (req) => ipcRenderer.invoke('termi:eco:identity:sshExecuteKeygen', req),
+      sshSavePreview: (req) => ipcRenderer.invoke('termi:eco:identity:sshSavePreview', req),
+      sshSaveApply: (req) => ipcRenderer.invoke('termi:eco:identity:sshSaveApply', req),
+      sftpList: (req) => ipcRenderer.invoke('termi:eco:sftp:list', req),
+      sftpPreview: (req) => ipcRenderer.invoke('termi:eco:sftp:preview', req),
+      sftpUpload: (req) => ipcRenderer.invoke('termi:eco:sftp:upload', req),
+      sftpDownload: (req) => ipcRenderer.invoke('termi:eco:sftp:download', req),
       gpgOverview: () => ipcRenderer.invoke('termi:eco:identity:gpgOverview'),
       gpgExportPublic: (fingerprint) => ipcRenderer.invoke('termi:eco:identity:gpgExportPublic', { fingerprint }),
       gitInspect: (cwd) => ipcRenderer.invoke('termi:eco:identity:gitInspect', { cwd }),
+      gitDiff: (cwd, filePath) => ipcRenderer.invoke('termi:eco:identity:gitDiff', { cwd, filePath }),
       gitPreviewSigning: (req) => ipcRenderer.invoke('termi:eco:identity:gitPreviewSigning', req),
       gitApplySigning: (req) => ipcRenderer.invoke('termi:eco:identity:gitApplySigning', req),
     },
@@ -624,6 +819,7 @@ const api: TermiPreloadApi = {
       removePrompt: (id) => ipcRenderer.invoke('termi:eco:ai:removePrompt', { id }),
       draftWorkflow: (goal, cwd) => ipcRenderer.invoke('termi:eco:ai:draftWorkflow', { goal, cwd }),
       mcpPreviewRegister: (req) => ipcRenderer.invoke('termi:eco:ai:mcpPreviewRegister', req),
+      mcpListTemplates: () => ipcRenderer.invoke('termi:eco:ai:mcpTemplates'),
       mcpApplyRegister: (req) => ipcRenderer.invoke('termi:eco:ai:mcpApplyRegister', req),
       mcpPreviewProbe: (req) => ipcRenderer.invoke('termi:eco:ai:mcpPreviewProbe', req),
       mcpExecuteProbe: (req) => ipcRenderer.invoke('termi:eco:ai:mcpExecuteProbe', req),
@@ -634,6 +830,17 @@ const api: TermiPreloadApi = {
     },
     audit: {
       list: () => ipcRenderer.invoke('termi:eco:audit:list'),
+    },
+    extensions: {
+      listPacks: () => ipcRenderer.invoke('termi:eco:packs:list'),
+      previewPack: (rawJson) => ipcRenderer.invoke('termi:eco:packs:preview', { rawJson }),
+      installPack: (rawJson) => ipcRenderer.invoke('termi:eco:packs:install', { rawJson }),
+      uninstallPack: (id) => ipcRenderer.invoke('termi:eco:packs:uninstall', { id }),
+      exportPack: (id) => ipcRenderer.invoke('termi:eco:packs:export', { id }),
+      listWasmPlugins: () => ipcRenderer.invoke('termi:eco:wasm:list'),
+      approveWasmPlugin: (pluginId) => ipcRenderer.invoke('termi:eco:wasm:approve', { pluginId }),
+      revokeWasmPlugin: (pluginId) => ipcRenderer.invoke('termi:eco:wasm:revoke', { pluginId }),
+      runBuiltinWasmPlugin: (req) => ipcRenderer.invoke('termi:eco:wasm:runBuiltin', req),
     },
   },
 };

@@ -44,6 +44,8 @@ export interface ExecutionRequest {
   envOverlay?: Record<string, string>;
   /** Must match an unconsumed ApprovalChallenge token when source requires approval */
   approvalToken?: string;
+  /** Optional text piped to stdin and closed immediately */
+  stdin?: string;
   /** Read-only probes (e.g. git status, --version, winget list) explicitly marked readOnly */
   readOnly?: boolean;
 }

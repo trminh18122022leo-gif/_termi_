@@ -24,6 +24,12 @@ extraResources:
     to: icon.ico
   - from: build-resources/icon.png
     to: icon.png
+  - from: ../../resources/conpty
+    to: conpty
+    filter:
+      - "conpty.dll"
+      - "OpenConsole.exe"
+      - "VERSION.json"
 extraMetadata:
   main: dist/main/index.cjs
 win:

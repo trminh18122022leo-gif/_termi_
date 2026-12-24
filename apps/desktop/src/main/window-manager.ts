@@ -6,6 +6,7 @@ import {
   globalShortcut,
   Menu,
   nativeImage,
+  powerMonitor,
   screen,
   Tray,
   type WebContents,
@@ -60,14 +61,29 @@ function collectSessionIdsFromPaneNode(node: unknown): string[] {
   return [];
 }
 
+export interface PowerStateSnapshot {
+  onBattery: boolean;
+  systemSuspended: boolean;
+  screenLocked: boolean;
+  windowFocused: boolean;
+  windowMinimized: boolean;
+  lowMemoryMode: boolean;
+}
+
 export class WindowManager {
   private readonly windows = new Map<number, ManagedWindowEntry>();
   private readonly sessionOwners = new Map<string, number>();
   private quakeWindowId: number | null = null;
+  private quakeSlideTimer: ReturnType<typeof setTimeout> | null = null;
   private registeredQuakeHotkey: string | null = null;
   private lastFocusedWindowId: number | null = null;
   private tray: Tray | null = null;
   private isQuitting = false;
+  private onBattery = false;
+  private systemSuspended = false;
+  private screenLocked = false;
+  private powerListenersBound = false;
+  private powerCleanupFns: Array<() => void> = [];
 
   constructor(
     private readonly deps: {
@@ -78,9 +94,95 @@ export class WindowManager {
       settingsStore: SettingsStore;
       ptyService: PtyService;
       isElevated: boolean;
+      lowMemoryMode?: boolean;
       onFirstWindowReadyToShow?: (win: BrowserWindow) => void;
     }
-  ) {}
+  ) {
+    this.initPowerMonitor();
+  }
+
+  private initPowerMonitor(): void {
+    if (this.powerListenersBound) return;
+    this.powerListenersBound = true;
+    try {
+      this.onBattery =
+        typeof powerMonitor.isOnBatteryPower === 'function'
+          ? powerMonitor.isOnBatteryPower()
+          : false;
+      const onBat = () => {
+        this.onBattery = true;
+        this.emitPowerStateToAll();
+      };
+      const onAc = () => {
+        this.onBattery = false;
+        this.emitPowerStateToAll();
+      };
+      const onSusp = () => {
+        this.systemSuspended = true;
+        this.emitPowerStateToAll();
+      };
+      const onRes = () => {
+        this.systemSuspended = false;
+        this.emitPowerStateToAll();
+        for (const entry of this.windows.values()) {
+          if (!entry.win.isDestroyed() && !entry.win.webContents.isDestroyed()) {
+            entry.win.webContents.send(IPC_CHANNELS.EVT_SYSTEM_RESUME, { timestamp: Date.now() });
+          }
+        }
+      };
+      const onLock = () => {
+        this.screenLocked = true;
+        this.emitPowerStateToAll();
+      };
+      const onUnlock = () => {
+        this.screenLocked = false;
+        this.emitPowerStateToAll();
+      };
+      powerMonitor.on('on-battery', onBat);
+      powerMonitor.on('on-ac', onAc);
+      powerMonitor.on('suspend', onSusp);
+      powerMonitor.on('resume', onRes);
+      powerMonitor.on('lock-screen', onLock);
+      powerMonitor.on('unlock-screen', onUnlock);
+      this.powerCleanupFns.push(
+        () => powerMonitor.removeListener('on-battery', onBat),
+        () => powerMonitor.removeListener('on-ac', onAc),
+        () => powerMonitor.removeListener('suspend', onSusp),
+        () => powerMonitor.removeListener('resume', onRes),
+        () => powerMonitor.removeListener('lock-screen', onLock),
+        () => powerMonitor.removeListener('unlock-screen', onUnlock)
+      );
+    } catch {
+      // Headless fallback where powerMonitor is unavailable
+    }
+  }
+
+  public getPowerStateForWebContents(wc: WebContents): PowerStateSnapshot {
+    const entry = this.getEntryByWebContents(wc);
+    const win = entry && !entry.win.isDestroyed() ? entry.win : null;
+    return {
+      onBattery: this.onBattery,
+      systemSuspended: this.systemSuspended,
+      screenLocked: this.screenLocked,
+      windowFocused: win ? win.isFocused() : true,
+      windowMinimized: win ? win.isMinimized() : false,
+      lowMemoryMode: Boolean(this.deps.lowMemoryMode),
+    };
+  }
+
+  private emitPowerStateToEntry(entry: ManagedWindowEntry): void {
+    if (entry.win.isDestroyed() || entry.win.webContents.isDestroyed()) return;
+    entry.win.webContents.send(
+      IPC_CHANNELS.EVT_POWER_STATE,
+      this.getPowerStateForWebContents(entry.win.webContents)
+    );
+  }
+
+  private emitPowerStateToAll(): void {
+    for (const entry of this.windows.values()) {
+      this.emitPowerStateToEntry(entry);
+    }
+  }
 
   public isManagedWebContents(wc: WebContents): boolean {
     for (const entry of this.windows.values()) {
@@ -217,6 +319,27 @@ export class WindowManager {
       if (!entry.isQuake) {
         this.lastFocusedWindowId = entry.id;
       }
+      this.emitPowerStateToEntry(entry);
+    });
+
+    win.on('blur', () => {
+      this.emitPowerStateToEntry(entry);
+    });
+
+    win.on('minimize', () => {
+      this.emitPowerStateToEntry(entry);
+    });
+
+    win.on('restore', () => {
+      this.emitPowerStateToEntry(entry);
+    });
+
+    win.on('show', () => {
+      this.emitPowerStateToEntry(entry);
+    });
+
+    win.on('hide', () => {
+      this.emitPowerStateToEntry(entry);
     });
 
     if (isQuake) {
@@ -442,7 +565,15 @@ export class WindowManager {
     return { visible: true, windowId: created.id };
   }
 
+  private cancelQuakeSlide(): void {
+    if (this.quakeSlideTimer) {
+      clearTimeout(this.quakeSlideTimer);
+      this.quakeSlideTimer = null;
+    }
+  }
+
   private showQuakeWindow(entry: ManagedWindowEntry): void {
+    this.cancelQuakeSlide();
     const settings = this.deps.settingsStore.getSettings();
     const display =
       settings.quake.monitor === 'primary'
@@ -453,10 +584,46 @@ export class WindowManager {
       260,
       Math.round((workArea.height * settings.quake.heightPercent) / 100)
     );
-    entry.win.setBounds({ x: workArea.x, y: workArea.y, width: workArea.width, height }, false);
     entry.win.setAlwaysOnTop(settings.quake.alwaysOnTop, 'floating');
+
+    const skipAnim =
+      settings.reducedMotion ||
+      settings.performanceMode ||
+      Boolean(process.env.TERMI_USER_DATA_DIR);
+
+    if (skipAnim) {
+      entry.win.setBounds({ x: workArea.x, y: workArea.y, width: workArea.width, height }, false);
+      entry.win.show();
+      entry.win.focus();
+      return;
+    }
+
+    // Interruptible ~110ms slide-down transition (no idle timers)
+    const steps = 6;
+    const stepMs = 18;
+    const startY = workArea.y - Math.min(height, 140);
+    let step = 0;
+    entry.win.setBounds({ x: workArea.x, y: startY, width: workArea.width, height }, false);
     entry.win.show();
     entry.win.focus();
+
+    const tick = () => {
+      if (entry.win.isDestroyed() || !entry.win.isVisible()) {
+        this.quakeSlideTimer = null;
+        return;
+      }
+      step += 1;
+      const t = step / steps;
+      const eased = 1 - Math.pow(1 - t, 3);
+      const y = Math.round(startY + (workArea.y - startY) * eased);
+      entry.win.setBounds({ x: workArea.x, y, width: workArea.width, height }, false);
+      if (step < steps) {
+        this.quakeSlideTimer = setTimeout(tick, stepMs);
+      } else {
+        this.quakeSlideTimer = null;
+      }
+    };
+    this.quakeSlideTimer = setTimeout(tick, stepMs);
   }
 
   public syncQuakeGlobalShortcut(settings: UserSettings): void {
@@ -473,16 +640,22 @@ export class WindowManager {
     // Skip global shortcut registration during automated headless/isolated E2E to avoid colliding with host
     if (process.env.TERMI_USER_DATA_DIR || process.env.TERMI_HEADLESS === '1') return;
 
-    const accelerator = settings.quake.hotkey.trim();
-    try {
-      const ok = globalShortcut.register(accelerator, () => {
-        this.toggleQuakeWindow();
-      });
-      if (ok) {
-        this.registeredQuakeHotkey = accelerator;
+    const preferred = settings.quake.hotkey.trim();
+    const fallback = 'CommandOrControl+Alt+`';
+    const candidates = preferred === fallback ? [preferred] : [preferred, fallback];
+
+    for (const accelerator of candidates) {
+      try {
+        const ok = globalShortcut.register(accelerator, () => {
+          this.toggleQuakeWindow();
+        });
+        if (ok) {
+          this.registeredQuakeHotkey = accelerator;
+          break;
+        }
+      } catch {
+        // Try fallback accelerator if OS reserves or rejects preferred hotkey
       }
-    } catch {
-      // Invalid or busy accelerator; keep app resilient
     }
   }
 
@@ -685,6 +858,15 @@ export class WindowManager {
 
   public disposeAll(): void {
     this.isQuitting = true;
+    this.cancelQuakeSlide();
+    for (const cleanup of this.powerCleanupFns.splice(0)) {
+      try {
+        cleanup();
+      } catch {
+        // Ignore
+      }
+    }
+    this.powerListenersBound = false;
     if (this.tray) {
       try {
         this.tray.destroy();

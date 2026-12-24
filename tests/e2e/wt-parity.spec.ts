@@ -103,7 +103,7 @@ test.describe('Termi Windows Terminal Parity (M1–M6) Live Electron E2E', () =>
     await expect(page.locator('[data-testid="mark-mode-indicator"]')).toHaveCount(0);
 
     // Multi-Line Paste Warning Dialog triggered when pasting multi-line text
-    await activePane.click();
+    await activePane.locator('.xterm-screen').click();
     await page.evaluate(async () => {
       await window.termi.app.writeClipboard('echo line1\necho line2');
     });

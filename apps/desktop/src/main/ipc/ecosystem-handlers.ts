@@ -88,6 +88,10 @@ export function registerEcosystemIpcHandlers(deps: {
     return { ok: eco.commands.removeFavorite(req.id) };
   });
 
+  handle('termi:eco:commands:snippets', () => ({
+    snippets: eco.commands.listSnippets(),
+  }));
+
   // --- 3B: Developer Tools, Environments, Project DNA & Workspace ---
   handle('termi:eco:devtools:managers', async (_e, arg) => {
     const req = z.object({ forceRefresh: z.boolean().optional() }).parse(arg ?? {});
@@ -250,6 +254,81 @@ export function registerEcosystemIpcHandlers(deps: {
     return eco.ssh.executeApprovedKeygen(req);
   });
 
+  handle('termi:eco:identity:sshSavePreview', (_e, arg) => {
+    const req = z.object({
+      host: z.string().min(1).max(64),
+      hostName: z.string().min(1).max(256),
+      user: z.string().max(64).optional(),
+      port: z.string().max(8).optional(),
+      identityFile: z.string().max(512).optional(),
+      tag: z.enum(['prod', 'staging', 'dev', 'default']).default('default'),
+      folder: z.string().max(48).optional(),
+      tmuxAttach: z.boolean().optional(),
+    }).parse(arg);
+    return eco.ssh.createSaveSshHostApproval(req);
+  });
+
+  handle('termi:eco:identity:sshSaveApply', (_e, arg) => {
+    const req = z.object({
+      host: z.string().min(1).max(64),
+      hostName: z.string().min(1).max(256),
+      user: z.string().max(64).optional(),
+      port: z.string().max(8).optional(),
+      identityFile: z.string().max(512).optional(),
+      tag: z.enum(['prod', 'staging', 'dev', 'default']).default('default'),
+      folder: z.string().max(48).optional(),
+      tmuxAttach: z.boolean().optional(),
+      approvalToken: z.string().min(8).max(128),
+    }).parse(arg);
+    return eco.ssh.applyApprovedSaveSshHost(req);
+  });
+
+  const SftpTargetSchema = z.object({
+    host: z.string().min(1).max(256),
+    user: z.string().max(64).optional(),
+    port: z.string().max(8).optional(),
+    identityFile: z.string().max(512).optional(),
+  });
+
+  handle('termi:eco:sftp:list', (_e, arg) => {
+    const req = z.object({
+      target: SftpTargetSchema,
+      remotePath: z.string().max(1024).default('.'),
+      baseRoot: z.string().max(512).optional(),
+    }).parse(arg);
+    return eco.sftp.listRemoteDir(req);
+  });
+
+  handle('termi:eco:sftp:preview', (_e, arg) => {
+    const req = z.object({
+      target: SftpTargetSchema,
+      remotePath: z.string().min(1).max(1024),
+      baseRoot: z.string().max(512).optional(),
+    }).parse(arg);
+    return eco.sftp.previewRemoteTextFile(req);
+  });
+
+  handle('termi:eco:sftp:upload', (_e, arg) => {
+    const req = z.object({
+      target: SftpTargetSchema,
+      localPath: z.string().min(1).max(1024),
+      remoteDir: z.string().min(1).max(1024),
+      baseRoot: z.string().max(512).optional(),
+    }).parse(arg);
+    return eco.sftp.uploadFile(req);
+  });
+
+  handle('termi:eco:sftp:download', (_e, arg) => {
+    const req = z.object({
+      target: SftpTargetSchema,
+      remotePath: z.string().min(1).max(1024),
+      localDir: z.string().min(1).max(1024),
+      baseRoot: z.string().max(512).optional(),
+      allowOverwrite: z.boolean().optional(),
+    }).parse(arg);
+    return eco.sftp.downloadFile(req);
+  });
+
   handle('termi:eco:identity:gpgOverview', () => eco.gpg.getOverview());
 
   handle('termi:eco:identity:gpgExportPublic', (_e, arg) => {
@@ -260,6 +339,14 @@ export function registerEcosystemIpcHandlers(deps: {
   handle('termi:eco:identity:gitInspect', (_e, arg) => {
     const req = z.object({ cwd: z.string().max(1024).optional() }).parse(arg ?? {});
     return eco.git.inspectRepository(req.cwd || deps.defaultCwd);
+  });
+
+  handle('termi:eco:identity:gitDiff', (_e, arg) => {
+    const req = z.object({
+      cwd: z.string().max(1024).optional(),
+      filePath: z.string().max(512).optional(),
+    }).parse(arg ?? {});
+    return eco.git.getUnifiedDiff(req.cwd || deps.defaultCwd, req.filePath);
   });
 
   handle('termi:eco:identity:gitPreviewSigning', (_e, arg) => {
@@ -327,6 +414,10 @@ export function registerEcosystemIpcHandlers(deps: {
     return eco.mcp.createProjectMcpRegistrationApproval(req);
   });
 
+  handle('termi:eco:ai:mcpTemplates', () => ({
+    templates: eco.mcp.listCuratedTemplates(),
+  }));
+
   handle('termi:eco:ai:mcpApplyRegister', (_e, arg) => {
     const req = z.object({
       projectCwd: z.string().min(1).max(1024),
@@ -384,4 +475,56 @@ export function registerEcosystemIpcHandlers(deps: {
   handle('termi:eco:audit:list', () => ({
     records: eco.policy.getAuditRecords(100),
   }));
+
+  // --- Wave 4: Two-Tier Secure Extensibility (Declarative Packs + WASM Sandbox Plugins) ---
+  handle('termi:eco:packs:list', () => ({
+    packs: eco.packs.listPacks(),
+  }));
+
+  handle('termi:eco:packs:preview', (_e, arg) => {
+    const req = z.object({ rawJson: z.string().min(2).max(524_288) }).parse(arg);
+    return eco.packs.previewPack(req.rawJson);
+  });
+
+  handle('termi:eco:packs:install', (_e, arg) => {
+    const req = z.object({ rawJson: z.string().min(2).max(524_288) }).parse(arg);
+    return eco.packs.installPack(req.rawJson);
+  });
+
+  handle('termi:eco:packs:uninstall', (_e, arg) => {
+    const req = z.object({ id: z.string().min(1).max(64) }).parse(arg);
+    return eco.packs.uninstallPack(req.id);
+  });
+
+  handle('termi:eco:packs:export', (_e, arg) => {
+    const req = z.object({ id: z.string().min(1).max(64) }).parse(arg);
+    return eco.packs.exportPack(req.id);
+  });
+
+  handle('termi:eco:wasm:list', () => ({
+    plugins: eco.wasmPlugins.listPlugins(),
+  }));
+
+  handle('termi:eco:wasm:approve', (_e, arg) => {
+    const req = z.object({ pluginId: z.string().min(1).max(64) }).parse(arg);
+    return eco.wasmPlugins.approvePlugin(req.pluginId);
+  });
+
+  handle('termi:eco:wasm:revoke', (_e, arg) => {
+    const req = z.object({ pluginId: z.string().min(1).max(64) }).parse(arg);
+    return eco.wasmPlugins.revokePlugin(req.pluginId);
+  });
+
+  handle('termi:eco:wasm:runBuiltin', (_e, arg) => {
+    const req = z
+      .object({
+        pluginId: z.string().min(1).max(64),
+        inputText: z.string().max(16_384).optional(),
+        activeTabs: z.number().int().min(0).max(200).optional(),
+        lastExitCode: z.number().int().min(-128).max(255).optional(),
+        failedBlocks: z.number().int().min(0).max(200).optional(),
+      })
+      .parse(arg);
+    return eco.wasmPlugins.runBuiltinPlugin(req.pluginId, req);
+  });
 }

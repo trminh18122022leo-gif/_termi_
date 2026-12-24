@@ -1,6 +1,6 @@
 # THIRD_PARTY_NOTICES.md — Termi Third-Party Software & License Notices
 
-Generated from the actual locked dependency tree in `node_modules/.pnpm` (471 resolved packages; see `reports/sbom.cdx.json` for the complete CycloneDX 1.5 SBOM).
+Generated from the actual locked dependency tree in `node_modules/.pnpm` (422 resolved packages; see `reports/sbom.cdx.json` for the complete CycloneDX 1.5 SBOM).
 
 ## 1. Direct Runtime Dependencies (`@termi/desktop`)
 
@@ -17,11 +17,11 @@ Generated from the actual locked dependency tree in `node_modules/.pnpm` (471 re
 | `@xterm/addon-web-links` | `0.12.0` | `MIT` |
 | `@xterm/addon-webgl` | `0.19.0` | `MIT` |
 | `@xterm/xterm` | `6.0.0` | `MIT` |
+| `ghostty-web` | `0.4.0` | `MIT` |
 | `lucide-react` | `0.511.0` | `ISC` |
 | `node-pty` | `1.1.0` | `MIT` |
 | `react-dom` | `19.1.0` | `MIT` |
 | `react` | `19.1.0` | `MIT` |
-| `zod` | `3.25.32` | `MIT` |
 | `zod` | `4.6.7` | `MIT` |
 | `zustand` | `5.0.5` | `MIT` |
 
@@ -29,12 +29,12 @@ Generated from the actual locked dependency tree in `node_modules/.pnpm` (471 re
 
 | License Identifier | Package Count |
 | :--- | :--- |
-| `MIT` | 389 |
+| `MIT` | 341 |
 | `ISC` | 38 |
 | `Apache-2.0` | 12 |
 | `BSD-3-Clause` | 10 |
 | `BlueOak-1.0.0` | 9 |
-| `BSD-2-Clause` | 6 |
+| `BSD-2-Clause` | 5 |
 | `Python-2.0` | 1 |
 | `CC-BY-4.0` | 1 |
 | `WTFPL OR ISC` | 1 |

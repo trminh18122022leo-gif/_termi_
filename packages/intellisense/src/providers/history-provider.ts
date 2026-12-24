@@ -8,6 +8,9 @@ export interface HistoryEntry {
   cwd?: string;
   lastUsedAt: number;
   count: number;
+  exitCode?: number | null;
+  durationMs?: number;
+  shellKind?: string;
 }
 
 const MAX_HISTORY_ENTRIES = 400;
@@ -54,6 +57,9 @@ export class LocalHistoryProvider implements CompletionProvider {
             cwd: typeof item.cwd === 'string' ? item.cwd : undefined,
             lastUsedAt: typeof item.lastUsedAt === 'number' ? item.lastUsedAt : Date.now(),
             count: typeof item.count === 'number' ? item.count : 1,
+            exitCode: typeof item.exitCode === 'number' ? item.exitCode : item.exitCode === null ? null : undefined,
+            durationMs: typeof item.durationMs === 'number' ? item.durationMs : undefined,
+            shellKind: typeof item.shellKind === 'string' ? item.shellKind : undefined,
           });
         }
       }
@@ -75,7 +81,11 @@ export class LocalHistoryProvider implements CompletionProvider {
     }
   }
 
-  public recordCommand(rawCommand: string, cwd?: string): boolean {
+  public recordCommand(
+    rawCommand: string,
+    cwd?: string,
+    meta?: { exitCode?: number | null; durationMs?: number; shellKind?: string }
+  ): boolean {
     const trimmed = sanitizeSuggestionText(rawCommand).trim();
     if (trimmed.length < 2 || trimmed.length > 300) return false;
     if (isSensitiveCommandLine(trimmed)) return false;
@@ -89,6 +99,9 @@ export class LocalHistoryProvider implements CompletionProvider {
         cwd: cwd ?? existing.cwd,
         lastUsedAt: Date.now(),
         count: existing.count + 1,
+        exitCode: meta?.exitCode !== undefined ? meta.exitCode : existing.exitCode,
+        durationMs: meta?.durationMs !== undefined ? meta.durationMs : existing.durationMs,
+        shellKind: meta?.shellKind ?? existing.shellKind,
       });
     } else {
       this.entries.unshift({
@@ -96,6 +109,9 @@ export class LocalHistoryProvider implements CompletionProvider {
         cwd,
         lastUsedAt: Date.now(),
         count: 1,
+        exitCode: meta?.exitCode,
+        durationMs: meta?.durationMs,
+        shellKind: meta?.shellKind,
       });
       if (this.entries.length > MAX_HISTORY_ENTRIES) {
         this.entries.length = MAX_HISTORY_ENTRIES;
@@ -104,6 +120,35 @@ export class LocalHistoryProvider implements CompletionProvider {
 
     this.persistToDisk();
     return true;
+  }
+
+  public queryHistory(filter?: {
+    query?: string;
+    cwd?: string;
+    status?: 'all' | 'success' | 'failed';
+    minDurationMs?: number;
+    limit?: number;
+  }): HistoryEntry[] {
+    const q = (filter?.query ?? '').trim().toLowerCase();
+    const cwdFilter = (filter?.cwd ?? '').trim().toLowerCase();
+    const status = filter?.status ?? 'all';
+    const minDur = filter?.minDurationMs ?? 0;
+    const limit = Math.max(1, Math.min(200, filter?.limit ?? 80));
+
+    const results: HistoryEntry[] = [];
+    for (const entry of this.entries) {
+      if (isSensitiveCommandLine(entry.command)) continue;
+      if (q && !entry.command.toLowerCase().includes(q)) continue;
+      if (cwdFilter && !(entry.cwd ?? '').toLowerCase().includes(cwdFilter)) continue;
+      if (status === 'success' && entry.exitCode !== 0) continue;
+      if (status === 'failed' && (entry.exitCode === null || entry.exitCode === undefined || entry.exitCode === 0)) {
+        continue;
+      }
+      if (minDur > 0 && (entry.durationMs === undefined || entry.durationMs < minDur)) continue;
+      results.push({ ...entry });
+      if (results.length >= limit) break;
+    }
+    return results;
   }
 
   public clearHistory(): void {

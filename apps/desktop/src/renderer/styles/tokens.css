@@ -65,10 +65,23 @@
 }
 
 :root[data-reduced-motion='true'],
-:root[data-performance-mode='true'] {
+:root[data-performance-mode='true'],
+:root[data-motion-level='off'] {
   --dur-fast: 0ms;
   --dur-medium: 0ms;
   --dur-slow: 0ms;
+}
+
+:root[data-ui-density='compact'] {
+  --titlebar-height: 34px;
+  --statusbar-height: 22px;
+  --sidebar-width: 196px;
+}
+
+:root[data-ui-density='spacious'] {
+  --titlebar-height: 46px;
+  --statusbar-height: 30px;
+  --sidebar-width: 248px;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -31,6 +31,8 @@ const startupTimings: StartupTimings = {
 
 const isLowMemoryMode =
   process.argv.includes('--termi-low-memory') || process.env.TERMI_LOW_MEMORY === '1';
+const isWasmEngineMode =
+  process.argv.includes('--termi-wasm-engine') || process.env.TERMI_WASM_ENGINE === '1';
 
 // Allow isolated userData directory during automated E2E tests without touching real user state
 if (process.env.TERMI_USER_DATA_DIR) {
@@ -93,6 +95,11 @@ async function bootstrap(): Promise<void> {
       retroEffect: false,
       terminal: { rendererPreference: 'dom', scrollback: 1000 },
     });
+  } else if (isWasmEngineMode) {
+    settingsStore.updateSettings({
+      performanceMode: false,
+      terminal: { rendererPreference: 'wasm' },
+    });
   }
   const settings = settingsStore.getSettings();
 
@@ -128,6 +135,9 @@ async function bootstrap(): Promise<void> {
       intellisense?.historyProvider.recordCommand(commandLine, cwd);
       ecosystem?.workflows.onTerminalCommandExecuted(commandLine, cwd);
     },
+    onCommandCompleted: ({ commandLine, cwd, exitCode, durationMs }) => {
+      intellisense?.historyProvider.recordCommand(commandLine, cwd, { exitCode, durationMs });
+    },
     onContextInvalidated: (cwd) => {
       intellisense?.gitProvider.invalidateCache(cwd);
       intellisense?.projectProvider.invalidateCache(cwd);
@@ -147,6 +157,7 @@ async function bootstrap(): Promise<void> {
     settingsStore,
     ptyService,
     isElevated: isElevatedInstance,
+    lowMemoryMode: isLowMemoryMode,
     onFirstWindowReadyToShow: () => {
       startupTimings.windowReadyToShowMs = Date.now() - processStartMs;
 

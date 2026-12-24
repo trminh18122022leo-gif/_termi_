@@ -1,10 +1,13 @@
 import React from 'react';
-import { CheckCircle2, Cpu, Download, Folder, Loader2, Lock, ShieldCheck, Terminal, XCircle } from 'lucide-react';
+import { CheckCircle2, Cpu, Download, Folder, Layers, Leaf, Loader2, Lock, ShieldAlert, ShieldCheck, Terminal, XCircle } from 'lucide-react';
+import { classifySessionContext } from '@termi/shared';
 import { useTermiStore } from '../store/useTermiStore.js';
 import { useI18n } from '../i18n/messages.js';
 
 export const StatusBar: React.FC = () => {
   const settings = useTermiStore((s) => s.settings);
+  const isElevated = useTermiStore((s) => s.isElevated);
+  const hibernated = useTermiStore((s) => s.hibernation.hibernated);
   const activeSession = useTermiStore((s) => s.getActiveSession());
   const activeActivity = useTermiStore((s) =>
     activeSession ? s.sessionActivity[activeSession.sessionId] : undefined
@@ -12,9 +15,29 @@ export const StatusBar: React.FC = () => {
   const activeTheme = useTermiStore((s) => s.getActiveTheme());
   const rendererEngines = useTermiStore((s) => s.rendererEngines);
   const setSettingsOpen = useTermiStore((s) => s.setSettingsOpen);
+  const paneBlockMode = useTermiStore((s) =>
+    activeSession ? s.paneBlockMode[activeSession.sessionId] : undefined
+  );
+  const togglePaneBlockMode = useTermiStore((s) => s.togglePaneBlockMode);
   const t = useI18n();
 
-  if (settings.focusMode) return null;
+  if (settings.focusMode || settings.ambient?.zenMode) return null;
+
+  const sessionContext =
+    settings.ambient?.contextTinting !== false && activeSession
+      ? classifySessionContext({
+          isElevated,
+          sshHostTag: activeSession.sshContext?.tag,
+          shellKind: activeSession.shellKind,
+          title: activeSession.title,
+          cwd: activeSession.cwd,
+          activeCommand: activeActivity?.commandPreview,
+        })
+      : { kind: 'default' as const, label: '' };
+  const tier3Configured =
+    (settings.ambient?.cursorTrail ?? 'off') !== 'off' ||
+    (settings.ambient?.backdrop?.type ?? 'none') !== 'none' ||
+    Boolean(settings.retroEffect);
 
   const engine = activeSession ? rendererEngines[activeSession.sessionId] ?? 'dom' : 'dom';
 
@@ -89,11 +112,37 @@ export const StatusBar: React.FC = () => {
       </div>
 
       <div className="termi-statusbar-group">
+        {sessionContext.kind !== 'default' && sessionContext.label && (
+          <span
+            className={`termi-badge ${sessionContext.kind === 'prod' || sessionContext.kind === 'admin' ? 'is-error' : sessionContext.kind === 'staging' ? 'is-warning' : ''}`}
+            data-testid="status-context-tint"
+          >
+            <ShieldAlert size={10} /> [{sessionContext.label}]
+          </span>
+        )}
+
+        {hibernated && tier3Configured && (
+          <span className="termi-badge" data-testid="status-hibernated" title="Tier 3 motion/ambient effects paused to save battery & GPU">
+            <Leaf size={10} /> Eco · Paused
+          </span>
+        )}
+
         {!settings.cleanMode && activeSession && (
           <>
             <span className="termi-status-item" data-testid="status-dimensions">
               {activeSession.cols}×{activeSession.rows}
             </span>
+
+            <button
+              type="button"
+              className={`termi-badge ${(paneBlockMode ?? settings.terminal.defaultTerminalMode === 'blocks') ? 'is-success' : ''}`}
+              title="Toggle Command Blocks / Classic Stream"
+              data-testid="btn-toggle-block-mode"
+              onClick={() => togglePaneBlockMode(activeSession.sessionId)}
+            >
+              <Layers size={10} />
+              {(paneBlockMode ?? settings.terminal.defaultTerminalMode === 'blocks') ? 'Blocks' : 'Stream'}
+            </button>
 
             <button
               type="button"
@@ -114,7 +163,7 @@ export const StatusBar: React.FC = () => {
               onClick={() => setSettingsOpen(true, 'terminal')}
             >
               <Cpu size={10} />
-              {engine === 'webgl' ? 'WebGL2' : 'DOM'}
+              {engine === 'wasm' ? 'WASM (Ghostty)' : engine === 'webgl' ? 'WebGL2' : 'DOM'}
             </button>
           </>
         )}

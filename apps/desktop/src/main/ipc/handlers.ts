@@ -1,29 +1,36 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { app, clipboard, dialog, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent } from 'electron';
+import { app, clipboard, dialog, ipcMain, nativeTheme, Notification, shell, type IpcMainInvokeEvent } from 'electron';
+import { z } from 'zod';
 import {
+  AmbientMediaReadSchema,
+  AppNotifyRequestSchema,
   BackgroundImageReadSchema,
   ClipboardWriteSchema,
   DynamicSpecIndexRequestSchema,
   evaluateUpdateIntegrityPolicy,
   ExportBufferSchema,
   IPC_CHANNELS,
+  IntelliSenseQueryHistorySchema,
   IntelliSenseQueryRequestSchema,
   LaunchElevatedRequestSchema,
   OpenExternalUrlSchema,
   OpenLocalPathSchema,
   PartialUserSettingsSchema,
   PersistedWorkspaceLayoutSchema,
+  ProjectWorkspacePresetSchema,
   PtyAckRequestSchema,
   PtyCreateRequestSchema,
   PtyKillRequestSchema,
+  PtyReattachRequestSchema,
   PtyResizeRequestSchema,
   PtyWriteRequestSchema,
   RawSettingsJsonSaveSchema,
   SignedSpecBundleSyncSchema,
   ThemeIdRequestSchema,
   ThemeImportRequestSchema,
+  ThemePackImportSchema,
   validateSafeExternalUrl,
   WindowCreateRequestSchema,
   WindowProgressRequestSchema,
@@ -69,7 +76,13 @@ const ALLOWED_BG_IMAGE_EXTS: Record<string, string> = {
   '.gif': 'image/gif',
 };
 
+const ALLOWED_AMBIENT_VIDEO_EXTS: Record<string, string> = {
+  '.webm': 'video/webm',
+  '.mp4': 'video/mp4',
+};
+
 const MAX_BG_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_AMBIENT_VIDEO_BYTES = 12 * 1024 * 1024;
 
 export function registerIpcHandlers(deps: {
   windowManager: WindowManager;
@@ -144,8 +157,14 @@ export function registerIpcHandlers(deps: {
     text: clipboard.readText().slice(0, 262_144),
   }));
 
-  handle(IPC_CHANNELS.APP_CLIPBOARD_WRITE, (_event, rawArg) => {
-    const { text } = ClipboardWriteSchema.parse(rawArg);
+  handle(IPC_CHANNELS.APP_CLIPBOARD_WRITE, (event, rawArg) => {
+    const { text, requireFocused } = ClipboardWriteSchema.parse(rawArg);
+    if (requireFocused) {
+      const entry = deps.windowManager.getEntryByWebContents(event.sender);
+      if (!entry || entry.win.isDestroyed() || !entry.win.isFocused()) {
+        return { ok: false, reason: 'osc52-write-requires-focus' };
+      }
+    }
     clipboard.writeText(text);
     return { ok: true };
   });
@@ -233,6 +252,80 @@ export function registerIpcHandlers(deps: {
     }
     const data = fs.readFileSync(resolved).toString('base64');
     return { ok: true, dataUrl: `data:${mime};base64,${data}` };
+  });
+
+  handle(IPC_CHANNELS.APP_GET_POWER_STATE, (event) => {
+    return deps.windowManager.getPowerStateForWebContents(event.sender);
+  });
+
+  handle(IPC_CHANNELS.APP_NOTIFY, (_event, rawArg) => {
+    const req = AppNotifyRequestSchema.parse(rawArg);
+    const settings = deps.settingsStore.getSettings();
+    if (!settings.terminal.aiAgentNotifications) {
+      return { ok: true, shown: false, suppressedReason: 'disabled-by-setting' };
+    }
+    if (process.env.TERMI_USER_DATA_DIR || process.env.TERMI_HEADLESS === '1') {
+      return { ok: true, shown: false, suppressedReason: 'headless-test' };
+    }
+    try {
+      if (Notification.isSupported()) {
+        const n = new Notification({ title: req.title, body: req.body, silent: false });
+        n.show();
+        return { ok: true, shown: true };
+      }
+      return { ok: true, shown: false, suppressedReason: 'unsupported' };
+    } catch {
+      return { ok: false, shown: false, suppressedReason: 'error' };
+    }
+  });
+
+  handle(IPC_CHANNELS.APP_PICK_AMBIENT_MEDIA, async (event) => {
+    const entry = deps.windowManager.getEntryByWebContents(event.sender);
+    const result = await dialog.showOpenDialog(entry?.win ?? undefined as never, {
+      title: 'Select Ambient Backdrop (Image or Muted Video)',
+      properties: ['openFile'],
+      filters: [
+        { name: 'Images & Videos', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'webm', 'mp4'] },
+        { name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] },
+        { name: 'Videos (MP4/WebM)', extensions: ['webm', 'mp4'] },
+      ],
+    });
+    if (result.canceled || !result.filePaths[0]) {
+      return { ok: false, canceled: true };
+    }
+    const picked = result.filePaths[0];
+    const ext = path.extname(picked).toLowerCase();
+    const kind = ext in ALLOWED_AMBIENT_VIDEO_EXTS ? 'video' : ext in ALLOWED_BG_IMAGE_EXTS ? 'image' : null;
+    if (!kind) {
+      return { ok: false, error: 'Unsupported media format.' };
+    }
+    return { ok: true, filePath: picked, kind };
+  });
+
+  handle(IPC_CHANNELS.APP_GET_AMBIENT_MEDIA_DATA, (_event, rawArg) => {
+    const { mediaPath } = AmbientMediaReadSchema.parse(rawArg);
+    const resolved = path.resolve(mediaPath);
+    const ext = path.extname(resolved).toLowerCase();
+    const videoMime = ALLOWED_AMBIENT_VIDEO_EXTS[ext];
+    const imageMime = ALLOWED_BG_IMAGE_EXTS[ext];
+    const kind: 'video' | 'image' | null = videoMime ? 'video' : imageMime ? 'image' : null;
+    const mime = videoMime || imageMime;
+    if (!kind || !mime) {
+      return { ok: false, error: 'Unsupported media format. Only PNG/JPG/WEBP/GIF/WEBM/MP4 allowed.' };
+    }
+    if (!fs.existsSync(resolved)) {
+      return { ok: false, error: 'Media file not found on disk.' };
+    }
+    const stat = fs.statSync(resolved);
+    const limit = kind === 'video' ? MAX_AMBIENT_VIDEO_BYTES : MAX_BG_IMAGE_BYTES;
+    if (!stat.isFile() || stat.size > limit) {
+      return {
+        ok: false,
+        error: `Media file exceeds ${Math.round(limit / (1024 * 1024))} MB safety limit.`,
+      };
+    }
+    const base64 = fs.readFileSync(resolved).toString('base64');
+    return { ok: true, kind, mime, base64 };
   });
 
   // --- Window Management (Multi-Window, Quake, Taskbar Progress, Tab Transfer) ---
@@ -412,6 +505,7 @@ export function registerIpcHandlers(deps: {
       shellIntegration: req.shellIntegration ?? settings.terminal.shellIntegrationEnabled,
       deepPsReadLineSync: settings.terminal.deepPsReadLineSync,
       command: req.command,
+      sshContext: req.sshContext,
     });
 
     const ownerEntry = deps.windowManager.getEntryByWebContents(event.sender);
@@ -447,6 +541,17 @@ export function registerIpcHandlers(deps: {
   handle(IPC_CHANNELS.PTY_LIST, () => ({
     sessions: deps.ptyService.listSessions(),
   }));
+
+  handle(IPC_CHANNELS.PTY_REATTACH, (event, rawArg) => {
+    const { sessionId } = PtyReattachRequestSchema.parse(rawArg);
+    const snap = deps.ptyService.getReattachSnapshot(sessionId);
+    if (!snap) return { ok: false };
+    const entry = deps.windowManager.getEntryByWebContents(event.sender);
+    if (entry) {
+      deps.windowManager.assignSessionOwner(sessionId, entry.id);
+    }
+    return { ok: true, session: snap.session, replayBase64: snap.replayBase64 };
+  });
 
   // --- Settings & Raw JSON Editor ---
   handle(IPC_CHANNELS.SETTINGS_GET, () => ({
@@ -499,6 +604,17 @@ export function registerIpcHandlers(deps: {
     return { ok: deps.settingsStore.deleteCustomTheme(themeId) };
   });
 
+  handle(IPC_CHANNELS.THEMES_EXPORT_PACK, (_event, rawArg) => {
+    const { themeId } = ThemeIdRequestSchema.parse(rawArg);
+    const json = deps.settingsStore.exportThemePack(themeId);
+    return { ok: Boolean(json), json };
+  });
+
+  handle(IPC_CHANNELS.THEMES_IMPORT_PACK, (_event, rawArg) => {
+    const { rawJson } = ThemePackImportSchema.parse(rawArg);
+    return deps.settingsStore.importThemePack(rawJson);
+  });
+
   handle(IPC_CHANNELS.WORKSPACE_GET_LAYOUT, () => ({
     layout: deps.settingsStore.getWorkspaceLayout(),
   }));
@@ -507,6 +623,20 @@ export function registerIpcHandlers(deps: {
     const layout = PersistedWorkspaceLayoutSchema.parse(rawArg) as PersistedWorkspaceLayout;
     deps.settingsStore.saveWorkspaceLayout(layout);
     return { ok: true };
+  });
+
+  handle(IPC_CHANNELS.WORKSPACE_LIST_PRESETS, () => ({
+    presets: deps.settingsStore.listWorkspacePresets(),
+  }));
+
+  handle(IPC_CHANNELS.WORKSPACE_SAVE_PRESET, (_event, rawArg) => {
+    const preset = ProjectWorkspacePresetSchema.parse(rawArg);
+    return { ok: true, presets: deps.settingsStore.saveWorkspacePreset(preset) };
+  });
+
+  handle(IPC_CHANNELS.WORKSPACE_DELETE_PRESET, (_event, rawArg) => {
+    const { id } = z.object({ id: z.string().min(1).max(80) }).parse(rawArg);
+    return { ok: true, presets: deps.settingsStore.deleteWorkspacePreset(id) };
   });
 
   handle(IPC_CHANNELS.SECURITY_GET_STATUS, () => {
@@ -613,6 +743,11 @@ export function registerIpcHandlers(deps: {
     return { ok: true, entryCount: 0 };
   });
 
+  handle(IPC_CHANNELS.INTELLISENSE_QUERY_HISTORY, (_event, rawArg) => {
+    const filter = IntelliSenseQueryHistorySchema.parse(rawArg ?? {});
+    return { entries: deps.intellisense.historyProvider.queryHistory(filter) };
+  });
+
   handle(IPC_CHANNELS.INTELLISENSE_GET_METRICS, () => ({
     ...deps.intellisense.engine.getMetrics(),
     historyEntryCount: deps.intellisense.historyProvider.getEntryCount(),
@@ -661,7 +796,10 @@ export function registerIpcHandlers(deps: {
 
   handle(IPC_CHANNELS.INTELLISENSE_SYNC_SPEC_BUNDLE, async (_event, rawArg) => {
     const req = SignedSpecBundleSyncSchema.parse(rawArg);
-    const res = await deps.intellisense.dynamicSpecProvider.syncSignedSpecBundle(req);
+    const res = await deps.intellisense.dynamicSpecProvider.syncSignedSpecBundle({
+      ...req,
+      allowLoopbackHttp: false,
+    });
     if (res.ok) {
       deps.ecosystem.commands.mergeDynamicSpecs(
         deps.intellisense.dynamicSpecProvider.getDynamicSpecs()

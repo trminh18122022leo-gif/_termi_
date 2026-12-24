@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import esbuild from 'esbuild';
+import { syncConptyToNodePty } from '../../../scripts/sync-conpty.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
@@ -46,6 +47,9 @@ async function build() {
       logLevel: 'info',
     }),
   ]);
+
+  // Sync verified bundled ConPTY v1.25+ into node-pty on Windows so runtime loads v1.25+
+  syncConptyToNodePty(path.resolve(rootDir, '..', '..'));
 
   // Copy shell integration helper scripts (session-only, never modifies user profiles)
   const srcScripts = path.join(rootDir, 'resources', 'shell-integration');

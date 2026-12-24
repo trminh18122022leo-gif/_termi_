@@ -34,6 +34,9 @@ export const TitleBar: React.FC = () => {
   const sessions = useTermiStore((s) => s.sessions);
   const profiles = useTermiStore((s) => s.profiles);
   const settings = useTermiStore((s) => s.settings);
+  const tabAttention = useTermiStore((s) => s.tabAttention);
+  const agentSessions = useTermiStore((s) => s.agentSessions);
+  const isVerticalTabs = settings.ambient?.tabLayout === 'vertical';
 
   const createTab = useTermiStore((s) => s.createTab);
   const closeTab = useTermiStore((s) => s.closeTab);
@@ -117,7 +120,12 @@ export const TitleBar: React.FC = () => {
           )}
         </div>
 
-        <div className="termi-tabstrip" role="tablist" aria-label="Terminal Tabs">
+        <div
+          className="termi-tabstrip"
+          role="tablist"
+          aria-label="Terminal Tabs"
+          style={isVerticalTabs ? { visibility: 'hidden', pointerEvents: 'none' } : undefined}
+        >
           {tabs.map((tab, tabIdx) => {
             const isActive = tab.id === activeTabId;
             const leaves = collectLeafPanes(tab.root);
@@ -192,8 +200,9 @@ export const TitleBar: React.FC = () => {
                 }}
               >
                 <span
-                  className={`termi-tab-dot ${isTabRunning ? 'is-running' : hasError ? 'is-error' : ''}`}
-                  style={tab.tabColor && !hasError && !isTabRunning ? { background: tab.tabColor } : undefined}
+                  className={`termi-tab-dot ${isTabRunning ? 'is-running' : tabAttention[tab.id] ? 'is-attention' : hasError ? 'is-error' : ''}`}
+                  data-testid={tabAttention[tab.id] ? 'tab-attention-dot' : undefined}
+                  style={tab.tabColor && !hasError && !isTabRunning && !tabAttention[tab.id] ? { background: tab.tabColor } : undefined}
                 />
                 {renamingTabId === tab.id ? (
                   <input
@@ -218,6 +227,16 @@ export const TitleBar: React.FC = () => {
                   <span className="termi-tab-title">
                     {tab.title}
                     {leaves.length > 1 ? ` (${leaves.length})` : ''}
+                  </span>
+                )}
+                {leaves.some((l) => agentSessions[l.sessionId]?.state === 'waiting-approval') && (
+                  <span className="termi-badge is-warning" style={{ fontSize: 9, padding: '1px 4px' }}>
+                    WAIT
+                  </span>
+                )}
+                {leaves.some((l) => sessions[l.sessionId]?.sshContext?.connectionState === 'reconnecting') && (
+                  <span className="termi-badge is-warning" style={{ fontSize: 9, padding: '1px 4px' }}>
+                    SSH…
                   </span>
                 )}
                 {tab.broadcastInput && (

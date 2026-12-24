@@ -10,7 +10,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
 if (-not $InstallerPath) {
-  $InstallerPath = Join-Path $RepoRoot "release\Termi-0.1.0-win-x64-setup-unsigned-rc.exe"
+  $InstallerPath = Join-Path $RepoRoot "release\Termi-0.2.0-win-x64-setup-unsigned-rc.exe"
 }
 if (-not $ChecksumsPath) {
   $ChecksumsPath = Join-Path $RepoRoot "release\SHA256SUMS.txt"

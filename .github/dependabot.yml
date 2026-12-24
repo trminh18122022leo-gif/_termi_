@@ -30,6 +30,7 @@ updates:
           - "zod"
           - "node-pty"
           - "@xterm/*"
+          - "ghostty-web"
       ui-and-tooling:
         patterns:
           - "@radix-ui/*"

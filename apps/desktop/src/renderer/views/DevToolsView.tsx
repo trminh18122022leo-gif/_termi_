@@ -7,13 +7,19 @@ import {
   Download,
   FileCode2,
   Folder,
+  FolderSync,
   GitBranch,
   KeyRound,
   Package,
+  Play,
+  Plus,
   RefreshCw,
   Search,
   Shield,
+  Terminal,
+  Trash2,
 } from 'lucide-react';
+import type { SshEnvTag } from '@termi/shared';
 import type {
   ApprovalChallenge,
   GitRepositoryOverview,
@@ -35,6 +41,14 @@ import { useTermiStore } from '../store/useTermiStore.js';
 export const DevToolsView: React.FC = () => {
   const activeSession = useTermiStore((s) => s.getActiveSession());
   const insertCommandIntoTerminal = useTermiStore((s) => s.insertCommandIntoTerminal);
+  const workspacePresets = useTermiStore((s) => s.workspacePresets);
+  const loadWorkspacePresets = useTermiStore((s) => s.loadWorkspacePresets);
+  const saveCurrentWorkspacePreset = useTermiStore((s) => s.saveCurrentWorkspacePreset);
+  const deleteWorkspacePreset = useTermiStore((s) => s.deleteWorkspacePreset);
+  const launchWorkspacePreset = useTermiStore((s) => s.launchWorkspacePreset);
+  const launchSshHost = useTermiStore((s) => s.launchSshHost);
+  const setSftpDrawerSessionId = useTermiStore((s) => s.setSftpDrawerSessionId);
+  const setActiveView = useTermiStore((s) => s.setActiveView);
   const cwd = activeSession?.cwd || '';
 
   const [subTab, setSubTab] = useState<'env' | 'store' | 'workspace' | 'git' | 'identity'>('env');
@@ -71,6 +85,20 @@ export const DevToolsView: React.FC = () => {
   const [sshInfo, setSshInfo] = useState<SshOverview | null>(null);
   const [gpgInfo, setGpgInfo] = useState<GpgOverview | null>(null);
 
+  // Wave 3: Workspace Presets & SSH Host Manager
+  const [presetName, setPresetName] = useState('');
+  const [presetCmd, setPresetCmd] = useState('');
+  const [sshFormOpen, setSshFormOpen] = useState(false);
+  const [sshAlias, setSshAlias] = useState('');
+  const [sshHostName, setSshHostName] = useState('');
+  const [sshUser, setSshUser] = useState('');
+  const [sshPort, setSshPort] = useState('22');
+  const [sshTag, setSshTag] = useState<SshEnvTag>('dev');
+  const [sshFolder, setSshFolder] = useState('');
+  const [sshTmux, setSshTmux] = useState(false);
+  const [sshSaveChallenge, setSshSaveChallenge] = useState<ApprovalChallenge | null>(null);
+  const [sshHostFeedback, setSshHostFeedback] = useState<string | null>(null);
+
   const loadEnv = async (force = false) => {
     const res = await window.termi.ecosystem.devtools.getEnvironments(cwd, force);
     setRuntimes(res.runtimes);
@@ -98,6 +126,7 @@ export const DevToolsView: React.FC = () => {
     }
     if (portRes.ok) setPorts(portRes.ports);
     if (procRes.ok) setProcesses(procRes.processes);
+    void loadWorkspacePresets();
   };
 
   const loadGit = async () => {
@@ -457,6 +486,67 @@ export const DevToolsView: React.FC = () => {
                 </div>
               )}
 
+              <div className="termi-info-card" data-testid="workspace-presets-panel">
+                <strong>Project Workspace Presets ({workspacePresets.length})</strong>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <input
+                    type="text"
+                    className="termi-input"
+                    style={{ flex: 1, minWidth: 140 }}
+                    placeholder="Preset name (e.g. API Stack)"
+                    value={presetName}
+                    onChange={(e) => setPresetName(e.target.value)}
+                  />
+                  <input
+                    type="text"
+                    className="termi-input"
+                    style={{ flex: 1, minWidth: 160, fontFamily: 'var(--termi-font-mono)' }}
+                    placeholder="Optional startup cmd (approval gated)"
+                    value={presetCmd}
+                    onChange={(e) => setPresetCmd(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="termi-btn-secondary"
+                    disabled={!presetName.trim()}
+                    onClick={async () => {
+                      await saveCurrentWorkspacePreset(presetName, presetCmd || undefined);
+                      setPresetName('');
+                      setPresetCmd('');
+                    }}
+                  >
+                    Save Layout
+                  </button>
+                </div>
+                {workspacePresets.map((preset) => (
+                  <div key={preset.id} className="termi-setting-row">
+                    <div className="termi-setting-row-text">
+                      <span className="termi-setting-label">{preset.name}</span>
+                      <span className="termi-muted-sm">
+                        {preset.tabs.length} tab(s) · {preset.projectDir}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button
+                        type="button"
+                        className="termi-btn-secondary"
+                        onClick={() => void launchWorkspacePreset(preset.id, false)}
+                      >
+                        <Play size={11} /> Launch
+                      </button>
+                      <button
+                        type="button"
+                        className="termi-icon-btn"
+                        aria-label="Delete preset"
+                        onClick={() => void deleteWorkspacePreset(preset.id)}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
               <div className="termi-info-card">
                 <strong>Listening TCP Ports ({ports.length})</strong>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
@@ -547,18 +637,232 @@ export const DevToolsView: React.FC = () => {
       {subTab === 'identity' && (
         <div className="termi-detail-stack" data-testid="devtools-identity-panel">
           {sshInfo && (
-            <div className="termi-info-card">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div className="termi-info-card" data-testid="ssh-host-manager">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
                 <strong style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <Shield size={14} /> OpenSSH ({sshInfo.environmentScope})
+                  <Shield size={14} /> SSH Host Manager & OpenSSH ({sshInfo.environmentScope})
                 </strong>
-                <span className={`termi-badge ${sshInfo.sshInstalled ? 'is-success' : ''}`}>
-                  {sshInfo.sshVersion ?? 'Not found'}
-                </span>
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className="termi-btn-secondary"
+                    style={{ height: 24, padding: '0 8px' }}
+                    data-testid="btn-ssh-add-host"
+                    onClick={() => {
+                      setSshFormOpen((v) => !v);
+                      setSshSaveChallenge(null);
+                      setSshHostFeedback(null);
+                    }}
+                  >
+                    <Plus size={11} /> Add Host
+                  </button>
+                  <span className={`termi-badge ${sshInfo.sshInstalled ? 'is-success' : ''}`}>
+                    {sshInfo.sshVersion ?? 'Not found'}
+                  </span>
+                </div>
               </div>
               <div className="termi-muted-sm">
                 ssh-agent: {sshInfo.agentAvailable ? `Active (${sshInfo.agentLoadedFingerprints.length} loaded)` : 'Unavailable'} · known_hosts: {sshInfo.knownHostsCount} · Private key contents are never read or exposed.
               </div>
+
+              {sshFormOpen && (
+                <div className="termi-info-card" style={{ gap: 6 }} data-testid="ssh-host-form">
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    <input
+                      type="text"
+                      className="termi-input"
+                      placeholder="Alias (e.g. prod-api)"
+                      value={sshAlias}
+                      onChange={(e) => setSshAlias(e.target.value)}
+                    />
+                    <input
+                      type="text"
+                      className="termi-input"
+                      placeholder="HostName / IP"
+                      value={sshHostName}
+                      onChange={(e) => setSshHostName(e.target.value)}
+                    />
+                    <input
+                      type="text"
+                      className="termi-input"
+                      style={{ width: 110 }}
+                      placeholder="User"
+                      value={sshUser}
+                      onChange={(e) => setSshUser(e.target.value)}
+                    />
+                    <input
+                      type="text"
+                      className="termi-input"
+                      style={{ width: 70 }}
+                      placeholder="Port"
+                      value={sshPort}
+                      onChange={(e) => setSshPort(e.target.value)}
+                    />
+                    <select
+                      className="termi-select"
+                      value={sshTag}
+                      onChange={(e) => setSshTag(e.target.value as SshEnvTag)}
+                    >
+                      <option value="dev">DEV</option>
+                      <option value="staging">STAGING</option>
+                      <option value="prod">PROD (Crimson Rim)</option>
+                      <option value="default">Default</option>
+                    </select>
+                    <input
+                      type="text"
+                      className="termi-input"
+                      style={{ width: 120 }}
+                      placeholder="Folder (optional)"
+                      value={sshFolder}
+                      onChange={(e) => setSshFolder(e.target.value)}
+                    />
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11.5 }}>
+                      <input
+                        type="checkbox"
+                        checked={sshTmux}
+                        onChange={(e) => setSshTmux(e.target.checked)}
+                      />
+                      Auto-attach remote tmux session if installed
+                    </label>
+                    <button
+                      type="button"
+                      className="termi-btn-primary"
+                      disabled={!sshAlias.trim() || !sshHostName.trim()}
+                      onClick={async () => {
+                        const res = await window.termi.ecosystem.identity.sshSavePreview({
+                          host: sshAlias.trim(),
+                          hostName: sshHostName.trim(),
+                          user: sshUser.trim() || undefined,
+                          port: sshPort.trim() || undefined,
+                          tag: sshTag,
+                          folder: sshFolder.trim() || undefined,
+                          tmuxAttach: sshTmux,
+                        });
+                        if (res.ok) {
+                          setSshSaveChallenge(res.challenge);
+                          setSshHostFeedback(null);
+                        } else {
+                          setSshHostFeedback(res.error);
+                        }
+                      }}
+                    >
+                      Preview Save
+                    </button>
+                  </div>
+                  {sshSaveChallenge && (
+                    <div className="termi-info-card" style={{ borderColor: 'var(--termi-accent)' }}>
+                      <span className="termi-muted-sm">{sshSaveChallenge.preview.expectedChanges}</span>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          type="button"
+                          className="termi-btn-primary"
+                          onClick={async () => {
+                            const applied = await window.termi.ecosystem.identity.sshSaveApply({
+                              host: sshAlias.trim(),
+                              hostName: sshHostName.trim(),
+                              user: sshUser.trim() || undefined,
+                              port: sshPort.trim() || undefined,
+                              tag: sshTag,
+                              folder: sshFolder.trim() || undefined,
+                              tmuxAttach: sshTmux,
+                              approvalToken: sshSaveChallenge.token,
+                            });
+                            setSshSaveChallenge(null);
+                            if (applied.ok) {
+                              setSshFormOpen(false);
+                              setSshAlias('');
+                              setSshHostName('');
+                              setSshHostFeedback('Host saved safely to ~/.ssh/config.');
+                              void loadIdentity();
+                            } else {
+                              setSshHostFeedback(applied.error ?? 'Save failed.');
+                            }
+                          }}
+                        >
+                          Approve & Write Config
+                        </button>
+                        <button
+                          type="button"
+                          className="termi-btn-secondary"
+                          onClick={() => setSshSaveChallenge(null)}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {sshHostFeedback && <div className="termi-muted-sm">{sshHostFeedback}</div>}
+                </div>
+              )}
+
+              {sshInfo.hostProfiles.length > 0 && (
+                <div className="termi-setting-group">
+                  <h4 className="termi-setting-group-title">
+                    Configured Hosts ({sshInfo.hostProfiles.length})
+                  </h4>
+                  {sshInfo.hostProfiles
+                    .filter((h) => h.host !== '*')
+                    .map((h) => (
+                      <div key={h.host} className="termi-setting-row">
+                        <div className="termi-setting-row-text">
+                          <span className="termi-setting-label">
+                            {h.host}{' '}
+                            <span
+                              className={`termi-badge ${
+                                h.tag === 'prod'
+                                  ? 'is-error'
+                                  : h.tag === 'staging'
+                                    ? 'is-warning'
+                                    : h.tag === 'dev'
+                                      ? 'is-success'
+                                      : ''
+                              }`}
+                            >
+                              {h.tag.toUpperCase()}
+                            </span>{' '}
+                            {h.folder && <span className="termi-badge">{h.folder}</span>}
+                          </span>
+                          <span className="termi-muted-sm">
+                            {h.user ? `${h.user}@` : ''}
+                            {h.hostName ?? h.host}
+                            {h.port ? `:${h.port}` : ''}
+                            {h.tmuxAttach ? ' · tmux' : ''}
+                          </span>
+                          {h.securityWarnings.map((w, wi) => (
+                            <span key={wi} style={{ fontSize: 11, color: 'var(--termi-warning)' }}>
+                              {w}
+                            </span>
+                          ))}
+                        </div>
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          <button
+                            type="button"
+                            className="termi-btn-secondary"
+                            onClick={() => void launchSshHost(h)}
+                          >
+                            <Terminal size={11} /> Connect
+                          </button>
+                          <button
+                            type="button"
+                            className="termi-btn-secondary"
+                            title="Connect and open SFTP drawer"
+                            onClick={async () => {
+                              await launchSshHost(h);
+                              const active = useTermiStore.getState().getActiveSession();
+                              if (active) setSftpDrawerSessionId(active.sessionId);
+                              setActiveView('terminal');
+                            }}
+                          >
+                            <FolderSync size={11} /> SFTP
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              )}
+
               {sshInfo.publicKeys.map((k) => (
                 <div key={k.publicKeyPath} className="termi-setting-row">
                   <div className="termi-setting-row-text">

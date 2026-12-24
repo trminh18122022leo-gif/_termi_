@@ -1,4 +1,12 @@
-import { TermiTheme, TermiThemeSchema, ThemerColorSet, ThemerColorSetSchema } from './schema.js';
+import {
+  TermiTheme,
+  TermiThemePack,
+  TermiThemePackAmbient,
+  TermiThemePackSchema,
+  TermiThemeSchema,
+  ThemerColorSet,
+  ThemerColorSetSchema,
+} from './schema.js';
 
 interface Rgb {
   r: number;
@@ -206,6 +214,62 @@ export function parseAndValidateThemeJson(rawJson: string): ThemeValidationResul
     errors: direct.error.issues.map((i) => `${i.path.join('.') || 'root'}: ${i.message}`),
     warnings: [],
   };
+}
+
+export interface ThemePackValidationResult {
+  ok: boolean;
+  pack?: TermiThemePack;
+  errors: string[];
+  warnings: string[];
+}
+
+/**
+ * Validates shareable `.termi-theme.json` packs strictly via Zod v4 `.strict()`.
+ * Rejects any unknown/unsafe keys (`customCss`, `shader`, `script`, `js`, `html`, etc.).
+ */
+export function parseAndValidateThemePackJson(rawJson: string): ThemePackValidationResult {
+  if (rawJson.length > 150_000) {
+    return { ok: false, errors: ['Theme pack exceeds 150KB safety limit'], warnings: [] };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch (err) {
+    return {
+      ok: false,
+      errors: [`Invalid JSON: ${err instanceof Error ? err.message : 'parse error'}`],
+      warnings: [],
+    };
+  }
+
+  const res = TermiThemePackSchema.safeParse(parsed);
+  if (!res.success) {
+    return {
+      ok: false,
+      errors: res.error.issues.map((i) => `${i.path.join('.') || 'root'}: ${i.message}`),
+      warnings: [],
+    };
+  }
+
+  const warnings: string[] = [];
+  const ratio = contrastRatio(res.data.theme.terminal.foreground, res.data.theme.terminal.background);
+  if (ratio < 4.5) {
+    warnings.push(`Terminal contrast ratio (${ratio}:1) is below WCAG AA 4.5:1.`);
+  }
+  return { ok: true, pack: res.data, errors: [], warnings };
+}
+
+export function serializeThemePack(
+  theme: TermiTheme,
+  ambient?: TermiThemePackAmbient
+): string {
+  const pack = TermiThemePackSchema.parse({
+    schemaVersion: 2,
+    format: 'termi-theme-pack',
+    theme,
+    ...(ambient ? { ambient } : {}),
+  });
+  return JSON.stringify(pack, null, 2);
 }
 
 /**

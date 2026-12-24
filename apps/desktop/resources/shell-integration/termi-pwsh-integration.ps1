@@ -45,6 +45,11 @@ if (-not $global:__TermiIntegrationLoaded) {
                 [Microsoft.PowerShell.PSConsoleReadLine]::NextHistory($key, $arg)
                 __TermiEmitLiveBuffer
             }
+            Set-PSReadLineKeyHandler -Key Ctrl+r -BriefDescription 'TermiReverseSearchSync' -ScriptBlock {
+                param($key, $arg)
+                [Microsoft.PowerShell.PSConsoleReadLine]::ReverseSearchHistory($key, $arg)
+                __TermiEmitLiveBuffer
+            }
         } catch {}
     }
 

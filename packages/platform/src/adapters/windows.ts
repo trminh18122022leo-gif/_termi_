@@ -374,7 +374,7 @@ export class WindowsPlatformAdapter implements PlatformAdapter {
     result.TERM = 'xterm-256color';
     result.COLORTERM = 'truecolor';
     result.TERM_PROGRAM = 'Termi';
-    result.TERM_PROGRAM_VERSION = '0.1.0';
+    result.TERM_PROGRAM_VERSION = '0.2.0';
     result.PYTHONIOENCODING = 'utf-8';
     if (overlay) {
       Object.assign(result, overlay);

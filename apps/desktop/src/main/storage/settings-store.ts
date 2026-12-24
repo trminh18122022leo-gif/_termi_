@@ -5,20 +5,42 @@ import {
   DEFAULT_USER_SETTINGS,
   PartialUserSettingsSchema,
   PersistedWorkspaceLayoutSchema,
+  ProjectWorkspacePresetSchema,
   TermiThemeSchema,
   UserSettingsSchema,
+  migrateUserSettings,
   parseAndValidateThemeJson,
+  parseAndValidateThemePackJson,
+  serializeThemePack,
   type PartialUserSettings,
   type PersistedWorkspaceLayout,
+  type ProjectWorkspacePreset,
   type TermiTheme,
+  type TermiThemePackAmbient,
   type UserSettings,
 } from '@termi/shared';
 
+let atomicWriteSeq = 0;
+
 function atomicWriteJson(filePath: string, data: unknown): void {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${++atomicWriteSeq}.tmp`;
   fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf8');
-  fs.renameSync(tmpPath, filePath);
+  try {
+    fs.renameSync(tmpPath, filePath);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | null)?.code;
+    if (code === 'EPERM' || code === 'EBUSY') {
+      fs.copyFileSync(tmpPath, filePath);
+      try {
+        fs.unlinkSync(tmpPath);
+      } catch {
+        // Best-effort cleanup of temp file
+      }
+      return;
+    }
+    throw err;
+  }
 }
 
 function readJsonSafe(filePath: string): unknown | null {
@@ -35,6 +57,7 @@ export class SettingsStore {
   private readonly settingsPath: string;
   private readonly customThemesPath: string;
   private readonly layoutPath: string;
+  private readonly presetsPath: string;
   private settings: UserSettings;
   private customThemes: TermiTheme[];
 
@@ -42,16 +65,15 @@ export class SettingsStore {
     this.settingsPath = path.join(baseDir, 'settings.json');
     this.customThemesPath = path.join(baseDir, 'custom-themes.json');
     this.layoutPath = path.join(baseDir, 'workspace-layout.json');
+    this.presetsPath = path.join(baseDir, 'workspace-presets.json');
     this.settings = this.loadSettings();
     this.customThemes = this.loadCustomThemes();
   }
 
   private loadSettings(): UserSettings {
     const raw = readJsonSafe(this.settingsPath);
-    if (!raw) return { ...DEFAULT_USER_SETTINGS, terminal: { ...DEFAULT_USER_SETTINGS.terminal } };
-    const parsed = UserSettingsSchema.safeParse(raw);
-    if (parsed.success) return parsed.data;
-    return { ...DEFAULT_USER_SETTINGS, terminal: { ...DEFAULT_USER_SETTINGS.terminal } };
+    if (!raw) return UserSettingsSchema.parse({ schemaVersion: 2 });
+    return migrateUserSettings(raw);
   }
 
   private loadCustomThemes(): TermiTheme[] {
@@ -84,6 +106,18 @@ export class SettingsStore {
         validated.profileOverrides !== undefined
           ? validated.profileOverrides
           : this.settings.profileOverrides,
+      ambient: {
+        ...this.settings.ambient,
+        ...(validated.ambient ?? {}),
+        scheduledAppearance: {
+          ...this.settings.ambient.scheduledAppearance,
+          ...(validated.ambient?.scheduledAppearance ?? {}),
+        },
+        backdrop: {
+          ...this.settings.ambient.backdrop,
+          ...(validated.ambient?.backdrop ?? {}),
+        },
+      },
       quake: {
         ...this.settings.quake,
         ...(validated.quake ?? {}),
@@ -124,16 +158,25 @@ export class SettingsStore {
         errors: [err instanceof Error ? `Invalid JSON: ${err.message}` : 'Invalid JSON syntax'],
       };
     }
-    const validated = UserSettingsSchema.safeParse(parsedJson);
-    if (!validated.success) {
-      return {
-        ok: false,
-        errors: validated.error.issues.map(
-          (i) => `${i.path.join('.') || 'root'}: ${i.message}`
-        ),
-      };
+    const migrated = migrateUserSettings(parsedJson);
+    const isDirectV2 =
+      parsedJson &&
+      typeof parsedJson === 'object' &&
+      (parsedJson as Record<string, unknown>).schemaVersion === 2;
+    if (isDirectV2) {
+      const validated = UserSettingsSchema.safeParse(parsedJson);
+      if (!validated.success) {
+        return {
+          ok: false,
+          errors: validated.error.issues.map(
+            (i) => `${i.path.join('.') || 'root'}: ${i.message}`
+          ),
+        };
+      }
+      this.settings = validated.data;
+    } else {
+      this.settings = migrated;
     }
-    this.settings = validated.data;
     atomicWriteJson(this.settingsPath, this.settings);
     return { ok: true, settings: this.settings, errors: [] };
   }
@@ -190,6 +233,58 @@ export class SettingsStore {
     return JSON.stringify(found, null, 2);
   }
 
+  public exportThemePack(themeId: string): string | null {
+    const found = this.listThemes().find((t) => t.meta.id === themeId);
+    if (!found) return null;
+    const amb = this.settings.ambient;
+    const ambientSubset: TermiThemePackAmbient = {
+      uiDensity: amb.uiDensity,
+      motionLevel: amb.motionLevel,
+      contextTinting: amb.contextTinting,
+      unfocusedPaneDim: amb.unfocusedPaneDim,
+      cursorTrail: amb.cursorTrail,
+      scrimOpacity: amb.backdrop.scrimOpacity,
+      pauseOnBattery: amb.pauseOnBattery,
+      pauseWhenUnfocused: amb.pauseWhenUnfocused,
+    };
+    return serializeThemePack(found, ambientSubset);
+  }
+
+  public importThemePack(rawJson: string): {
+    ok: boolean;
+    theme?: TermiTheme;
+    ambient?: TermiThemePackAmbient;
+    errors: string[];
+    warnings: string[];
+  } {
+    const res = parseAndValidateThemePackJson(rawJson);
+    if (!res.ok || !res.pack) {
+      return { ok: false, errors: res.errors, warnings: res.warnings };
+    }
+    const builtInConflict = BUILTIN_THEMES.some((t) => t.meta.id === res.pack!.theme.meta.id);
+    const sanitizedTheme: TermiTheme = {
+      ...res.pack.theme,
+      meta: {
+        ...res.pack.theme.meta,
+        id: builtInConflict ? `${res.pack.theme.meta.id}-pack` : res.pack.theme.meta.id,
+        builtIn: false,
+        source: 'imported',
+      },
+    };
+    this.customThemes = [
+      ...this.customThemes.filter((t) => t.meta.id !== sanitizedTheme.meta.id),
+      sanitizedTheme,
+    ];
+    atomicWriteJson(this.customThemesPath, this.customThemes);
+    return {
+      ok: true,
+      theme: sanitizedTheme,
+      ambient: res.pack.ambient,
+      errors: [],
+      warnings: res.warnings,
+    };
+  }
+
   public deleteCustomTheme(themeId: string): boolean {
     const before = this.customThemes.length;
     this.customThemes = this.customThemes.filter((t) => t.meta.id !== themeId);
@@ -213,5 +308,30 @@ export class SettingsStore {
   public saveWorkspaceLayout(layout: PersistedWorkspaceLayout): void {
     const parsed = PersistedWorkspaceLayoutSchema.parse(layout);
     atomicWriteJson(this.layoutPath, parsed);
+  }
+
+  public listWorkspacePresets(): ProjectWorkspacePreset[] {
+    const raw = readJsonSafe(this.presetsPath);
+    if (!Array.isArray(raw)) return [];
+    const valid: ProjectWorkspacePreset[] = [];
+    for (const item of raw) {
+      const parsed = ProjectWorkspacePresetSchema.safeParse(item);
+      if (parsed.success) valid.push(parsed.data);
+    }
+    return valid;
+  }
+
+  public saveWorkspacePreset(preset: ProjectWorkspacePreset): ProjectWorkspacePreset[] {
+    const validated = ProjectWorkspacePresetSchema.parse(preset);
+    const existing = this.listWorkspacePresets().filter((p) => p.id !== validated.id);
+    const next = [validated, ...existing].slice(0, 24);
+    atomicWriteJson(this.presetsPath, next);
+    return next;
+  }
+
+  public deleteWorkspacePreset(id: string): ProjectWorkspacePreset[] {
+    const next = this.listWorkspacePresets().filter((p) => p.id !== id);
+    atomicWriteJson(this.presetsPath, next);
+    return next;
   }
 }

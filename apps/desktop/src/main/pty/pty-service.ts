@@ -1,10 +1,13 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { execFile } from 'node:child_process';
 import * as pty from 'node-pty';
 import {
   OscIntegrationParser,
   type ShellIntegrationCapability,
   type ShellProfile,
+  type SshSessionContext,
   type TerminalProgressState,
   type TerminalSessionInfo,
 } from '@termi/shared';
@@ -13,8 +16,9 @@ import type { PlatformAdapter } from '@termi/platform';
 const HIGH_WATERMARK_BYTES = 512 * 1024;
 const LOW_WATERMARK_BYTES = 128 * 1024;
 const MAX_BUFFERED_BYTES = 8 * 1024 * 1024;
-const FLUSH_INTERVAL_MS = 4;
-const MAX_CHUNK_SEND_BYTES = 128 * 1024;
+const FLUSH_INTERVAL_FAST_MS = 4;
+const FLUSH_INTERVAL_LOADED_MS = 8;
+const MAX_CHUNK_SEND_BYTES = 64 * 1024;
 
 export interface PtyDataEvent {
   sessionId: string;
@@ -49,8 +53,17 @@ export interface PtyServiceCallbacks {
   onExit: (event: PtyExitEvent) => void;
   onMeta: (event: PtyMetaEvent) => void;
   onCommandExecuted?: (event: { sessionId: string; commandLine: string; cwd: string }) => void;
+  onCommandCompleted?: (event: {
+    sessionId: string;
+    commandLine: string;
+    cwd: string;
+    exitCode: number | null;
+    durationMs: number;
+  }) => void;
   onContextInvalidated?: (cwd: string) => void;
 }
+
+const MAX_REATTACH_BUFFER_BYTES = 64 * 1024;
 
 interface ManagedSession {
   info: TerminalSessionInfo;
@@ -59,10 +72,85 @@ interface ManagedSession {
   queue: Buffer[];
   queuedBytes: number;
   inFlightBytes: number;
+  reattachChunks: Buffer[];
+  reattachBytes: number;
+  activeCommandLine: string;
+  activeCommandStartedAt: number | null;
   isPaused: boolean;
   seq: number;
   flushTimer: NodeJS.Timeout | null;
   disposed: boolean;
+}
+
+export interface ResolvedBundledConpty {
+  dllPath: string;
+  openConsolePath: string;
+  version: string | null;
+}
+
+/**
+ * Resolves the verified bundled ConPTY directory containing BOTH `conpty.dll` and
+ * matching `OpenConsole.exe` (preferring packaged `resources/conpty`, then workspace
+ * `resources/conpty`, then node-pty's prebuilt `conpty/` folder).
+ */
+export function resolveBundledConptyDir(options?: {
+  resourcesPath?: string;
+  moduleDir?: string;
+  cwd?: string;
+}): ResolvedBundledConpty | null {
+  if (process.platform !== 'win32') return null;
+  const archDir = process.arch === 'arm64' ? 'win32-arm64' : 'win32-x64';
+  const resourcesPath = options?.resourcesPath ?? (process.resourcesPath || '');
+  const moduleDir = options?.moduleDir ?? __dirname;
+  const cwd = options?.cwd ?? process.cwd();
+
+  const candidates = [
+    resourcesPath ? path.join(resourcesPath, 'conpty') : '',
+    path.resolve(moduleDir, '..', '..', '..', '..', 'resources', 'conpty'),
+    path.resolve(moduleDir, '..', '..', '..', '..', '..', 'resources', 'conpty'),
+    path.resolve(cwd, 'resources', 'conpty'),
+    resourcesPath
+      ? path.join(
+          resourcesPath,
+          'app.asar.unpacked',
+          'node_modules',
+          'node-pty',
+          'prebuilds',
+          archDir,
+          'conpty'
+        )
+      : '',
+  ].filter(Boolean);
+
+  try {
+    const nodePtyEntry = require.resolve('node-pty');
+    const nodePtyRoot = path.dirname(path.dirname(nodePtyEntry));
+    candidates.push(path.join(nodePtyRoot, 'prebuilds', archDir, 'conpty'));
+  } catch {
+    // Ignore resolution failure
+  }
+
+  for (const dir of candidates) {
+    const dllPath = path.join(dir, 'conpty.dll');
+    const openConsolePath = path.join(dir, 'OpenConsole.exe');
+    if (fs.existsSync(dllPath) && fs.existsSync(openConsolePath)) {
+      let version: string | null = null;
+      const versionFile = path.join(dir, 'VERSION.json');
+      if (fs.existsSync(versionFile)) {
+        try {
+          const parsed = JSON.parse(fs.readFileSync(versionFile, 'utf8')) as {
+            packageVersion?: string;
+            files?: { 'conpty.dll'?: { fileVersion?: string } };
+          };
+          version = parsed.packageVersion ?? parsed.files?.['conpty.dll']?.fileVersion ?? null;
+        } catch {
+          version = null;
+        }
+      }
+      return { dllPath, openConsolePath, version };
+    }
+  }
+  return null;
 }
 
 export interface PtyDiagnostics {
@@ -73,6 +161,9 @@ export interface PtyDiagnostics {
   droppedOverflowBytes: number;
   queuedBytesTotal: number;
   ownedPids: number[];
+  conptyRuntime: 'bundled-conpty-dll' | 'system-conpty' | 'unix-pty';
+  conptyBinaryPath: string | null;
+  conptyVersion: string | null;
 }
 
 export class PtyService {
@@ -81,6 +172,10 @@ export class PtyService {
   private totalBytesStreamed = 0;
   private backpressurePauseEvents = 0;
   private droppedOverflowBytes = 0;
+  private conptyRuntime: PtyDiagnostics['conptyRuntime'] =
+    process.platform === 'win32' ? 'system-conpty' : 'unix-pty';
+  private conptyBinaryPath: string | null = null;
+  private conptyVersion: string | null = null;
 
   constructor(
     private readonly platform: PlatformAdapter,
@@ -96,6 +191,7 @@ export class PtyService {
     shellIntegration: boolean;
     deepPsReadLineSync?: boolean;
     command?: string[];
+    sshContext?: SshSessionContext;
   }): TerminalSessionInfo {
     const sessionId = `sess_${crypto.randomBytes(6).toString('hex')}`;
     const resolvedCwd = this.platform.resolveCwd(options.cwd || options.profile.cwd);
@@ -136,14 +232,24 @@ export class PtyService {
           useConpty: true,
           useConptyDll: true,
         });
+        this.conptyRuntime = 'bundled-conpty-dll';
+        const resolved = resolveBundledConptyDir();
+        this.conptyBinaryPath = resolved?.dllPath ?? null;
+        this.conptyVersion = resolved?.version ?? null;
       } catch {
         ptyProc = pty.spawn(executable, spawnArgs, {
           ...basePtyOpts,
           useConpty: true,
         });
+        this.conptyRuntime = 'system-conpty';
+        this.conptyBinaryPath = null;
+        this.conptyVersion = null;
       }
     } else {
       ptyProc = pty.spawn(executable, spawnArgs, basePtyOpts);
+      this.conptyRuntime = 'unix-pty';
+      this.conptyBinaryPath = null;
+      this.conptyVersion = null;
     }
 
     const info: TerminalSessionInfo = {
@@ -163,6 +269,7 @@ export class PtyService {
       isAlternateScreen: false,
       isSecretInput: false,
       shellIntegrationActive: integrationPlan.mode !== 'none',
+      ...(options.sshContext ? { sshContext: options.sshContext } : {}),
     };
 
     const managed: ManagedSession = {
@@ -172,6 +279,10 @@ export class PtyService {
       queue: [],
       queuedBytes: 0,
       inFlightBytes: 0,
+      reattachChunks: [],
+      reattachBytes: 0,
+      activeCommandLine: '',
+      activeCommandStartedAt: null,
       isPaused: false,
       seq: 0,
       flushTimer: null,
@@ -218,6 +329,8 @@ export class PtyService {
         this.callbacks.onContextInvalidated?.(metaEvent.cwd);
       }
       if (metaEvent.commandLine && !managed.info.isSecretInput) {
+        managed.activeCommandLine = metaEvent.commandLine;
+        managed.activeCommandStartedAt = Date.now();
         update.activeCommand = metaEvent.commandLine;
         dirty = true;
         this.callbacks.onCommandExecuted?.({
@@ -247,6 +360,24 @@ export class PtyService {
       }
       if (metaEvent.osc133Marker) {
         update.osc133Marker = metaEvent.osc133Marker;
+        if (metaEvent.osc133Marker === 'C' && managed.activeCommandStartedAt === null) {
+          managed.activeCommandStartedAt = Date.now();
+        }
+        if (metaEvent.osc133Marker === 'D' && managed.activeCommandLine && !managed.info.isSecretInput) {
+          const durationMs =
+            managed.activeCommandStartedAt !== null
+              ? Math.max(0, Date.now() - managed.activeCommandStartedAt)
+              : 0;
+          this.callbacks.onCommandCompleted?.({
+            sessionId: managed.info.sessionId,
+            commandLine: managed.activeCommandLine,
+            cwd: managed.info.cwd,
+            exitCode: metaEvent.exitCode ?? managed.info.exitCode ?? 0,
+            durationMs,
+          });
+          managed.activeCommandLine = '';
+          managed.activeCommandStartedAt = null;
+        }
         dirty = true;
       }
       if (metaEvent.liveBuffer !== undefined) {
@@ -292,6 +423,14 @@ export class PtyService {
 
     const chunkBuf = Buffer.from(chunk, 'utf8');
 
+    // Maintain bounded 64 KB replay ring buffer for durable renderer-reload reattachment
+    managed.reattachChunks.push(chunkBuf);
+    managed.reattachBytes += chunkBuf.byteLength;
+    while (managed.reattachBytes > MAX_REATTACH_BUFFER_BYTES && managed.reattachChunks.length > 0) {
+      const removed = managed.reattachChunks.shift()!;
+      managed.reattachBytes -= removed.byteLength;
+    }
+
     // Bounded output queue protection
     while (managed.queuedBytes + chunkBytes > MAX_BUFFERED_BYTES && managed.queue.length > 0) {
       const evicted = managed.queue.shift()!;
@@ -328,10 +467,14 @@ export class PtyService {
       }
       this.flushQueue(managed);
     } else if (!managed.flushTimer) {
+      const adaptiveWindowMs =
+        managed.inFlightBytes >= MAX_CHUNK_SEND_BYTES
+          ? FLUSH_INTERVAL_LOADED_MS
+          : FLUSH_INTERVAL_FAST_MS;
       managed.flushTimer = setTimeout(() => {
         managed.flushTimer = null;
         this.flushQueue(managed);
-      }, FLUSH_INTERVAL_MS);
+      }, adaptiveWindowMs);
     }
   }
 
@@ -368,7 +511,7 @@ export class PtyService {
       managed.flushTimer = setTimeout(() => {
         managed.flushTimer = null;
         this.flushQueue(managed);
-      }, FLUSH_INTERVAL_MS);
+      }, managed.inFlightBytes >= MAX_CHUNK_SEND_BYTES ? FLUSH_INTERVAL_LOADED_MS : FLUSH_INTERVAL_FAST_MS);
     }
   }
 
@@ -437,6 +580,21 @@ export class PtyService {
     return Array.from(this.sessions.values()).map((s) => ({ ...s.info }));
   }
 
+  public getReattachSnapshot(
+    sessionId: string
+  ): { session: TerminalSessionInfo; replayBase64: string } | null {
+    const managed = this.sessions.get(sessionId);
+    if (!managed || managed.disposed) return null;
+    const replay =
+      managed.reattachChunks.length > 0
+        ? Buffer.concat(managed.reattachChunks, managed.reattachBytes).toString('base64')
+        : '';
+    return {
+      session: { ...managed.info },
+      replayBase64: replay,
+    };
+  }
+
   public getSessionIntelliSenseState(sessionId: string): {
     info: TerminalSessionInfo;
     capability: ShellIntegrationCapability;
@@ -464,6 +622,9 @@ export class PtyService {
       droppedOverflowBytes: this.droppedOverflowBytes,
       queuedBytesTotal,
       ownedPids,
+      conptyRuntime: this.conptyRuntime,
+      conptyBinaryPath: this.conptyBinaryPath,
+      conptyVersion: this.conptyVersion,
     };
   }
 

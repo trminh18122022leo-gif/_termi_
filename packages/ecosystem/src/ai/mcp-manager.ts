@@ -63,6 +63,65 @@ export interface McpDiscoveryReport {
   securityPolicy: string;
 }
 
+export interface CuratedMcpTemplate {
+  id: string;
+  name: string;
+  description: string;
+  command: string;
+  args: string[];
+  requiredEnvVarNames: string[];
+  securityNotice: string;
+}
+
+export const CuratedMcpTemplateSchema = z.object({
+  id: z.string().regex(/^[a-z0-9-]{2,40}$/),
+  name: z.string().min(1).max(80),
+  description: z.string().min(1).max(240),
+  command: z.string().min(1).max(120),
+  args: z.array(z.string().max(200)).max(16),
+  requiredEnvVarNames: z.array(z.string().max(64)).max(8),
+  securityNotice: z.string().min(1).max(260),
+});
+
+export const CURATED_LOCAL_MCP_TEMPLATES: readonly CuratedMcpTemplate[] = [
+  {
+    id: 'filesystem',
+    name: 'Local Filesystem (Scoped)',
+    description: 'Read/write files strictly inside a user-approved workspace directory.',
+    command: 'npx',
+    args: ['-y', '@modelcontextprotocol/server-filesystem@2025.3.28', '.'],
+    requiredEnvVarNames: [],
+    securityNotice: 'Pinned version. Restricts access to the active project root only.',
+  },
+  {
+    id: 'git',
+    name: 'Git Repository Inspector',
+    description: 'Read status, diffs, logs, and branches from the local repository via uvx.',
+    command: 'uvx',
+    args: ['mcp-server-git==2025.1.14', '--repository', '.'],
+    requiredEnvVarNames: [],
+    securityNotice: 'Pinned version. Uses local repo only; no remote push capability.',
+  },
+  {
+    id: 'sqlite',
+    name: 'SQLite Local Database',
+    description: 'Query and inspect a local SQLite database file safely.',
+    command: 'uvx',
+    args: ['mcp-server-sqlite==2025.1.14', '--db-path', './data.db'],
+    requiredEnvVarNames: [],
+    securityNotice: 'Verify database path before approving. Never point at production credentials.',
+  },
+  {
+    id: 'memory',
+    name: 'Local Knowledge Memory',
+    description: 'Lightweight local graph memory persisted strictly on disk.',
+    command: 'npx',
+    args: ['-y', '@modelcontextprotocol/server-memory@2025.3.28'],
+    requiredEnvVarNames: [],
+    securityNotice: 'Pinned version. Zero cloud sync; review stored entities for secrets.',
+  },
+];
+
 /**
  * Local MCP Server discovery & project-scoped configuration manager.
  * Security invariants:
@@ -73,6 +132,10 @@ export interface McpDiscoveryReport {
  */
 export class McpManagerService {
   constructor(private readonly policy: ExecutionPolicyEngine) {}
+
+  public listCuratedTemplates(): CuratedMcpTemplate[] {
+    return CURATED_LOCAL_MCP_TEMPLATES.map((t) => CuratedMcpTemplateSchema.parse(t));
+  }
 
   public discoverServers(projectCwd: string): McpDiscoveryReport {
     const home = os.homedir();
@@ -465,7 +528,7 @@ export class McpManagerService {
           params: {
             protocolVersion: '2024-11-05',
             capabilities: {},
-            clientInfo: { name: 'Termi', version: '0.1.0' },
+            clientInfo: { name: 'Termi', version: '0.2.0' },
           },
         })}\n`
       );

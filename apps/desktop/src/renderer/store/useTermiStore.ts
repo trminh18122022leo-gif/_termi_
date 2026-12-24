@@ -1,21 +1,34 @@
 import { create } from 'zustand';
 import {
   BUILTIN_THEMES,
+  buildSshConnectArgs,
+  classifyAgentTerminalState,
   classifyCommandActivity,
   DEFAULT_USER_SETTINGS,
+  detectAgentFromCommand,
+  evaluateEffectsHibernation,
   GRAPHITE_GLASS_THEME,
+  ResilientSessionStateMachine,
+  resolveScheduledAppearance,
   type CommandActivityKind,
   type CommandBlockMark,
+  type CommandBlockRecord,
   type PaneNode,
   type PartialUserSettings,
   type PersistedPaneNode,
   type PersistedWorkspaceLayout,
+  type PowerHibernationInput,
+  type PowerHibernationState,
+  type ProjectWorkspacePreset,
   type RendererEngine,
   type ShellProfile,
   type SplitDirection,
+  type SshEnvTag,
+  type SshSessionContext,
   type TermiCliAction,
   type TerminalSessionInfo,
   type TermiTheme,
+  type TrackedAgentSession,
   type TransferredTabPayload,
   type UserSettings,
   type WorkspaceTab,
@@ -90,6 +103,19 @@ export interface TermiStoreState {
   themes: TermiTheme[];
   settings: UserSettings;
   previewThemeId: string | null;
+  previousThemeId: string | null;
+  themePackRollback: { settings: PartialUserSettings; previousThemeId: string } | null;
+
+  powerState: {
+    onBattery: boolean;
+    systemSuspended: boolean;
+    screenLocked: boolean;
+    windowFocused: boolean;
+    windowMinimized: boolean;
+    lowMemoryMode: boolean;
+  };
+  hibernation: PowerHibernationState;
+  tabAttention: Record<string, boolean>;
 
   tabs: WorkspaceTab[];
   tabMruOrder: string[];
@@ -97,13 +123,20 @@ export interface TermiStoreState {
   sessions: Record<string, TerminalSessionInfo>;
   rendererEngines: Record<string, RendererEngine>;
   commandMarks: Record<string, CommandBlockMark[]>;
+  commandBlocks: Record<string, CommandBlockRecord[]>;
+  paneBlockMode: Record<string, boolean>;
   sessionActivity: Record<string, SessionExecutionActivity>;
+  agentSessions: Record<string, TrackedAgentSession>;
+  sftpDrawerSessionId: string | null;
+  pendingErrorDoctor: { text: string; exitCode: number | null } | null;
+  workspacePresets: ProjectWorkspacePreset[];
   bellFlashSessionId: string | null;
   searchOpenSessionId: string | null;
   searchStats: Record<string, SearchMatchStats>;
 
   markMode: MarkModeState;
-  pendingMultiLinePaste: { sessionId: string; text: string } | null;
+  pendingMultiLinePaste: { sessionId: string; text: string; strippedMarkers?: number } | null;
+  pendingOsc52Read: { sessionId: string; selection: string; requestedAt: number } | null;
 
   commandPaletteOpen: boolean;
   tabSwitcherOpen: boolean;
@@ -116,6 +149,7 @@ export interface TermiStoreState {
     | 'keybindings'
     | 'intellisense'
     | 'security'
+    | 'extensions'
     | 'diagnostics';
   activeView: 'terminal' | 'commands' | 'workflows' | 'devtools' | 'ai-hub';
   statusBanner: string | null;
@@ -132,6 +166,7 @@ export interface TermiStoreState {
     title?: string;
     tabColor?: string | null;
     command?: string[];
+    sshContext?: SshSessionContext;
   }) => Promise<void>;
   closeTab: (tabId: string) => Promise<void>;
   closeOtherTabs: (tabId: string) => Promise<void>;
@@ -179,12 +214,16 @@ export interface TermiStoreState {
   zoomActiveFont: (action: 'in' | 'out' | 'reset') => void;
   confirmMultiLinePaste: () => void;
   cancelMultiLinePaste: () => void;
+  approveOsc52Read: () => Promise<void>;
+  denyOsc52Read: () => void;
 
   updateSettings: (patch: PartialUserSettings) => Promise<void>;
   resetSettings: () => Promise<void>;
   refreshProfiles: () => Promise<void>;
   setPreviewThemeId: (themeId: string | null) => void;
   importThemeJson: (rawJson: string) => Promise<{ ok: boolean; errors: string[]; warnings: string[] }>;
+  importThemePackJson: (rawJson: string) => Promise<{ ok: boolean; errors: string[]; warnings: string[] }>;
+  rollbackThemePack: () => Promise<void>;
   deleteCustomTheme: (themeId: string) => Promise<void>;
 
   setCommandPaletteOpen: (open: boolean) => void;
@@ -197,19 +236,61 @@ export interface TermiStoreState {
   openSearchForActivePane: () => void;
   closeSearch: () => void;
   setStatusBanner: (msg: string | null) => void;
+
+  // Wave 3: Command Blocks, Workspace Presets, SSH/SFTP & Multi-Agent Cockpit
+  togglePaneBlockMode: (sessionId: string) => void;
+  diagnoseBlockInErrorDoctor: (command: string, output: string, exitCode: number | null) => void;
+  clearPendingErrorDoctor: () => void;
+  loadWorkspacePresets: () => Promise<void>;
+  saveCurrentWorkspacePreset: (name: string, startupCommand?: string) => Promise<void>;
+  deleteWorkspacePreset: (id: string) => Promise<void>;
+  launchWorkspacePreset: (id: string, executeStartupCommands?: boolean) => Promise<void>;
+  launchSshHost: (hostProfile: {
+    host: string;
+    hostName?: string;
+    user?: string;
+    port?: string;
+    identityFile?: string;
+    tag: SshEnvTag;
+    folder?: string;
+    tmuxAttach?: boolean;
+  }) => Promise<void>;
+  reconnectSshSession: (sessionId: string) => Promise<void>;
+  setSftpDrawerSessionId: (sessionId: string | null) => void;
+  launchAgentInTab: (agentId: string, agentName: string, launchCommand: string, cwd?: string) => Promise<void>;
+  focusSessionPane: (sessionId: string) => void;
 }
 
-function applyThemeCssVariables(theme: TermiTheme, settings: UserSettings): void {
+const sshStateMachines = new Map<string, ResilientSessionStateMachine>();
+const sshReconnectTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function applyThemeCssVariables(
+  theme: TermiTheme,
+  settings: UserSettings,
+  hibernation?: PowerHibernationState
+): void {
   const root = document.documentElement;
+  const ambient = settings.ambient;
+  const effectiveMotion =
+    settings.reducedMotion || settings.performanceMode || hibernation?.hibernated
+      ? 'off'
+      : (ambient?.motionLevel ?? 'subtle');
+
   root.dataset.appearance = theme.appearance;
   root.dataset.cleanMode = String(settings.cleanMode);
   root.dataset.focusMode = String(settings.focusMode);
-  root.dataset.reducedMotion = String(settings.reducedMotion);
+  root.dataset.reducedMotion = String(settings.reducedMotion || effectiveMotion === 'off');
   root.dataset.performanceMode = String(settings.performanceMode);
   root.dataset.backdropMaterial = settings.performanceMode ? 'none' : settings.backdropMaterial;
   root.dataset.retroEffect = String(
-    settings.retroEffect && !settings.performanceMode && !settings.reducedMotion
+    settings.retroEffect && !settings.performanceMode && !settings.reducedMotion && !hibernation?.hibernated
   );
+  root.dataset.uiDensity = ambient?.uiDensity ?? 'comfortable';
+  root.dataset.motionLevel = effectiveMotion;
+  root.dataset.zenMode = String(Boolean(ambient?.zenMode));
+  root.dataset.tabLayout = ambient?.tabLayout ?? 'horizontal';
+  root.dataset.effectsHibernated = String(Boolean(hibernation?.hibernated));
+  root.style.setProperty('--termi-unfocused-dim', String(ambient?.unfocusedPaneDim ?? 0.22));
 
   const app = theme.app;
   root.style.setProperty('--termi-bg', app.background);
@@ -252,14 +333,51 @@ function resolveThemeFromState(state: {
     if (preview) return preview;
   }
 
-  const targetId =
-    state.settings.appearanceMode === 'system'
-      ? state.systemAppearance === 'dark'
-        ? state.settings.darkThemeId
-        : state.settings.lightThemeId
-      : state.settings.themeId;
+  let effectiveAppearance: 'dark' | 'light' | null = null;
+  if (state.settings.ambient?.scheduledAppearance?.enabled) {
+    effectiveAppearance = resolveScheduledAppearance(state.settings.ambient.scheduledAppearance);
+  } else if (state.settings.appearanceMode === 'system') {
+    effectiveAppearance = state.systemAppearance;
+  }
+
+  const targetId = effectiveAppearance
+    ? effectiveAppearance === 'dark'
+      ? state.settings.darkThemeId
+      : state.settings.lightThemeId
+    : state.settings.themeId;
 
   return state.themes.find((t) => t.meta.id === targetId) ?? state.themes[0] ?? GRAPHITE_GLASS_THEME;
+}
+
+function computeHibernationFromState(
+  power: TermiStoreState['powerState'],
+  settings: UserSettings
+): PowerHibernationState {
+  const input: PowerHibernationInput = {
+    ...power,
+    performanceMode: settings.performanceMode,
+    reducedMotion: settings.reducedMotion || settings.ambient?.motionLevel === 'off',
+    pauseOnBattery: settings.ambient?.pauseOnBattery ?? true,
+    pauseWhenUnfocused: settings.ambient?.pauseWhenUnfocused ?? true,
+  };
+  return evaluateEffectsHibernation(input);
+}
+
+let scheduledAppearanceTimer: ReturnType<typeof setInterval> | null = null;
+
+function syncScheduledAppearanceTimer(get: () => TermiStoreState): void {
+  if (scheduledAppearanceTimer) {
+    clearInterval(scheduledAppearanceTimer);
+    scheduledAppearanceTimer = null;
+  }
+  const st = get();
+  if (!st.settings.ambient?.scheduledAppearance?.enabled) return;
+  scheduledAppearanceTimer = setInterval(() => {
+    const cur = get();
+    const nextTheme = resolveThemeFromState(cur);
+    applyThemeCssVariables(nextTheme, cur.settings, cur.hibernation);
+    terminalManager.applyThemeAndSettings(nextTheme, cur.settings, cur.themes);
+  }, 60_000);
 }
 
 const INITIAL_MARK_MODE: MarkModeState = {
@@ -335,43 +453,52 @@ function scheduleIntelliSenseQuery(
   }
 }
 
+function persistWorkspaceLayoutNow(get: () => TermiStoreState): void {
+  if (saveLayoutTimer) {
+    clearTimeout(saveLayoutTimer);
+    saveLayoutTimer = null;
+  }
+  const state = get();
+  if (!state.initialized || state.tabs.length === 0 || state.isQuake || state.isSecondaryWindow) return;
+  const fallbackCwd = state.appInfo?.defaultCwd || '';
+  const includeBuffer = state.settings.terminal.startupBehavior === 'restore-layout-and-buffer';
+  const maxLines = state.settings.terminal.maxPersistedBufferLines ?? 200;
+
+  let bufferSnapshots: Record<string, string[]> | undefined;
+  if (includeBuffer) {
+    bufferSnapshots = {};
+    for (const tab of state.tabs) {
+      for (const leaf of collectLeafPanes(tab.root)) {
+        bufferSnapshots[leaf.sessionId] = terminalManager.getRedactedBufferSnapshot(
+          leaf.sessionId,
+          maxLines
+        );
+      }
+    }
+  }
+
+  const layout: PersistedWorkspaceLayout = {
+    schemaVersion: 1,
+    savedAt: Date.now(),
+    activeTabId: state.activeTabId,
+    tabs: state.tabs.map((tab) => ({
+      id: tab.id,
+      title: tab.title,
+      customTitle: tab.customTitle,
+      tabColor: tab.tabColor ?? null,
+      activePaneId: tab.activePaneId,
+      root: serializePaneNode(tab.root, state.sessions, fallbackCwd, bufferSnapshots),
+    })),
+  };
+  void window.termi.workspace.saveLayout(layout);
+}
+
 function scheduleWorkspaceSave(get: () => TermiStoreState): void {
   if (saveLayoutTimer) clearTimeout(saveLayoutTimer);
   saveLayoutTimer = setTimeout(() => {
-    const state = get();
-    if (!state.initialized || state.tabs.length === 0 || state.isQuake || state.isSecondaryWindow) return;
-    const fallbackCwd = state.appInfo?.defaultCwd || '';
-    const includeBuffer = state.settings.terminal.startupBehavior === 'restore-layout-and-buffer';
-    const maxLines = state.settings.terminal.maxPersistedBufferLines ?? 200;
-
-    let bufferSnapshots: Record<string, string[]> | undefined;
-    if (includeBuffer) {
-      bufferSnapshots = {};
-      for (const tab of state.tabs) {
-        for (const leaf of collectLeafPanes(tab.root)) {
-          bufferSnapshots[leaf.sessionId] = terminalManager.getRedactedBufferSnapshot(
-            leaf.sessionId,
-            maxLines
-          );
-        }
-      }
-    }
-
-    const layout: PersistedWorkspaceLayout = {
-      schemaVersion: 1,
-      savedAt: Date.now(),
-      activeTabId: state.activeTabId,
-      tabs: state.tabs.map((tab) => ({
-        id: tab.id,
-        title: tab.title,
-        customTitle: tab.customTitle,
-        tabColor: tab.tabColor ?? null,
-        activePaneId: tab.activePaneId,
-        root: serializePaneNode(tab.root, state.sessions, fallbackCwd, bufferSnapshots),
-      })),
-    };
-    void window.termi.workspace.saveLayout(layout);
-  }, 500);
+    saveLayoutTimer = null;
+    persistWorkspaceLayoutNow(get);
+  }, 250);
 }
 
 async function hydratePersistedPaneNode(
@@ -433,6 +560,24 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
   themes: [...BUILTIN_THEMES],
   settings: DEFAULT_USER_SETTINGS,
   previewThemeId: null,
+  previousThemeId: null,
+  themePackRollback: null,
+
+  powerState: {
+    onBattery: false,
+    systemSuspended: false,
+    screenLocked: false,
+    windowFocused: true,
+    windowMinimized: false,
+    lowMemoryMode: false,
+  },
+  hibernation: {
+    hibernated: false,
+    reasons: [],
+    tier3Allowed: true,
+    blurAllowed: true,
+  },
+  tabAttention: {},
 
   tabs: [],
   tabMruOrder: [],
@@ -440,13 +585,20 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
   sessions: {},
   rendererEngines: {},
   commandMarks: {},
+  commandBlocks: {},
+  paneBlockMode: {},
   sessionActivity: {},
+  agentSessions: {},
+  sftpDrawerSessionId: null,
+  pendingErrorDoctor: null,
+  workspacePresets: [],
   bellFlashSessionId: null,
   searchOpenSessionId: null,
   searchStats: {},
 
   markMode: INITIAL_MARK_MODE,
   pendingMultiLinePaste: null,
+  pendingOsc52Read: null,
 
   commandPaletteOpen: false,
   tabSwitcherOpen: false,
@@ -479,7 +631,7 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
   initialize: async () => {
     if (get().initialized) return;
 
-    const [appInfo, shellsRes, settingsRes, themesRes, securityStatus, maxRes, layoutRes, winCtx] =
+    const [appInfo, shellsRes, settingsRes, themesRes, securityStatus, maxRes, layoutRes, winCtx, powerStateRes] =
       await Promise.all([
         window.termi.app.getInfo(),
         window.termi.shells.discover(),
@@ -489,11 +641,20 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
         window.termi.window.isMaximized(),
         window.termi.workspace.getLayout(),
         window.termi.window.getContext(),
+        window.termi.app.getPowerState().catch(() => ({
+          onBattery: false,
+          systemSuspended: false,
+          screenLocked: false,
+          windowFocused: true,
+          windowMinimized: false,
+          lowMemoryMode: false,
+        })),
       ]);
 
     const themes = themesRes.themes.length > 0 ? themesRes.themes : [...BUILTIN_THEMES];
     const settings = settingsRes.settings;
     const systemAppearance = appInfo.systemAppearance;
+    const hibernation = computeHibernationFromState(powerStateRes, settings);
 
     const activeTheme = resolveThemeFromState({
       themes,
@@ -501,12 +662,14 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
       systemAppearance,
       previewThemeId: null,
     });
-    applyThemeCssVariables(activeTheme, settings);
+    applyThemeCssVariables(activeTheme, settings, hibernation);
 
     set({
       appInfo,
       securityStatus,
       systemAppearance,
+      powerState: powerStateRes,
+      hibernation,
       isMaximized: maxRes.isMaximized,
       windowId: winCtx?.windowId ?? null,
       windowName: winCtx?.name ?? 'Termi',
@@ -550,6 +713,11 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
             commandMarks: { ...s.commandMarks, [sessionId]: marks },
           }));
         },
+        onBlocksChange: (sessionId, blocks) => {
+          set((s) => ({
+            commandBlocks: { ...s.commandBlocks, [sessionId]: blocks },
+          }));
+        },
         getSessionCwd: (sessionId) => get().sessions[sessionId]?.cwd,
         onBell: (sessionId) => {
           set({ bellFlashSessionId: sessionId });
@@ -582,7 +750,7 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
             void window.termi.pty.write(sessionId, data);
           }
         },
-        onPasteIntercept: (sessionId, text) => {
+        onPasteIntercept: (sessionId, text, meta) => {
           const state = get();
           const ownerTab = state.tabs.find((t) => Boolean(findLeafBySessionId(t.root, sessionId)));
           const leaf = ownerTab ? findLeafBySessionId(ownerTab.root, sessionId) : null;
@@ -591,10 +759,22 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
             return true;
           }
           if (state.settings.terminal.warnOnMultiLinePaste && /[\r\n]/.test(text)) {
-            set({ pendingMultiLinePaste: { sessionId, text } });
+            set({
+              pendingMultiLinePaste: {
+                sessionId,
+                text,
+                strippedMarkers: meta?.strippedMarkers ?? 0,
+              },
+            });
             return true;
           }
           return false;
+        },
+        onOsc52ReadRequest: (sessionId, selection) => {
+          set({ pendingOsc52Read: { sessionId, selection, requestedAt: Date.now() } });
+        },
+        onSecurityEvent: (_sessionId, message) => {
+          get().setStatusBanner(message);
         },
         onUserInput: (sessionId, data) => {
           const state = get();
@@ -728,8 +908,16 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
       });
 
       window.termi.pty.onMeta((meta) => {
+        if (meta.activeCommand && !meta.isSecretInput) {
+          terminalManager.recordCommandLine(meta.sessionId, meta.activeCommand, meta.cwd);
+        }
         if (meta.osc133Marker) {
-          terminalManager.recordCommandMark(meta.sessionId, meta.osc133Marker, meta.exitCode);
+          terminalManager.recordCommandMark(
+            meta.sessionId,
+            meta.osc133Marker,
+            meta.exitCode,
+            meta.cwd
+          );
         }
         if (meta.liveBuffer !== undefined && !meta.isSecretInput && !meta.isAlternateScreen) {
           commandBufferTracker.onAuthoritativeSync(
@@ -856,9 +1044,83 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
             }
           }
 
+          const nextTabAttention = { ...state.tabAttention };
+          const ownerTabForAttention = state.tabs.find((t) =>
+            Boolean(findLeafBySessionId(t.root, meta.sessionId))
+          );
+          if (ownerTabForAttention && ownerTabForAttention.id !== state.activeTabId) {
+            const finishedCmd =
+              (meta.promptState === 'command' || meta.osc133Marker === 'D') &&
+              prevAct?.phase === 'running' &&
+              Date.now() - prevAct.startedAt >= 2000;
+            const failedCmd =
+              meta.exitCode !== undefined && meta.exitCode !== null && meta.exitCode !== 0;
+            if (finishedCmd || failedCmd) {
+              nextTabAttention[ownerTabForAttention.id] = true;
+            }
+          }
+
+          const nextAgentSessions = { ...state.agentSessions };
+          const detectedAgent = meta.activeCommand ? detectAgentFromCommand(meta.activeCommand) : null;
+          if (detectedAgent) {
+            nextAgentSessions[meta.sessionId] = {
+              sessionId: meta.sessionId,
+              agentId: detectedAgent.agentId,
+              agentName: detectedAgent.agentName,
+              cwd: updated.cwd,
+              state: 'running',
+              startedAt: Date.now(),
+              updatedAt: Date.now(),
+              lastMessage: meta.activeCommand!.slice(0, 120),
+              exitCode: null,
+            };
+          } else if (nextAgentSessions[meta.sessionId]) {
+            const existingAgent = nextAgentSessions[meta.sessionId];
+            const tail = terminalManager.getRecentPlainTail(meta.sessionId, 500);
+            const classified = classifyAgentTerminalState({
+              promptState: updated.promptState,
+              recentOutput: tail,
+              exitCode: meta.exitCode ?? updated.exitCode,
+              exited: false,
+              previousState: existingAgent.state,
+            });
+            if (classified.state !== existingAgent.state || classified.summary !== existingAgent.lastMessage) {
+              const shouldNotify =
+                state.settings.terminal.aiAgentNotifications &&
+                classified.state !== existingAgent.state &&
+                (classified.state === 'waiting-approval' ||
+                  classified.state === 'completed' ||
+                  classified.state === 'error') &&
+                (!state.powerState.windowFocused ||
+                  state.tabs.find((t) => Boolean(findLeafBySessionId(t.root, meta.sessionId)))?.id !==
+                    state.activeTabId);
+              nextAgentSessions[meta.sessionId] = {
+                ...existingAgent,
+                cwd: updated.cwd,
+                state: classified.state,
+                updatedAt: Date.now(),
+                lastMessage: classified.summary,
+                exitCode: meta.exitCode ?? existingAgent.exitCode,
+              };
+              if (shouldNotify) {
+                void window.termi.app.notify({
+                  title: `Termi · ${existingAgent.agentName}`,
+                  body:
+                    classified.state === 'waiting-approval'
+                      ? `Needs approval: ${classified.summary}`
+                      : classified.state === 'error'
+                        ? `Error: ${classified.summary}`
+                        : `Completed: ${classified.summary}`,
+                });
+              }
+            }
+          }
+
           return {
             sessions: { ...state.sessions, [meta.sessionId]: updated },
             sessionActivity: nextActivity,
+            agentSessions: nextAgentSessions,
+            tabAttention: nextTabAttention,
             tabs,
           };
         });
@@ -866,24 +1128,126 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
       });
 
       window.termi.pty.onExit(({ sessionId, exitCode }) => {
+        const curSession = get().sessions[sessionId];
+        if (curSession?.sshContext) {
+          let sm = sshStateMachines.get(sessionId);
+          if (!sm) {
+            sm = new ResilientSessionStateMachine();
+            sshStateMachines.set(sessionId, sm);
+          }
+          const outcome = sm.onDisconnect(exitCode);
+          set((state) => {
+            const existing = state.sessions[sessionId];
+            if (!existing) return state;
+            return {
+              sessions: {
+                ...state.sessions,
+                [sessionId]: {
+                  ...existing,
+                  status: 'exited',
+                  exitCode,
+                  sshContext: existing.sshContext
+                    ? {
+                        ...existing.sshContext,
+                        connectionState: outcome.state,
+                        reconnectAttempts: sm!.getState().attempts,
+                      }
+                    : undefined,
+                },
+              },
+            };
+          });
+          if (outcome.shouldRetry && outcome.delayMs !== null) {
+            const prevTimer = sshReconnectTimers.get(sessionId);
+            if (prevTimer) clearTimeout(prevTimer);
+            const t = setTimeout(() => {
+              sshReconnectTimers.delete(sessionId);
+              void get().reconnectSshSession(sessionId);
+            }, outcome.delayMs);
+            sshReconnectTimers.set(sessionId, t);
+          }
+          return;
+        }
+
         set((state) => {
           const existing = state.sessions[sessionId];
           if (!existing) return state;
+          const nextAgentSessions = { ...state.agentSessions };
+          if (nextAgentSessions[sessionId]) {
+            const prev = nextAgentSessions[sessionId];
+            const classified = classifyAgentTerminalState({
+              exited: true,
+              exitCode,
+              previousState: prev.state,
+            });
+            nextAgentSessions[sessionId] = {
+              ...prev,
+              state: classified.state,
+              updatedAt: Date.now(),
+              exitCode,
+              lastMessage: classified.summary,
+            };
+            if (state.settings.terminal.aiAgentNotifications) {
+              void window.termi.app.notify({
+                title: `Termi · ${prev.agentName}`,
+                body: classified.summary,
+              });
+            }
+          }
           return {
             sessions: {
               ...state.sessions,
               [sessionId]: { ...existing, status: 'exited', exitCode },
             },
+            agentSessions: nextAgentSessions,
           };
         });
+      });
+
+      window.termi.app.onSystemResume(() => {
+        const state = get();
+        for (const sess of Object.values(state.sessions)) {
+          if (!sess.sshContext) continue;
+          let sm = sshStateMachines.get(sess.sessionId);
+          if (!sm) {
+            sm = new ResilientSessionStateMachine();
+            sshStateMachines.set(sess.sessionId, sm);
+          }
+          const resumeCheck = sm.onSystemResume();
+          set((s) => {
+            const cur = s.sessions[sess.sessionId];
+            if (!cur?.sshContext) return s;
+            return {
+              sessions: {
+                ...s.sessions,
+                [sess.sessionId]: {
+                  ...cur,
+                  sshContext: { ...cur.sshContext, connectionState: resumeCheck.state },
+                },
+              },
+            };
+          });
+          if (resumeCheck.shouldProbeReconnect && sess.status === 'exited') {
+            void get().reconnectSshSession(sess.sessionId);
+          }
+        }
       });
 
       window.termi.app.onSystemThemeChanged(({ appearance }) => {
         set({ systemAppearance: appearance });
         const st = get();
         const nextTheme = resolveThemeFromState(st);
-        applyThemeCssVariables(nextTheme, st.settings);
+        applyThemeCssVariables(nextTheme, st.settings, st.hibernation);
         terminalManager.applyThemeAndSettings(nextTheme, st.settings, st.themes);
+      });
+
+      window.termi.app.onPowerStateChanged((powerState) => {
+        const st = get();
+        const hibernation = computeHibernationFromState(powerState, st.settings);
+        set({ powerState, hibernation });
+        const nextTheme = resolveThemeFromState(get());
+        applyThemeCssVariables(nextTheme, st.settings, hibernation);
+        terminalManager.setHibernated(hibernation.hibernated);
       });
 
       window.termi.app.onCliAction(({ actions }) => {
@@ -919,6 +1283,55 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
         get().receiveTransferredTab(transferred);
       }
       return;
+    }
+
+    // 1b. Durable session reattach after renderer reload/crash when enabled
+    if (!winCtx?.skipInitialRestore && settings.terminal.durableSessions) {
+      try {
+        const live = await window.termi.pty.list();
+        if (live.sessions.length > 0 && get().tabs.length === 0) {
+          const reattachedSessions: Record<string, TerminalSessionInfo> = {};
+          const reattachedTabs: WorkspaceTab[] = [];
+          for (const s of live.sessions) {
+            const res = await window.termi.pty.reattach(s.sessionId);
+            if (!res.ok || !res.session) continue;
+            reattachedSessions[s.sessionId] = res.session;
+            if (res.replayBase64) {
+              try {
+                const raw = atob(res.replayBase64);
+                const bytes = new Uint8Array(raw.length);
+                for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+                terminalManager.writeData(s.sessionId, bytes);
+              } catch {
+                // Ignore corrupt replay chunk
+              }
+            }
+            const leaf = createLeafPane(s.sessionId, res.session.profileId);
+            const tabId = nextClientId('tab');
+            reattachedTabs.push({
+              id: tabId,
+              title: res.session.sshContext ? `SSH: ${res.session.sshContext.host}` : res.session.shellName,
+              customTitle: Boolean(res.session.sshContext),
+              tabColor: null,
+              root: leaf,
+              activePaneId: leaf.id,
+              createdAt: res.session.createdAt,
+            });
+          }
+          if (reattachedTabs.length > 0) {
+            set({
+              tabs: reattachedTabs,
+              tabMruOrder: reattachedTabs.map((t) => t.id),
+              activeTabId: reattachedTabs[0].id,
+              sessions: reattachedSessions,
+              initialized: true,
+            });
+            return;
+          }
+        }
+      } catch {
+        // Fallback to standard workspace restore
+      }
     }
 
     // 2. Handle any CLI actions passed on launch (e.g. `termi -d C:\Projects`)
@@ -1016,7 +1429,11 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
       rows: grid.rows,
       shellIntegration: state.settings.terminal.shellIntegrationEnabled,
       command: options?.command,
+      sshContext: options?.sshContext,
     });
+    if (options?.sshContext) {
+      sshStateMachines.set(session.sessionId, new ResilientSessionStateMachine());
+    }
 
     const leaf = createLeafPane(session.sessionId, session.profileId);
     const tabId = nextClientId('tab');
@@ -1148,7 +1565,7 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
           : t
       ),
     }));
-    scheduleWorkspaceSave(get);
+    persistWorkspaceLayoutNow(get);
   },
 
   setTabColor: (tabId, color) => {
@@ -1160,13 +1577,18 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
 
   setActiveTab: (tabId) => {
     useIntelliSenseStore.getState().dismiss();
-    set((s) => ({
-      activeTabId: tabId,
-      activeView: 'terminal',
-      searchOpenSessionId: null,
-      markMode: INITIAL_MARK_MODE,
-      tabMruOrder: [tabId, ...s.tabMruOrder.filter((id) => id !== tabId)],
-    }));
+    set((s) => {
+      const nextAttention = { ...s.tabAttention };
+      delete nextAttention[tabId];
+      return {
+        activeTabId: tabId,
+        activeView: 'terminal',
+        searchOpenSessionId: null,
+        markMode: INITIAL_MARK_MODE,
+        tabAttention: nextAttention,
+        tabMruOrder: [tabId, ...s.tabMruOrder.filter((id) => id !== tabId)],
+      };
+    });
     scheduleWorkspaceSave(get);
     const tab = get().tabs.find((t) => t.id === tabId);
     if (tab) {
@@ -1502,7 +1924,7 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
       activeTabId: state.activeTabId === tabId ? remainingTabs[0].id : state.activeTabId,
       sessions: nextSessions,
     });
-    scheduleWorkspaceSave(get);
+    persistWorkspaceLayoutNow(get);
   },
 
   receiveTransferredTab: (payload) => {
@@ -1723,12 +2145,42 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
     }
   },
 
+  approveOsc52Read: async () => {
+    const pending = get().pendingOsc52Read;
+    set({ pendingOsc52Read: null });
+    if (!pending) return;
+    try {
+      const res = await window.termi.app.readClipboard();
+      terminalManager.sendOsc52ReadResponse(pending.sessionId, pending.selection, res.text ?? '');
+      terminalManager.focus(pending.sessionId);
+    } catch {
+      get().setStatusBanner('Failed to read clipboard for OSC 52 request.');
+    }
+  },
+
+  denyOsc52Read: () => {
+    const pending = get().pendingOsc52Read;
+    set({ pendingOsc52Read: null });
+    if (pending) {
+      terminalManager.focus(pending.sessionId);
+    }
+  },
+
   updateSettings: async (patch) => {
+    const prevThemeId = get().settings.themeId;
     const { settings } = await window.termi.settings.update(patch);
-    set({ settings });
+    const hibernation = computeHibernationFromState(get().powerState, settings);
+    set((s) => ({
+      settings,
+      hibernation,
+      ...(patch.themeId && patch.themeId !== prevThemeId
+        ? { previousThemeId: prevThemeId }
+        : { previousThemeId: s.previousThemeId }),
+    }));
     const nextTheme = resolveThemeFromState(get());
-    applyThemeCssVariables(nextTheme, settings);
+    applyThemeCssVariables(nextTheme, settings, hibernation);
     terminalManager.applyThemeAndSettings(nextTheme, settings, get().themes);
+    syncScheduledAppearanceTimer(get);
     if (patch.profileOverrides !== undefined) {
       await get().refreshProfiles();
     }
@@ -1736,10 +2188,12 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
 
   resetSettings: async () => {
     const { settings } = await window.termi.settings.reset();
-    set({ settings, previewThemeId: null });
+    const hibernation = computeHibernationFromState(get().powerState, settings);
+    set({ settings, hibernation, previewThemeId: null });
     const nextTheme = resolveThemeFromState(get());
-    applyThemeCssVariables(nextTheme, settings);
+    applyThemeCssVariables(nextTheme, settings, hibernation);
     terminalManager.applyThemeAndSettings(nextTheme, settings, get().themes);
+    syncScheduledAppearanceTimer(get);
     await get().refreshProfiles();
   },
 
@@ -1771,6 +2225,38 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
     return { ok: res.ok, errors: res.errors, warnings: res.warnings };
   },
 
+  importThemePackJson: async (rawJson) => {
+    const prevSettings = get().settings;
+    const res = await window.termi.themes.importThemePack(rawJson);
+    if (res.ok && res.theme) {
+      const { themes } = await window.termi.themes.list();
+      set({
+        themes,
+        themePackRollback: {
+          previousThemeId: prevSettings.themeId,
+          settings: {
+            appearanceMode: prevSettings.appearanceMode,
+            themeId: prevSettings.themeId,
+            ambient: prevSettings.ambient,
+          },
+        },
+      });
+      await get().updateSettings({
+        appearanceMode: res.theme.appearance,
+        themeId: res.theme.meta.id,
+        ...(res.ambient ? { ambient: res.ambient } : {}),
+      });
+    }
+    return { ok: res.ok, errors: res.errors, warnings: res.warnings };
+  },
+
+  rollbackThemePack: async () => {
+    const rb = get().themePackRollback;
+    if (!rb) return;
+    set({ themePackRollback: null });
+    await get().updateSettings(rb.settings);
+  },
+
   deleteCustomTheme: async (themeId) => {
     await window.termi.themes.deleteCustomTheme(themeId);
     const [{ themes }, { settings }] = await Promise.all([
@@ -1783,7 +2269,12 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
     terminalManager.applyThemeAndSettings(nextTheme, settings, themes);
   },
 
-  setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
+  setCommandPaletteOpen: (open) => {
+    set({ commandPaletteOpen: open });
+    if (!open && get().previewThemeId !== null) {
+      get().setPreviewThemeId(null);
+    }
+  },
   setTabSwitcherOpen: (open) => set({ tabSwitcherOpen: open }),
 
   setSettingsOpen: (open, tab) => {
@@ -1870,5 +2361,250 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
     if (msg) {
       statusBannerTimer = setTimeout(() => set({ statusBanner: null }), 3500);
     }
+  },
+
+  togglePaneBlockMode: (sessionId) => {
+    set((s) => {
+      const defaultBlocks = s.settings.terminal.defaultTerminalMode === 'blocks';
+      const cur = s.paneBlockMode[sessionId] ?? defaultBlocks;
+      return { paneBlockMode: { ...s.paneBlockMode, [sessionId]: !cur } };
+    });
+  },
+
+  diagnoseBlockInErrorDoctor: (command, output, exitCode) => {
+    const snippet = [command ? `$ ${command}` : '', output.slice(0, 2000)].filter(Boolean).join('\n');
+    set({
+      pendingErrorDoctor: { text: snippet || `Command exited with code ${exitCode ?? 1}`, exitCode },
+      activeView: 'commands',
+    });
+  },
+
+  clearPendingErrorDoctor: () => set({ pendingErrorDoctor: null }),
+
+  loadWorkspacePresets: async () => {
+    try {
+      const res = await window.termi.workspace.listPresets();
+      set({ workspacePresets: res.presets });
+    } catch {
+      // Non-fatal
+    }
+  },
+
+  saveCurrentWorkspacePreset: async (name, startupCommand) => {
+    const state = get();
+    const cleanName = name.trim().slice(0, 80);
+    if (!cleanName || state.tabs.length === 0) return;
+    const fallbackCwd = state.appInfo?.defaultCwd || '';
+    const preset: ProjectWorkspacePreset = {
+      id: `preset_${Date.now().toString(36)}`,
+      name: cleanName,
+      projectDir: state.getActiveSession()?.cwd || fallbackCwd,
+      createdAt: Date.now(),
+      tabs: state.tabs.map((tab) => ({
+        id: tab.id,
+        title: tab.title,
+        customTitle: tab.customTitle,
+        tabColor: tab.tabColor ?? null,
+        activePaneId: tab.activePaneId,
+        root: serializePaneNode(tab.root, state.sessions, fallbackCwd),
+      })),
+      ...(startupCommand?.trim()
+        ? { startupCommands: [{ tabIndex: 0, paneIndex: 0, command: startupCommand.trim() }] }
+        : {}),
+    };
+    const res = await window.termi.workspace.savePreset(preset);
+    if (res.ok) {
+      set({ workspacePresets: res.presets });
+      state.setStatusBanner(`Saved workspace preset "${cleanName}".`);
+    }
+  },
+
+  deleteWorkspacePreset: async (id) => {
+    const res = await window.termi.workspace.deletePreset(id);
+    if (res.ok) {
+      set({ workspacePresets: res.presets });
+    }
+  },
+
+  launchWorkspacePreset: async (id, executeStartupCommands = false) => {
+    const state = get();
+    const preset = state.workspacePresets.find((p) => p.id === id);
+    if (!preset || preset.tabs.length === 0) return;
+    const validIds = new Set(state.profiles.map((p) => p.id));
+    const newSessions: Record<string, TerminalSessionInfo> = {};
+    const newTabs: WorkspaceTab[] = [];
+    for (const savedTab of preset.tabs.slice(0, 8)) {
+      const root = await hydratePersistedPaneNode(
+        savedTab.root as PersistedPaneNode,
+        validIds,
+        newSessions,
+        state.settings.terminal.shellIntegrationEnabled,
+        false
+      );
+      const leaves = collectLeafPanes(root);
+      const tabId = nextClientId('tab');
+      newTabs.push({
+        id: tabId,
+        title: savedTab.title,
+        customTitle: savedTab.customTitle,
+        tabColor: savedTab.tabColor ?? null,
+        root,
+        activePaneId: leaves[0].id,
+        createdAt: Date.now(),
+      });
+    }
+    if (newTabs.length === 0) return;
+    set((s) => ({
+      tabs: [...s.tabs, ...newTabs],
+      tabMruOrder: [...newTabs.map((t) => t.id), ...s.tabMruOrder],
+      activeTabId: newTabs[0].id,
+      activeView: 'terminal',
+      sessions: { ...s.sessions, ...newSessions },
+    }));
+    if (executeStartupCommands && preset.startupCommands && preset.startupCommands.length > 0) {
+      for (const sc of preset.startupCommands) {
+        const targetTab = newTabs[sc.tabIndex];
+        if (!targetTab) continue;
+        const targetLeaf = collectLeafPanes(targetTab.root)[sc.paneIndex];
+        if (!targetLeaf) continue;
+        setTimeout(() => {
+          void window.termi.pty.write(targetLeaf.sessionId, `${sc.command.replace(/[\r\n]+/g, ' ')}`);
+        }, 450);
+      }
+    }
+  },
+
+  launchSshHost: async (hostProfile) => {
+    let args: string[];
+    try {
+      args = buildSshConnectArgs(hostProfile);
+    } catch (err) {
+      get().setStatusBanner(err instanceof Error ? err.message : 'Invalid SSH host configuration.');
+      return;
+    }
+    const sshContext: SshSessionContext = {
+      host: hostProfile.host,
+      hostName: hostProfile.hostName,
+      user: hostProfile.user,
+      port: hostProfile.port,
+      identityFile: hostProfile.identityFile,
+      tag: hostProfile.tag,
+      folder: hostProfile.folder,
+      tmuxAttach: hostProfile.tmuxAttach,
+      connectionState: 'connected',
+      reconnectAttempts: 0,
+    };
+    await get().createTab({
+      title: `SSH: ${hostProfile.host}`,
+      tabColor:
+        hostProfile.tag === 'prod'
+          ? '#F28B9A'
+          : hostProfile.tag === 'staging'
+            ? '#E4BD83'
+            : hostProfile.tag === 'dev'
+              ? '#92D5AC'
+              : null,
+      command: ['ssh', ...args],
+      sshContext,
+    });
+  },
+
+  reconnectSshSession: async (sessionId) => {
+    const state = get();
+    const sess = state.sessions[sessionId];
+    if (!sess?.sshContext) return;
+    const prevTimer = sshReconnectTimers.get(sessionId);
+    if (prevTimer) {
+      clearTimeout(prevTimer);
+      sshReconnectTimers.delete(sessionId);
+    }
+    let args: string[];
+    try {
+      args = buildSshConnectArgs(sess.sshContext);
+    } catch {
+      return;
+    }
+    const sm = sshStateMachines.get(sessionId) ?? new ResilientSessionStateMachine();
+    const attempts = sm.getState().attempts;
+    const grid = terminalManager.estimateGridForContainer(state.settings);
+    const updatedCtx: SshSessionContext = {
+      ...sess.sshContext,
+      connectionState: 'connected',
+      reconnectAttempts: attempts,
+    };
+    const { session: newSess } = await window.termi.pty.create({
+      cwd: sess.cwd,
+      cols: grid.cols,
+      rows: grid.rows,
+      shellIntegration: false,
+      command: ['ssh', ...args],
+      sshContext: updatedCtx,
+    });
+    sshStateMachines.delete(sessionId);
+    sm.onConnected();
+    sshStateMachines.set(newSess.sessionId, sm);
+
+    set((s) => {
+      const tabs = s.tabs.map((tab) => {
+        const replaceLeaf = (node: PaneNode): PaneNode =>
+          node.type === 'leaf'
+            ? node.sessionId === sessionId
+              ? { ...node, sessionId: newSess.sessionId }
+              : node
+            : { ...node, first: replaceLeaf(node.first), second: replaceLeaf(node.second) };
+        return { ...tab, root: replaceLeaf(tab.root) };
+      });
+      const nextSessions = { ...s.sessions };
+      delete nextSessions[sessionId];
+      nextSessions[newSess.sessionId] = newSess;
+      return {
+        tabs,
+        sessions: nextSessions,
+        sftpDrawerSessionId:
+          s.sftpDrawerSessionId === sessionId ? newSess.sessionId : s.sftpDrawerSessionId,
+      };
+    });
+  },
+
+  setSftpDrawerSessionId: (sessionId) => set({ sftpDrawerSessionId: sessionId }),
+
+  launchAgentInTab: async (agentId, agentName, launchCommand, cwd) => {
+    const clean = launchCommand.replace(/[\r\n]+/g, ' ').trim();
+    if (!clean) return;
+    set({ activeView: 'terminal' });
+    await get().createTab({ cwd, title: agentName });
+    const activeSess = get().getActiveSession();
+    if (activeSess) {
+      set((s) => ({
+        agentSessions: {
+          ...s.agentSessions,
+          [activeSess.sessionId]: {
+            sessionId: activeSess.sessionId,
+            agentId,
+            agentName,
+            cwd: activeSess.cwd,
+            state: 'running',
+            startedAt: Date.now(),
+            updatedAt: Date.now(),
+            lastMessage: clean,
+            exitCode: null,
+          },
+        },
+      }));
+      setTimeout(() => {
+        void window.termi.pty.write(activeSess.sessionId, clean);
+        terminalManager.focus(activeSess.sessionId);
+      }, 350);
+    }
+  },
+
+  focusSessionPane: (sessionId) => {
+    const state = get();
+    const ownerTab = state.tabs.find((t) => Boolean(findLeafBySessionId(t.root, sessionId)));
+    if (!ownerTab) return;
+    const leaf = findLeafBySessionId(ownerTab.root, sessionId);
+    if (!leaf) return;
+    set({ activeView: 'terminal', activeTabId: ownerTab.id });
+    state.focusPane(ownerTab.id, leaf.id);
   },
 }));

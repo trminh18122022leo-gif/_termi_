@@ -249,6 +249,15 @@ export class SafeProcessRunner {
       child.stdout?.on('data', (chunk: Buffer) => appendChunk('stdout', chunk));
       child.stderr?.on('data', (chunk: Buffer) => appendChunk('stderr', chunk));
 
+      if (request.stdin !== undefined && child.stdin) {
+        try {
+          child.stdin.write(request.stdin, 'utf8');
+          child.stdin.end();
+        } catch {
+          // Ignore broken pipe
+        }
+      }
+
       child.on('error', (err) => {
         finish(null, err.message);
       });

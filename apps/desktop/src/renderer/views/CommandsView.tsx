@@ -4,30 +4,57 @@ import {
   ArrowRightLeft,
   BookOpen,
   CornerDownLeft,
+  History,
+  RefreshCw,
   Search,
   ShieldAlert,
   Star,
   Stethoscope,
   Trash2,
 } from 'lucide-react';
+import { extractSnippetParameters, renderParameterizedSnippet } from '@termi/shared';
 import type {
   CommandInspectionResult,
   CommandLibraryEntry,
   CommandTranslationResult,
   ErrorDoctorDiagnosis,
   FavoriteCommand,
+  ParameterizedSnippet,
 } from '@termi/ecosystem';
 import { useTermiStore } from '../store/useTermiStore.js';
 
 export const CommandsView: React.FC = () => {
   const insertCommandIntoTerminal = useTermiStore((s) => s.insertCommandIntoTerminal);
   const activeSession = useTermiStore((s) => s.getActiveSession());
+  const pendingErrorDoctor = useTermiStore((s) => s.pendingErrorDoctor);
+  const clearPendingErrorDoctor = useTermiStore((s) => s.clearPendingErrorDoctor);
 
-  const [subTab, setSubTab] = useState<'library' | 'inspector' | 'doctor' | 'favorites'>('library');
+  const [subTab, setSubTab] = useState<'library' | 'history' | 'inspector' | 'doctor' | 'favorites'>('library');
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('all');
   const [entries, setEntries] = useState<CommandLibraryEntry[]>([]);
   const [selected, setSelected] = useState<CommandLibraryEntry | null>(null);
+
+  const [historyQuery, setHistoryQuery] = useState('');
+  const [historyStatus, setHistoryStatus] = useState<'all' | 'success' | 'failed'>('all');
+  const [historyCwdOnly, setHistoryCwdOnly] = useState(false);
+  const [historyMinMs, setHistoryMinMs] = useState(0);
+  const [historyEntries, setHistoryEntries] = useState<
+    Array<{
+      command: string;
+      cwd?: string;
+      lastUsedAt: number;
+      count: number;
+      exitCode?: number | null;
+      durationMs?: number;
+    }>
+  >([]);
+
+  const [snippets, setSnippets] = useState<ParameterizedSnippet[]>([]);
+  const [snippetParams, setSnippetParams] = useState<Record<string, Record<string, string>>>({});
+  const [docsUpdateUrl, setDocsUpdateUrl] = useState('');
+  const [docsUpdateSha, setDocsUpdateSha] = useState('');
+  const [docsUpdateMsg, setDocsUpdateMsg] = useState<string | null>(null);
 
   const [inspectInput, setInspectInput] = useState('git reset --hard HEAD');
   const [inspectResult, setInspectResult] = useState<CommandInspectionResult | null>(null);
@@ -53,7 +80,31 @@ export const CommandsView: React.FC = () => {
 
   useEffect(() => {
     void window.termi.ecosystem.commands.listFavorites().then((res) => setFavorites(res.favorites));
+    void window.termi.ecosystem.commands.listSnippets().then((res) => setSnippets(res.snippets));
   }, []);
+
+  useEffect(() => {
+    if (!pendingErrorDoctor) return;
+    setErrorInput(pendingErrorDoctor.text);
+    setSubTab('doctor');
+    void window.termi.ecosystem.commands
+      .diagnoseError(pendingErrorDoctor.text, pendingErrorDoctor.exitCode)
+      .then(setDiagnosis);
+    clearPendingErrorDoctor();
+  }, [pendingErrorDoctor, clearPendingErrorDoctor]);
+
+  useEffect(() => {
+    if (subTab !== 'history') return;
+    void window.termi.intellisense
+      .queryHistory({
+        query: historyQuery,
+        cwd: historyCwdOnly ? activeSession?.cwd : undefined,
+        status: historyStatus,
+        minDurationMs: historyMinMs,
+        limit: 80,
+      })
+      .then((res) => setHistoryEntries(res.entries));
+  }, [subTab, historyQuery, historyStatus, historyCwdOnly, historyMinMs, activeSession?.cwd]);
 
   const runInspectAndTranslate = async (cmdText: string, target: 'pwsh' | 'bash' | 'cmd') => {
     const [ins, tr] = await Promise.all([
@@ -110,6 +161,14 @@ export const CommandsView: React.FC = () => {
             onClick={() => setSubTab('library')}
           >
             <BookOpen size={13} /> Library ({entries.length})
+          </button>
+          <button
+            type="button"
+            className={`termi-seg-btn ${subTab === 'history' ? 'is-active' : ''}`}
+            data-testid="commands-tab-history"
+            onClick={() => setSubTab('history')}
+          >
+            <History size={13} /> Smart History
           </button>
           <button
             type="button"
@@ -476,8 +535,191 @@ export const CommandsView: React.FC = () => {
         </div>
       )}
 
+      {subTab === 'history' && (
+        <div className="termi-detail-stack" data-testid="commands-history-panel">
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <input
+              type="text"
+              className="termi-input"
+              style={{ flex: 1, minWidth: 200 }}
+              placeholder="Search local history..."
+              value={historyQuery}
+              onChange={(e) => setHistoryQuery(e.target.value)}
+            />
+            <select
+              className="termi-select"
+              data-testid="history-status-filter"
+              value={historyStatus}
+              onChange={(e) => setHistoryStatus(e.target.value as 'all' | 'success' | 'failed')}
+            >
+              <option value="all">All Exit Status</option>
+              <option value="success">Exit 0 (Success)</option>
+              <option value="failed">Failed (Non-Zero)</option>
+            </select>
+            <select
+              className="termi-select"
+              value={String(historyMinMs)}
+              onChange={(e) => setHistoryMinMs(Number(e.target.value) || 0)}
+            >
+              <option value="0">Any Duration</option>
+              <option value="500">&ge; 500ms</option>
+              <option value="2000">&ge; 2s</option>
+              <option value="10000">&ge; 10s</option>
+            </select>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12 }}>
+              <input
+                type="checkbox"
+                checked={historyCwdOnly}
+                onChange={(e) => setHistoryCwdOnly(e.target.checked)}
+              />
+              Current workspace only
+            </label>
+          </div>
+          <div className="termi-card-list">
+            {historyEntries.length === 0 ? (
+              <div className="termi-info-card">
+                No matching local history entries yet. Sensitive commands are never recorded.
+              </div>
+            ) : (
+              historyEntries.map((item, idx) => (
+                <div key={`${item.command}-${idx}`} className="termi-setting-row">
+                  <div className="termi-setting-row-text">
+                    <span className="termi-mono-strong" style={{ fontSize: 12 }}>
+                      {item.command}
+                    </span>
+                    <span className="termi-muted-sm">
+                      {item.count}× · {item.cwd || '(any dir)'}
+                      {item.durationMs !== undefined ? ` · ${item.durationMs}ms` : ''}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    {item.exitCode !== undefined && item.exitCode !== null && (
+                      <span className={`termi-badge ${item.exitCode === 0 ? 'is-success' : 'is-error'}`}>
+                        exit {item.exitCode}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      className="termi-btn-secondary"
+                      onClick={() => insertCommandIntoTerminal(item.command)}
+                    >
+                      <CornerDownLeft size={12} /> Insert
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
       {subTab === 'favorites' && (
         <div className="termi-detail-stack">
+          <div className="termi-info-card" data-testid="docs-update-card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <strong style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <RefreshCw size={13} /> Check for Command Docs Updates (Opt-In)
+              </strong>
+              <span className="termi-badge">HTTPS + SHA-256</span>
+            </div>
+            <div className="termi-muted-sm">
+              Zero automatic network calls. Provide a trusted HTTPS tldr/spec bundle URL and expected SHA-256 digest to update offline docs manually.
+            </div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <input
+                type="text"
+                className="termi-input"
+                style={{ flex: 2, minWidth: 200 }}
+                placeholder="https://.../tldr-termi-bundle.json"
+                value={docsUpdateUrl}
+                onChange={(e) => setDocsUpdateUrl(e.target.value)}
+              />
+              <input
+                type="text"
+                className="termi-input"
+                style={{ width: 200, fontFamily: 'var(--termi-font-mono)' }}
+                placeholder="SHA-256 (64 hex)"
+                value={docsUpdateSha}
+                onChange={(e) => setDocsUpdateSha(e.target.value)}
+              />
+              <button
+                type="button"
+                className="termi-btn-secondary"
+                disabled={!docsUpdateUrl.trim() || !docsUpdateSha.trim()}
+                onClick={async () => {
+                  setDocsUpdateMsg('Verifying SHA-256 signature...');
+                  const res = await window.termi.intellisense.syncSpecBundle({
+                    url: docsUpdateUrl.trim(),
+                    expectedSha256: docsUpdateSha.trim(),
+                  });
+                  setDocsUpdateMsg(
+                    res.ok
+                      ? `Updated ${res.bundleName} v${res.version} (${res.importedCount} specs verified).`
+                      : `Rejected: ${res.error}`
+                  );
+                }}
+              >
+                Verify & Sync
+              </button>
+            </div>
+            {docsUpdateMsg && <div className="termi-muted-sm">{docsUpdateMsg}</div>}
+          </div>
+
+          <div className="termi-setting-group" data-testid="parameterized-snippets-panel">
+            <h4 className="termi-setting-group-title">
+              Parameterized Command Notebook ({snippets.length})
+            </h4>
+            {snippets.map((snip) => {
+              const params = extractSnippetParameters(snip.template);
+              const values = snippetParams[snip.id] ?? {};
+              const { rendered, missingParams } = renderParameterizedSnippet(snip.template, values);
+              return (
+                <div key={snip.id} className="termi-info-card" style={{ gap: 6 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <strong>{snip.title}</strong>
+                    <span className={`termi-badge ${snip.riskLevel === 'caution' ? 'is-warning' : 'is-success'}`}>
+                      {snip.riskLevel}
+                    </span>
+                  </div>
+                  <span className="termi-muted-sm">{snip.description}</span>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {params.map((p) => (
+                      <input
+                        key={p}
+                        type="text"
+                        className="termi-input"
+                        style={{ width: 140, height: 26, fontSize: 11.5 }}
+                        placeholder={`{{${p}}}`}
+                        data-testid={`snippet-param-${snip.id}-${p}`}
+                        value={values[p] ?? ''}
+                        onChange={(e) =>
+                          setSnippetParams((prev) => ({
+                            ...prev,
+                            [snip.id]: { ...(prev[snip.id] ?? {}), [p]: e.target.value },
+                          }))
+                        }
+                      />
+                    ))}
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                    <code className="termi-mono-strong" style={{ fontSize: 11.5 }}>
+                      {rendered}
+                    </code>
+                    <button
+                      type="button"
+                      className="termi-btn-secondary"
+                      data-testid={`btn-insert-snippet-${snip.id}`}
+                      disabled={missingParams.length > 0}
+                      onClick={() => insertCommandIntoTerminal(rendered)}
+                    >
+                      <CornerDownLeft size={12} /> Insert Only
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
           <div style={{ display: 'flex', gap: 8 }}>
             <input
               type="text"

@@ -21,20 +21,58 @@ import {
   X,
 } from 'lucide-react';
 import { TAB_COLOR_PRESETS, useTermiStore } from '../store/useTermiStore.js';
+import { ExtensionsManagerPanel } from './ExtensionsManagerPanel.js';
 import { useI18n } from '../i18n/messages.js';
 import {
-  contrastRatio,
+  auditContrast,
   detectKeybindingConflicts,
   eventToKeyChord,
   exportThemeToWindowsTerminalScheme,
+  extractOklchPaletteFromRgbaSamples,
+  fuzzyMatchScore,
+  generateOklchTheme,
   resolveEffectiveKeybindings,
+  simulateCvdHex,
   TERMI_ACTION_DEFINITIONS,
   type AppLocale,
   type BackdropMaterial,
   type BellStyle,
+  type CvdSimulationMode,
   type ProfileOverride,
   type TermiActionId,
 } from '@termi/shared';
+
+const SETTINGS_SEARCH_INDEX: Array<{
+  id: string;
+  label: string;
+  tab: 'appearance' | 'terminal' | 'profiles' | 'keybindings' | 'intellisense' | 'security' | 'extensions' | 'diagnostics';
+  keywords: string;
+}> = [
+  { id: 'theme', label: 'Themes & Palette Studio', tab: 'appearance', keywords: 'dark light porcelain graphite tokyo nord oled contrast' },
+  { id: 'language', label: 'Language (English / Tiếng Việt)', tab: 'appearance', keywords: 'locale i18n vietnamese' },
+  { id: 'backdrop', label: 'Window Backdrop Material (Mica/Acrylic)', tab: 'appearance', keywords: 'glass blur opacity transparency' },
+  { id: 'focus', label: 'Focus Mode / Clean Mode / Reduced Motion', tab: 'appearance', keywords: 'performance animation' },
+  { id: 'font', label: 'Font Family, Size & Ligatures', tab: 'terminal', keywords: 'cascadia jetbrains mono weight cursor' },
+  { id: 'renderer', label: 'Terminal Engine (WebGL2 / WASM Ghostty / DOM)', tab: 'terminal', keywords: 'gpu fallback wasm ghostty libghostty' },
+  { id: 'scrollback', label: 'Scrollback Buffer Lines', tab: 'terminal', keywords: 'memory history' },
+  { id: 'sixel', label: 'Sixel / iTerm2 Inline Images', tab: 'terminal', keywords: 'graphics image' },
+  { id: 'kitty', label: 'Kitty Keyboard Protocol (CSI u)', tab: 'terminal', keywords: 'shift enter protocol claude neovim' },
+  { id: 'tray', label: 'Keep Pre-Warmed in System Tray', tab: 'terminal', keywords: 'instant launch startup background' },
+  { id: 'paste', label: 'Multi-Line Paste Guard & Right-Click', tab: 'terminal', keywords: 'clipboard warning bracketed' },
+  { id: 'quake', label: 'Quake Mode Dropdown Hotkey', tab: 'terminal', keywords: 'global shortcut monitor height' },
+  { id: 'restore', label: 'Window Persistence & Startup Behavior', tab: 'terminal', keywords: 'layout restore snapshot' },
+  { id: 'profiles', label: 'Per-Profile Overrides & Elevation', tab: 'profiles', keywords: 'admin background image color' },
+  { id: 'keybindings', label: 'Keyboard Shortcuts & Actions Editor', tab: 'keybindings', keywords: 'hotkey bind conflict' },
+  { id: 'intellisense', label: 'IntelliSense Mode, Ghost Text & Docs', tab: 'intellisense', keywords: 'completion popup smart basic off psreadline' },
+  { id: 'dynamic-specs', label: 'Local CLI Indexing & Spec Sync', tab: 'intellisense', keywords: 'help cmdlet sha256 bundle' },
+  { id: 'osc52', label: 'OSC 52 Clipboard Read/Write Policy', tab: 'security', keywords: 'cwe-150 shield clipboard deny ask focused' },
+  { id: 'vt-queries', label: 'Block Dangerous VT Queries (CSI 21 t / DECRQSS)', tab: 'security', keywords: 'cwe-150 xtwinops rce echo loop' },
+  { id: 'explorer', label: 'Windows Explorer Context Menu ("Open in Termi")', tab: 'security', keywords: 'hkcu shell integration' },
+  { id: 'cli-shim', label: 'CLI Launcher (`termi` in User PATH)', tab: 'security', keywords: 'cmd shim' },
+  { id: 'default-term', label: 'Default Terminal Policy (MSIX / ITerminalHandoff)', tab: 'security', keywords: 'windows settings' },
+  { id: 'extensions', label: 'Packs & WASM Sandbox Plugins', tab: 'extensions', keywords: 'plugin wasm pack extension sandbox' },
+  { id: 'diagnostics', label: 'Process Memory, ConPTY & PID Diagnostics', tab: 'diagnostics', keywords: 'ram cpu telemetry latency' },
+];
 import type {
   DiagnosticsMetricsResponse,
   IntelliSenseMetricsResponse,
@@ -43,8 +81,11 @@ import type {
 
 const FONT_PRESETS = [
   'Cascadia Code, JetBrains Mono, Consolas, Segoe UI Emoji, monospace',
+  'Monaspace Neon, Cascadia Code, JetBrains Mono, Consolas, Segoe UI Emoji, monospace',
+  'Monaspace Argon, Cascadia Code, JetBrains Mono, Consolas, Segoe UI Emoji, monospace',
+  'Maple Mono, Cascadia Code, JetBrains Mono, Consolas, Segoe UI Emoji, monospace',
   'JetBrains Mono, Cascadia Code, Consolas, Segoe UI Emoji, monospace',
-  'Cascadia Mono, Consolas, Segoe UI Emoji, monospace',
+  'Cascadia Code NF, Cascadia Mono, Consolas, Segoe UI Emoji, monospace',
   'Consolas, Menlo, Segoe UI Emoji, monospace',
   'Menlo, Monaco, monospace',
 ];
@@ -59,17 +100,23 @@ export const SettingsModal: React.FC = () => {
   const profiles = useTermiStore((s) => s.profiles);
   const appInfo = useTermiStore((s) => s.appInfo);
   const securityStatus = useTermiStore((s) => s.securityStatus);
+  const previousThemeId = useTermiStore((s) => s.previousThemeId);
+  const themePackRollback = useTermiStore((s) => s.themePackRollback);
+  const hibernation = useTermiStore((s) => s.hibernation);
   const activeTheme = useTermiStore((s) => s.getActiveTheme());
 
   const updateSettings = useTermiStore((s) => s.updateSettings);
   const resetSettings = useTermiStore((s) => s.resetSettings);
   const setPreviewThemeId = useTermiStore((s) => s.setPreviewThemeId);
   const importThemeJson = useTermiStore((s) => s.importThemeJson);
+  const importThemePackJson = useTermiStore((s) => s.importThemePackJson);
+  const rollbackThemePack = useTermiStore((s) => s.rollbackThemePack);
   const deleteCustomTheme = useTermiStore((s) => s.deleteCustomTheme);
   const setSettingsJsonOpen = useTermiStore((s) => s.setSettingsJsonOpen);
   const t = useI18n();
 
   const [selectedProfileId, setSelectedProfileId] = useState<string>('');
+  const [settingsSearch, setSettingsSearch] = useState('');
   const [kbQuery, setKbQuery] = useState('');
   const [recordingAction, setRecordingAction] = useState<TermiActionId | null>(null);
   const [winShellStatus, setWinShellStatus] = useState<WindowsShellStatusResponse | null>(null);
@@ -96,6 +143,10 @@ export const SettingsModal: React.FC = () => {
   const [studioBg, setStudioBg] = useState('#11161F');
   const [studioFg, setStudioFg] = useState('#E8EDF7');
   const [studioAccent, setStudioAccent] = useState('#8CB4FF');
+  const [themeFilter, setThemeFilter] = useState<'all' | 'dark' | 'light'>('all');
+  const [cvdMode, setCvdMode] = useState<CvdSimulationMode>('none');
+  const [altComparing, setAltComparing] = useState(false);
+  const [packCopied, setPackCopied] = useState(false);
   const [metrics, setMetrics] = useState<DiagnosticsMetricsResponse | null>(null);
   const [isMetrics, setIsMetrics] = useState<IntelliSenseMetricsResponse | null>(null);
   const [historyClearedNote, setHistoryClearedNote] = useState(false);
@@ -124,6 +175,36 @@ export const SettingsModal: React.FC = () => {
       setSelectedProfileId(profiles[0].id);
     }
   }, [open, settingsTab, profiles.length]);
+
+  // Alt-hold Instant Compare inside Appearance & Ambient Studio
+  useEffect(() => {
+    if (!open || settingsTab !== 'appearance') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Alt' && !e.repeat && previousThemeId && previousThemeId !== settings.themeId) {
+        setAltComparing(true);
+        setPreviewThemeId(previousThemeId);
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 'Alt') {
+        setAltComparing(false);
+        setPreviewThemeId(null);
+      }
+    };
+    const onBlur = () => {
+      setAltComparing(false);
+      setPreviewThemeId(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+      setAltComparing(false);
+    };
+  }, [open, settingsTab, previousThemeId, settings.themeId, setPreviewThemeId]);
 
   const effectiveKeybindings = resolveEffectiveKeybindings(
     settings.keybindings,
@@ -187,31 +268,21 @@ export const SettingsModal: React.FC = () => {
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-|-$/g, '') || 'custom-studio';
-    const isDark = studioMode === 'dark';
-    const colorSet = {
+    const generated = generateOklchTheme({
       id: `studio-${slug}`,
       name: studioName.trim() || 'Custom Studio',
-      author: 'Termi Appearance Studio',
+      author: 'Termi OKLCH Studio',
       appearance: studioMode,
-      colors: {
-        shade0: studioBg.toUpperCase(),
-        shade7: studioFg.toUpperCase(),
-        accent0: isDark ? '#F28B9A' : '#C93B4B',
-        accent1: isDark ? '#E9A77C' : '#C4682E',
-        accent2: isDark ? '#E4BD83' : '#9F7422',
-        accent3: isDark ? '#92D5AC' : '#257B4C',
-        accent4: isDark ? '#83D1D8' : '#1E7A85',
-        accent5: studioAccent.toUpperCase(),
-        accent6: isDark ? '#C3A8F2' : '#6A4BC2',
-        accent7: isDark ? '#E89DC8' : '#A93D7B',
-      },
-    };
-    const res = await importThemeJson(JSON.stringify(colorSet));
+      baseBgHex: studioBg,
+      textHex: studioFg,
+      accentHex: studioAccent,
+    });
+    const res = await importThemeJson(JSON.stringify(generated));
     if (res.ok) {
       setImportFeedback({
         type: 'ok',
         messages: [
-          `Generated and applied "${colorSet.name}" without interrupting active PTYs.`,
+          `Generated OKLCH theme "${generated.meta.name}" (APCA Lc enforced) without interrupting active PTYs.`,
           ...res.warnings,
         ],
       });
@@ -220,7 +291,73 @@ export const SettingsModal: React.FC = () => {
     }
   };
 
-  const studioContrast = contrastRatio(studioFg, studioBg);
+  const handleExportThemePack = async () => {
+    const res = await window.termi.themes.exportThemePack(activeTheme.meta.id);
+    if (res.ok && res.json) {
+      await navigator.clipboard.writeText(res.json);
+      setPackCopied(true);
+      setTimeout(() => setPackCopied(false), 1800);
+    }
+  };
+
+  const handleImportPackOrTheme = async () => {
+    if (importText.includes('"termi-theme-pack"')) {
+      const res = await importThemePackJson(importText);
+      if (res.ok) {
+        setImportFeedback({
+          type: 'ok',
+          messages: ['Imported .termi-theme.json pack (use Rollback to revert in 1 click).', ...res.warnings],
+        });
+        setImportText('');
+      } else {
+        setImportFeedback({ type: 'error', messages: res.errors });
+      }
+      return;
+    }
+    await handleImport();
+  };
+
+  const handleAutoThemeFromWallpaper = async () => {
+    const pick = await window.termi.app.pickBackgroundImage();
+    if (!pick.ok || !pick.filePath) return;
+    const data = await window.termi.app.getBackgroundImageData(pick.filePath);
+    if (!data.ok || !data.dataUrl) {
+      setImportFeedback({ type: 'error', messages: [data.error ?? 'Failed to load image'] });
+      return;
+    }
+    const img = new window.Image();
+    img.onload = async () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 48;
+      canvas.height = 48;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.drawImage(img, 0, 0, 48, 48);
+      const samples = ctx.getImageData(0, 0, 48, 48).data;
+      const theme = extractOklchPaletteFromRgbaSamples(samples, {
+        name: studioName.trim() || 'Wallpaper OKLCH',
+        appearance: studioMode,
+      });
+      setStudioBg(theme.terminal.background);
+      setStudioFg(theme.terminal.foreground);
+      setStudioAccent(theme.app.accent);
+      const res = await importThemeJson(JSON.stringify(theme));
+      if (res.ok) {
+        setImportFeedback({
+          type: 'ok',
+          messages: [`Extracted OKLCH palette "${theme.meta.name}" with APCA |Lc| >= 75 contrast.`],
+        });
+      }
+    };
+    img.src = data.dataUrl;
+  };
+
+  const studioAudit = auditContrast(studioFg, studioBg);
+  const studioContrast = studioAudit.wcagRatio;
+  const visibleThemes = themes.filter((th) =>
+    themeFilter === 'all' ? true : th.appearance === themeFilter
+  );
+  const ambient = settings.ambient;
 
   return (
     <Dialog.Root open={open} onOpenChange={(next) => setSettingsOpen(next)}>
@@ -259,6 +396,44 @@ export const SettingsModal: React.FC = () => {
 
           <div className="termi-settings-body">
             <nav className="termi-settings-nav" aria-label="Settings sections">
+              <div className="termi-settings-search-wrap">
+                <input
+                  type="text"
+                  className="termi-input termi-settings-search"
+                  placeholder={t.settings.globalSearchPlaceholder}
+                  data-testid="settings-global-search"
+                  value={settingsSearch}
+                  onChange={(e) => setSettingsSearch(e.target.value)}
+                />
+                {settingsSearch.trim().length > 0 && (
+                  <div className="termi-settings-search-results" data-testid="settings-search-results">
+                    {SETTINGS_SEARCH_INDEX.map((item) => ({
+                      item,
+                      score: fuzzyMatchScore(settingsSearch, `${item.label} ${item.tab} ${item.keywords}`),
+                    }))
+                      .filter((r) => r.score >= 0)
+                      .sort((a, b) => b.score - a.score)
+                      .slice(0, 6)
+                      .map(({ item }) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          className="termi-settings-search-item"
+                          data-testid={`settings-search-hit-${item.id}`}
+                          onClick={() => {
+                            setSettingsOpen(true, item.tab);
+                            setSettingsSearch('');
+                          }}
+                        >
+                          <span>{item.label}</span>
+                          <span className="termi-kbd" style={{ textTransform: 'capitalize' }}>
+                            {item.tab}
+                          </span>
+                        </button>
+                      ))}
+                  </div>
+                )}
+              </div>
               <button
                 type="button"
                 className={`termi-settings-nav-btn ${settingsTab === 'appearance' ? 'is-active' : ''}`}
@@ -318,9 +493,19 @@ export const SettingsModal: React.FC = () => {
                 <Keyboard size={15} />
                 {t.settings.tabKeybindings}
               </button>
+              <button
+                type="button"
+                className={`termi-settings-nav-btn ${settingsTab === 'extensions' ? 'is-active' : ''}`}
+                data-testid="settings-nav-extensions"
+                onClick={() => setSettingsOpen(true, 'extensions')}
+              >
+                <Sparkles size={15} />
+                Packs &amp; WASM
+              </button>
             </nav>
 
             <div className="termi-settings-panel">
+              {settingsTab === 'extensions' && <ExtensionsManagerPanel />}
               {settingsTab === 'appearance' && (
                 <>
                   <section className="termi-setting-group">
@@ -364,6 +549,28 @@ export const SettingsModal: React.FC = () => {
                       </Switch.Root>
                     </div>
 
+                    <div className="termi-theme-filter-row">
+                      {(['all', 'dark', 'light'] as const).map((f) => (
+                        <button
+                          key={f}
+                          type="button"
+                          className={`termi-filter-pill ${themeFilter === f ? 'is-active' : ''}`}
+                          data-testid={`theme-filter-${f}`}
+                          onClick={() => setThemeFilter(f)}
+                        >
+                          {f === 'all' ? `All (${themes.length})` : f === 'dark' ? 'Dark' : 'Light'}
+                        </button>
+                      ))}
+                      {previousThemeId && previousThemeId !== settings.themeId && (
+                        <span
+                          className={`termi-badge ${altComparing ? 'is-success' : ''}`}
+                          data-testid="alt-compare-pill"
+                        >
+                          {altComparing ? 'Comparing previous theme' : 'Hold Alt to compare'}
+                        </span>
+                      )}
+                    </div>
+
                     <div
                       className="termi-theme-grid"
                       onPointerLeave={() => {
@@ -371,7 +578,7 @@ export const SettingsModal: React.FC = () => {
                         setPreviewThemeId(null);
                       }}
                     >
-                      {themes.map((theme) => {
+                      {visibleThemes.map((theme) => {
                         const selected = activeTheme.meta.id === theme.meta.id;
                         return (
                           <div
@@ -647,6 +854,20 @@ export const SettingsModal: React.FC = () => {
                         >
                           WCAG {studioContrast}:1
                         </span>
+                        <span
+                          className={`termi-badge ${studioAudit.apcaPassTerminal ? 'is-success' : 'is-warning'}`}
+                          data-testid="studio-apca-badge"
+                        >
+                          APCA Lc {studioAudit.apcaLc}
+                        </span>
+                        <button
+                          type="button"
+                          className="termi-btn-secondary"
+                          data-testid="btn-auto-theme-wallpaper"
+                          onClick={() => void handleAutoThemeFromWallpaper()}
+                        >
+                          <Image size={12} /> {t.settings.autoThemeWallpaper}
+                        </button>
                         <button
                           type="button"
                           className="termi-btn-primary"
@@ -656,6 +877,340 @@ export const SettingsModal: React.FC = () => {
                           {t.settings.generateApply}
                         </button>
                       </div>
+
+                      <div className="termi-setting-row" style={{ paddingTop: 4 }}>
+                        <div className="termi-setting-row-text">
+                          <span className="termi-setting-label">{t.settings.cvdSimulator}</span>
+                        </div>
+                        <select
+                          className="termi-select"
+                          data-testid="select-cvd-sim"
+                          value={cvdMode}
+                          onChange={(e) => setCvdMode(e.target.value as CvdSimulationMode)}
+                        >
+                          <option value="none">Normal Vision</option>
+                          <option value="protanopia">Protanopia (Red-blind)</option>
+                          <option value="deuteranopia">Deuteranopia (Green-blind)</option>
+                          <option value="tritanopia">Tritanopia (Blue-blind)</option>
+                          <option value="grayscale">Grayscale</option>
+                        </select>
+                      </div>
+                      <div className="termi-cvd-strip" data-testid="cvd-preview-strip">
+                        {([
+                          ['BG', studioBg],
+                          ['FG', studioFg],
+                          ['ERR', activeTheme.terminal.ansi.red],
+                          ['WARN', activeTheme.terminal.ansi.yellow],
+                          ['OK', activeTheme.terminal.ansi.green],
+                          ['INFO', studioAccent],
+                        ] as const).map(([label, hex]) => {
+                          const sim = simulateCvdHex(hex, cvdMode);
+                          return (
+                            <span key={label} className="termi-cvd-chip" style={{ background: simulateCvdHex(studioBg, cvdMode), color: sim }}>
+                              <span style={{ width: 9, height: 9, borderRadius: 2, background: sim, display: 'inline-block' }} />
+                              {label} {sim}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </section>
+
+                  <section className="termi-setting-group">
+                    <h3 className="termi-setting-group-title">{t.settings.adaptiveAmbientTitle}</h3>
+
+                    <div className="termi-setting-row">
+                      <div className="termi-setting-row-text">
+                        <span className="termi-setting-label">{t.settings.scheduledSwitch}</span>
+                        <span className="termi-setting-desc">{t.settings.scheduledSwitchDesc}</span>
+                      </div>
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                        <input
+                          type="number"
+                          className="termi-input"
+                          style={{ width: 52 }}
+                          min={0}
+                          max={23}
+                          title="Light start hour"
+                          value={ambient?.scheduledAppearance?.lightStartHour ?? 7}
+                          onChange={(e) =>
+                            void updateSettings({
+                              ambient: { scheduledAppearance: { lightStartHour: Number(e.target.value) } },
+                            })
+                          }
+                        />
+                        <span className="termi-muted-sm">→</span>
+                        <input
+                          type="number"
+                          className="termi-input"
+                          style={{ width: 52 }}
+                          min={0}
+                          max={23}
+                          title="Dark start hour"
+                          value={ambient?.scheduledAppearance?.darkStartHour ?? 19}
+                          onChange={(e) =>
+                            void updateSettings({
+                              ambient: { scheduledAppearance: { darkStartHour: Number(e.target.value) } },
+                            })
+                          }
+                        />
+                        <Switch.Root
+                          className="termi-switch"
+                          data-testid="switch-scheduled-appearance"
+                          checked={Boolean(ambient?.scheduledAppearance?.enabled)}
+                          onCheckedChange={(checked) =>
+                            void updateSettings({ ambient: { scheduledAppearance: { enabled: checked } } })
+                          }
+                        >
+                          <Switch.Thumb className="termi-switch-thumb" />
+                        </Switch.Root>
+                      </div>
+                    </div>
+
+                    <div className="termi-setting-row">
+                      <div className="termi-setting-row-text">
+                        <span className="termi-setting-label">{t.settings.uiDensity}</span>
+                      </div>
+                      <select
+                        className="termi-select"
+                        data-testid="select-ui-density"
+                        value={ambient?.uiDensity ?? 'comfortable'}
+                        onChange={(e) =>
+                          void updateSettings({
+                            ambient: { uiDensity: e.target.value as 'compact' | 'comfortable' | 'spacious' },
+                          })
+                        }
+                      >
+                        <option value="compact">Compact</option>
+                        <option value="comfortable">Comfortable</option>
+                        <option value="spacious">Spacious</option>
+                      </select>
+                    </div>
+
+                    <div className="termi-setting-row">
+                      <div className="termi-setting-row-text">
+                        <span className="termi-setting-label">{t.settings.tabLayout}</span>
+                        <span className="termi-setting-desc">{t.settings.tabLayoutDesc}</span>
+                      </div>
+                      <select
+                        className="termi-select"
+                        data-testid="select-tab-layout"
+                        value={ambient?.tabLayout ?? 'horizontal'}
+                        onChange={(e) =>
+                          void updateSettings({
+                            ambient: { tabLayout: e.target.value as 'horizontal' | 'vertical' },
+                          })
+                        }
+                      >
+                        <option value="horizontal">Horizontal</option>
+                        <option value="vertical">Vertical Sidebar</option>
+                      </select>
+                    </div>
+
+                    <div className="termi-setting-row">
+                      <div className="termi-setting-row-text">
+                        <span className="termi-setting-label">{t.settings.motionLevel}</span>
+                      </div>
+                      <select
+                        className="termi-select"
+                        data-testid="select-motion-level"
+                        value={ambient?.motionLevel ?? 'subtle'}
+                        onChange={(e) =>
+                          void updateSettings({
+                            ambient: { motionLevel: e.target.value as 'full' | 'subtle' | 'off' },
+                          })
+                        }
+                      >
+                        <option value="full">Full</option>
+                        <option value="subtle">Subtle (Default)</option>
+                        <option value="off">Off</option>
+                      </select>
+                    </div>
+
+                    <div className="termi-setting-row">
+                      <div className="termi-setting-row-text">
+                        <span className="termi-setting-label">{t.settings.zenMode}</span>
+                        <span className="termi-setting-desc">{t.settings.zenModeDesc}</span>
+                      </div>
+                      <Switch.Root
+                        className="termi-switch"
+                        data-testid="switch-zen-mode"
+                        checked={Boolean(ambient?.zenMode)}
+                        onCheckedChange={(checked) => void updateSettings({ ambient: { zenMode: checked } })}
+                      >
+                        <Switch.Thumb className="termi-switch-thumb" />
+                      </Switch.Root>
+                    </div>
+
+                    <div className="termi-setting-row">
+                      <div className="termi-setting-row-text">
+                        <span className="termi-setting-label">{t.settings.contextTinting}</span>
+                        <span className="termi-setting-desc">{t.settings.contextTintingDesc}</span>
+                      </div>
+                      <Switch.Root
+                        className="termi-switch"
+                        data-testid="switch-context-tinting"
+                        checked={ambient?.contextTinting ?? true}
+                        onCheckedChange={(checked) =>
+                          void updateSettings({ ambient: { contextTinting: checked } })
+                        }
+                      >
+                        <Switch.Thumb className="termi-switch-thumb" />
+                      </Switch.Root>
+                    </div>
+
+                    <div className="termi-setting-row">
+                      <div className="termi-setting-row-text">
+                        <span className="termi-setting-label">
+                          {t.settings.unfocusedDim} ({Math.round((ambient?.unfocusedPaneDim ?? 0.22) * 100)}%)
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        data-testid="range-unfocused-dim"
+                        min={0}
+                        max={55}
+                        value={Math.round((ambient?.unfocusedPaneDim ?? 0.22) * 100)}
+                        onChange={(e) =>
+                          void updateSettings({
+                            ambient: { unfocusedPaneDim: Number(e.target.value) / 100 },
+                          })
+                        }
+                      />
+                    </div>
+                  </section>
+
+                  <section className="termi-setting-group">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <h3 className="termi-setting-group-title">{t.settings.tier3Title}</h3>
+                      <span
+                        className={`termi-badge ${hibernation.hibernated ? 'is-warning' : 'is-success'}`}
+                        data-testid="tier3-hibernation-status"
+                      >
+                        {hibernation.hibernated
+                          ? `Paused (${hibernation.reasons.join(', ')})`
+                          : 'Ready (0% Idle GPU)'}
+                      </span>
+                    </div>
+
+                    <div className="termi-setting-row">
+                      <div className="termi-setting-row-text">
+                        <span className="termi-setting-label">{t.settings.cursorTrail}</span>
+                        <span className="termi-setting-desc">{t.settings.cursorTrailDesc}</span>
+                      </div>
+                      <select
+                        className="termi-select"
+                        data-testid="select-cursor-trail"
+                        value={ambient?.cursorTrail ?? 'off'}
+                        onChange={(e) =>
+                          void updateSettings({
+                            ambient: {
+                              cursorTrail: e.target.value as 'off' | 'warp' | 'sweep' | 'tail' | 'ripple',
+                            },
+                          })
+                        }
+                      >
+                        <option value="off">Off (Default)</option>
+                        <option value="warp">Warp</option>
+                        <option value="sweep">Sweep</option>
+                        <option value="tail">Tail</option>
+                        <option value="ripple">Ripple</option>
+                      </select>
+                    </div>
+
+                    <div className="termi-setting-row">
+                      <div className="termi-setting-row-text">
+                        <span className="termi-setting-label">{t.settings.ambientBackdrop}</span>
+                        <span className="termi-setting-desc">
+                          {ambient?.backdrop?.path
+                            ? `${ambient.backdrop.type.toUpperCase()}: ${ambient.backdrop.path}`
+                            : t.settings.ambientBackdropDesc}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          type="button"
+                          className="termi-btn-secondary"
+                          onClick={async () => {
+                            const res = await window.termi.app.pickAmbientMedia();
+                            if (res.ok && res.filePath && res.kind) {
+                              await updateSettings({
+                                ambient: {
+                                  backdrop: {
+                                    type: res.kind,
+                                    path: res.filePath,
+                                    scrimOpacity: Math.max(0.55, ambient?.backdrop?.scrimOpacity ?? 0.78),
+                                  },
+                                },
+                              });
+                            }
+                          }}
+                        >
+                          <Image size={12} /> Choose Media
+                        </button>
+                        {ambient?.backdrop?.type !== 'none' && (
+                          <button
+                            type="button"
+                            className="termi-btn-secondary"
+                            onClick={() =>
+                              void updateSettings({ ambient: { backdrop: { type: 'none', path: null } } })
+                            }
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="termi-setting-row">
+                      <div className="termi-setting-row-text">
+                        <span className="termi-setting-label">
+                          {t.settings.contrastScrim} ({Math.round((ambient?.backdrop?.scrimOpacity ?? 0.78) * 100)}%)
+                        </span>
+                        <span className="termi-setting-desc">Minimum clamped to 55% for readable APCA/WCAG text.</span>
+                      </div>
+                      <input
+                        type="range"
+                        data-testid="range-scrim-opacity"
+                        min={55}
+                        max={96}
+                        value={Math.round((ambient?.backdrop?.scrimOpacity ?? 0.78) * 100)}
+                        onChange={(e) =>
+                          void updateSettings({
+                            ambient: { backdrop: { scrimOpacity: Number(e.target.value) / 100 } },
+                          })
+                        }
+                      />
+                    </div>
+
+                    <div className="termi-setting-row">
+                      <div className="termi-setting-row-text">
+                        <span className="termi-setting-label">{t.settings.pauseOnBattery}</span>
+                      </div>
+                      <Switch.Root
+                        className="termi-switch"
+                        checked={ambient?.pauseOnBattery ?? true}
+                        onCheckedChange={(checked) =>
+                          void updateSettings({ ambient: { pauseOnBattery: checked } })
+                        }
+                      >
+                        <Switch.Thumb className="termi-switch-thumb" />
+                      </Switch.Root>
+                    </div>
+
+                    <div className="termi-setting-row">
+                      <div className="termi-setting-row-text">
+                        <span className="termi-setting-label">{t.settings.pauseWhenUnfocused}</span>
+                      </div>
+                      <Switch.Root
+                        className="termi-switch"
+                        checked={ambient?.pauseWhenUnfocused ?? true}
+                        onCheckedChange={(checked) =>
+                          void updateSettings({ ambient: { pauseWhenUnfocused: checked } })
+                        }
+                      >
+                        <Switch.Thumb className="termi-switch-thumb" />
+                      </Switch.Root>
                     </div>
                   </section>
 
@@ -673,11 +1228,30 @@ export const SettingsModal: React.FC = () => {
                       <button
                         type="button"
                         className="termi-btn-primary"
-                        onClick={() => void handleImport()}
+                        onClick={() => void handleImportPackOrTheme()}
                       >
                         <Upload size={13} />
                         {t.settings.validateImport}
                       </button>
+                      <button
+                        type="button"
+                        className="termi-btn-secondary"
+                        data-testid="btn-export-theme-pack"
+                        onClick={() => void handleExportThemePack()}
+                      >
+                        {packCopied ? <Check size={13} /> : <Download size={13} />}
+                        {packCopied ? 'Copied .termi-theme.json' : 'Export .termi-theme.json'}
+                      </button>
+                      {themePackRollback && (
+                        <button
+                          type="button"
+                          className="termi-btn-secondary"
+                          data-testid="btn-rollback-theme-pack"
+                          onClick={() => void rollbackThemePack()}
+                        >
+                          <RotateCcw size={13} /> Rollback Pack
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="termi-btn-secondary"
@@ -841,14 +1415,15 @@ export const SettingsModal: React.FC = () => {
                         onChange={(e) =>
                           void updateSettings({
                             terminal: {
-                              rendererPreference: e.target.value as 'auto' | 'webgl' | 'dom',
+                              rendererPreference: e.target.value as 'auto' | 'webgl' | 'wasm' | 'dom',
                             },
                           })
                         }
                       >
-                        <option value="auto">Auto (WebGL2 → DOM Fallback)</option>
-                        <option value="webgl">WebGL2 GPU</option>
-                        <option value="dom">DOM Fallback</option>
+                        <option value="auto">{t.settings.rendererAuto}</option>
+                        <option value="webgl">{t.settings.rendererWebgl}</option>
+                        <option value="wasm">{t.settings.rendererWasm}</option>
+                        <option value="dom">{t.settings.rendererDom}</option>
                       </select>
                     </div>
 
@@ -1797,6 +2372,89 @@ export const SettingsModal: React.FC = () => {
                   </section>
 
                   <section className="termi-setting-group">
+                    <h3 className="termi-setting-group-title">
+                      {t.settings.securityShieldTitle}
+                    </h3>
+                    <div className="termi-setting-row">
+                      <div className="termi-setting-row-text">
+                        <span className="termi-setting-label">{t.settings.osc52ReadPolicy}</span>
+                        <span className="termi-setting-desc">{t.settings.osc52ReadPolicyDesc}</span>
+                      </div>
+                      <select
+                        className="termi-select"
+                        data-testid="select-osc52-read"
+                        value={settings.terminal.osc52ReadPolicy ?? 'deny'}
+                        onChange={(e) =>
+                          void updateSettings({
+                            terminal: { osc52ReadPolicy: e.target.value as 'deny' | 'ask' },
+                          })
+                        }
+                      >
+                        <option value="deny">Deny (Recommended)</option>
+                        <option value="ask">Ask Every Time</option>
+                      </select>
+                    </div>
+
+                    <div className="termi-setting-row">
+                      <div className="termi-setting-row-text">
+                        <span className="termi-setting-label">{t.settings.osc52WritePolicy}</span>
+                        <span className="termi-setting-desc">{t.settings.osc52WritePolicyDesc}</span>
+                      </div>
+                      <select
+                        className="termi-select"
+                        data-testid="select-osc52-write"
+                        value={settings.terminal.osc52WritePolicy ?? 'focused-only'}
+                        onChange={(e) =>
+                          void updateSettings({
+                            terminal: { osc52WritePolicy: e.target.value as 'focused-only' | 'deny' },
+                          })
+                        }
+                      >
+                        <option value="focused-only">Focused Window Only</option>
+                        <option value="deny">Deny</option>
+                      </select>
+                    </div>
+
+                    <div className="termi-setting-row">
+                      <div className="termi-setting-row-text">
+                        <span className="termi-setting-label">{t.settings.blockDangerousQueries}</span>
+                        <span className="termi-setting-desc">{t.settings.blockDangerousQueriesDesc}</span>
+                      </div>
+                      <Switch.Root
+                        className="termi-switch"
+                        data-testid="switch-block-vt-queries"
+                        checked={settings.terminal.blockDangerousQueries ?? true}
+                        onCheckedChange={(checked) =>
+                          void updateSettings({
+                            terminal: { blockDangerousQueries: checked },
+                          })
+                        }
+                      >
+                        <Switch.Thumb className="termi-switch-thumb" />
+                      </Switch.Root>
+                    </div>
+
+                    <div className="termi-setting-row">
+                      <div className="termi-setting-row-text">
+                        <span className="termi-setting-label">{t.settings.kittyKeyboard}</span>
+                        <span className="termi-setting-desc">{t.settings.kittyKeyboardDesc}</span>
+                      </div>
+                      <Switch.Root
+                        className="termi-switch"
+                        data-testid="switch-kitty-keyboard"
+                        checked={settings.terminal.kittyKeyboardProtocol ?? true}
+                        onCheckedChange={(checked) =>
+                          void updateSettings({
+                            terminal: { kittyKeyboardProtocol: checked },
+                          })
+                        }
+                      >
+                        <Switch.Thumb className="termi-switch-thumb" />
+                      </Switch.Root>
+                    </div>
+                  </section>
+
+                  <section className="termi-setting-group">
                     <h3 className="termi-setting-group-title">{t.settings.securityPostureTitle}</h3>
                     <div className="termi-info-card">
                       <div>
@@ -2006,6 +2664,11 @@ export const SettingsModal: React.FC = () => {
                           </div>
                           <div>
                             Bytes streamed: {metrics.pty.totalBytesStreamed.toLocaleString()} · Backpressure pauses: {metrics.pty.backpressurePauseEvents} · Owned PIDs: [{metrics.pty.ownedPids.join(', ')}]
+                          </div>
+                          <div>
+                            ConPTY Runtime: {metrics.pty.conptyRuntime ?? 'unknown'}
+                            {metrics.pty.conptyVersion ? ` v${metrics.pty.conptyVersion}` : ''}
+                            {metrics.pty.conptyBinaryPath ? ` (${metrics.pty.conptyBinaryPath})` : ''}
                           </div>
                         </div>
                       </>

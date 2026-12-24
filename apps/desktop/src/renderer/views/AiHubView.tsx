@@ -1,10 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Bell,
   Bot,
   Copy,
   CornerDownLeft,
+  GitCompare,
   Plug,
   Puzzle,
+  RefreshCw,
   ScrollText,
   Sparkles,
   Terminal,
@@ -12,6 +15,7 @@ import {
 import type {
   ApprovalChallenge,
   AuditRecord,
+  CuratedMcpTemplate,
   LocalAgentStatus,
   McpDiscoveryReport,
   McpStdioProbeResult,
@@ -21,10 +25,15 @@ import type {
   WorkflowDefinition,
 } from '@termi/ecosystem';
 import { useTermiStore } from '../store/useTermiStore.js';
+import { ExtensionsManagerPanel } from '../components/ExtensionsManagerPanel.js';
 
 export const AiHubView: React.FC = () => {
   const activeSession = useTermiStore((s) => s.getActiveSession());
-  const launchCommandInNewTab = useTermiStore((s) => s.launchCommandInNewTab);
+  const agentSessions = useTermiStore((s) => s.agentSessions);
+  const settings = useTermiStore((s) => s.settings);
+  const updateSettings = useTermiStore((s) => s.updateSettings);
+  const launchAgentInTab = useTermiStore((s) => s.launchAgentInTab);
+  const focusSessionPane = useTermiStore((s) => s.focusSessionPane);
   const insertCommandIntoTerminal = useTermiStore((s) => s.insertCommandIntoTerminal);
   const setActiveView = useTermiStore((s) => s.setActiveView);
   const cwd = activeSession?.cwd || '';
@@ -33,6 +42,20 @@ export const AiHubView: React.FC = () => {
   const [agents, setAgents] = useState<LocalAgentStatus[]>([]);
   const [prompts, setPrompts] = useState<PromptTemplate[]>([]);
   const [mcp, setMcp] = useState<McpDiscoveryReport | null>(null);
+  const [mcpTemplates, setMcpTemplates] = useState<CuratedMcpTemplate[]>([]);
+  const [mcpRegChallenge, setMcpRegChallenge] = useState<{
+    template: CuratedMcpTemplate;
+    challenge: ApprovalChallenge;
+  } | null>(null);
+  const [mcpRegFeedback, setMcpRegFeedback] = useState<string | null>(null);
+  const [diffOpen, setDiffOpen] = useState(false);
+  const [diffData, setDiffData] = useState<{
+    ok: boolean;
+    repoRoot: string | null;
+    diffText: string;
+    truncated: boolean;
+    files: Array<{ code: string; filePath: string }>;
+  } | null>(null);
   const [remoteAi, setRemoteAi] = useState<RemoteAiProviderConfig | null>(null);
   const [skillsPlugins, setSkillsPlugins] = useState<SkillsAndPluginsReport | null>(null);
   const [auditRecords, setAuditRecords] = useState<AuditRecord[]>([]);
@@ -56,15 +79,24 @@ export const AiHubView: React.FC = () => {
   } | null>(null);
 
   const load = async (force = false) => {
-    const res = await window.termi.ecosystem.ai.overview(cwd, force);
+    const [res, tplRes] = await Promise.all([
+      window.termi.ecosystem.ai.overview(cwd, force),
+      window.termi.ecosystem.ai.mcpListTemplates(),
+    ]);
     setAgents(res.agents);
     setPrompts(res.prompts);
     setMcp(res.mcp);
+    setMcpTemplates(tplRes.templates);
     setRemoteAi(res.remoteAi);
     setRemoteEndpoint(res.remoteAi.endpointUrl);
     setRemoteModel(res.remoteAi.model);
     setSkillsPlugins(res.skillsAndPlugins);
     setAuditRecords(res.auditRecords);
+  };
+
+  const loadGitDiff = async () => {
+    const res = await window.termi.ecosystem.identity.gitDiff(cwd);
+    setDiffData(res);
   };
 
   useEffect(() => {
@@ -98,6 +130,120 @@ export const AiHubView: React.FC = () => {
 
       {subTab === 'agents' && (
         <div className="termi-detail-stack">
+          <div className="termi-info-card" data-testid="ai-cockpit-strip">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <strong style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <Bot size={14} /> Multi-Agent Cockpit ({Object.keys(agentSessions).length} active)
+              </strong>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11.5 }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(settings.terminal.aiAgentNotifications)}
+                    onChange={(e) =>
+                      void updateSettings({ terminal: { aiAgentNotifications: e.target.checked } })
+                    }
+                  />
+                  <Bell size={11} /> Desktop toast alerts (opt-in)
+                </label>
+                <button
+                  type="button"
+                  className="termi-btn-secondary"
+                  data-testid="btn-toggle-ai-git-diff"
+                  onClick={() => {
+                    const next = !diffOpen;
+                    setDiffOpen(next);
+                    if (next) void loadGitDiff();
+                  }}
+                >
+                  <GitCompare size={12} /> {diffOpen ? 'Hide Diff Drawer' : 'Review Git Diff'}
+                </button>
+              </div>
+            </div>
+            {Object.values(agentSessions).length === 0 ? (
+              <div className="termi-muted-sm">
+                Launch Claude Code, Codex CLI, Gemini CLI, OpenCode, or AutoTask below to track parallel states (Running, Waiting for Approval, Completed, Error).
+              </div>
+            ) : (
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {Object.values(agentSessions).map((as) => (
+                  <button
+                    key={as.sessionId}
+                    type="button"
+                    className="termi-btn-secondary"
+                    onClick={() => focusSessionPane(as.sessionId)}
+                  >
+                    <span>{as.agentName}</span>
+                    <span
+                      className={`termi-badge ${
+                        as.state === 'waiting-approval'
+                          ? 'is-warning'
+                          : as.state === 'error'
+                            ? 'is-error'
+                            : as.state === 'completed'
+                              ? 'is-success'
+                              : ''
+                      }`}
+                    >
+                      {as.state}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {diffOpen && (
+            <div className="termi-info-card" data-testid="ai-git-diff-drawer">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <strong>
+                  Workspace Git Diff Review ({diffData?.files.length ?? 0} changed file(s))
+                </strong>
+                <button
+                  type="button"
+                  className="termi-btn-secondary"
+                  style={{ height: 22, padding: '0 8px' }}
+                  onClick={() => void loadGitDiff()}
+                >
+                  <RefreshCw size={11} /> Refresh
+                </button>
+              </div>
+              {!diffData?.ok ? (
+                <div className="termi-muted-sm">Current working directory is not inside a Git repository.</div>
+              ) : (
+                <>
+                  {diffData.files.length > 0 && (
+                    <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                      {diffData.files.map((f, i) => (
+                        <span key={i} className="termi-kbd">
+                          {f.code} {f.filePath}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <pre className="termi-diff-viewer">
+                    {(diffData.diffText || 'No unstaged unified diff changes.').split('\n').map((line, i) => (
+                      <div
+                        key={i}
+                        className={
+                          line.startsWith('+') && !line.startsWith('+++')
+                            ? 'termi-diff-add'
+                            : line.startsWith('-') && !line.startsWith('---')
+                              ? 'termi-diff-del'
+                              : line.startsWith('@@')
+                                ? 'termi-diff-hunk'
+                                : ''
+                        }
+                      >
+                        {line}
+                      </div>
+                    ))}
+                  </pre>
+                </>
+              )}
+            </div>
+          )}
+
           <div className="termi-info-card" data-testid="remote-ai-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
               <strong>Opt-In Remote AI Provider ({remoteAi?.protectionBackend ?? 'safeStorage'})</strong>
@@ -187,9 +333,9 @@ export const AiHubView: React.FC = () => {
                       <button
                         type="button"
                         className="termi-btn-secondary"
-                        onClick={() => void launchCommandInNewTab(ag.launchCommand, cwd)}
+                        onClick={() => void launchAgentInTab(ag.id, ag.name, ag.launchCommand, cwd)}
                       >
-                        <Terminal size={12} /> Launch in New Tab
+                        <Terminal size={12} /> Launch in Cockpit
                       </button>
                       <button
                         type="button"
@@ -279,6 +425,87 @@ export const AiHubView: React.FC = () => {
       {subTab === 'mcp' && mcp && (
         <div className="termi-detail-stack" data-testid="ai-mcp-panel">
           <div className="termi-info-card">{mcp.securityPolicy}</div>
+
+          <div className="termi-setting-group" data-testid="mcp-curated-templates">
+            <h4 className="termi-setting-group-title">
+              Curated Local MCP Templates ({mcpTemplates.length})
+            </h4>
+            <div className="termi-runtime-grid">
+              {mcpTemplates.map((tpl) => (
+                <div key={tpl.id} className="termi-metric-tile" style={{ gap: 6 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <strong>{tpl.name}</strong>
+                    <span className="termi-badge">stdio</span>
+                  </div>
+                  <span className="termi-muted-sm">{tpl.description}</span>
+                  <code className="termi-mono-strong" style={{ fontSize: 10.5 }}>
+                    {tpl.command} {tpl.args.join(' ')}
+                  </code>
+                  <span className="termi-muted-sm" style={{ fontSize: 10.5 }}>
+                    {tpl.securityNotice}
+                  </span>
+                  <button
+                    type="button"
+                    className="termi-btn-secondary"
+                    data-testid={`btn-mcp-template-${tpl.id}`}
+                    onClick={async () => {
+                      const res = await window.termi.ecosystem.ai.mcpPreviewRegister({
+                        projectCwd: cwd,
+                        serverName: tpl.id,
+                        command: tpl.command,
+                        args: tpl.args,
+                      });
+                      if (res.ok) {
+                        setMcpRegChallenge({ template: tpl, challenge: res.challenge });
+                        setMcpRegFeedback(null);
+                      } else {
+                        setMcpRegFeedback(res.error);
+                      }
+                    }}
+                  >
+                    Add to .mcp.json (Approval)
+                  </button>
+                </div>
+              ))}
+            </div>
+            {mcpRegChallenge && (
+              <div className="termi-info-card" style={{ borderColor: 'var(--termi-accent)' }} data-testid="mcp-register-approval">
+                <strong>Approve Registration: {mcpRegChallenge.template.name}</strong>
+                <span className="termi-muted-sm">{mcpRegChallenge.challenge.preview.expectedChanges}</span>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button
+                    type="button"
+                    className="termi-btn-primary"
+                    onClick={async () => {
+                      const res = await window.termi.ecosystem.ai.mcpApplyRegister({
+                        projectCwd: cwd,
+                        serverName: mcpRegChallenge.template.id,
+                        command: mcpRegChallenge.template.command,
+                        args: mcpRegChallenge.template.args,
+                        approvalToken: mcpRegChallenge.challenge.token,
+                      });
+                      setMcpRegChallenge(null);
+                      setMcpRegFeedback(
+                        res.ok ? `Added to ${res.filePath}` : `Failed: ${res.error}`
+                      );
+                      void load();
+                    }}
+                  >
+                    Approve & Write .mcp.json
+                  </button>
+                  <button
+                    type="button"
+                    className="termi-btn-secondary"
+                    onClick={() => setMcpRegChallenge(null)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+            {mcpRegFeedback && <div className="termi-muted-sm">{mcpRegFeedback}</div>}
+          </div>
+
           <div className="termi-setting-group">
             <h4 className="termi-setting-group-title">Discovered MCP Servers ({mcp.servers.length})</h4>
             {mcp.servers.length === 0 ? (
@@ -386,9 +613,7 @@ export const AiHubView: React.FC = () => {
 
       {subTab === 'skills' && skillsPlugins && (
         <div className="termi-detail-stack" data-testid="ai-skills-panel">
-          <div className="termi-info-card" style={{ borderColor: 'var(--termi-warning)' }}>
-            {skillsPlugins.isolationLimitationNotice}
-          </div>
+          <ExtensionsManagerPanel />
 
           <div className="termi-setting-group">
             <h4 className="termi-setting-group-title">Reviewed Built-in Adapters ({skillsPlugins.plugins.length})</h4>

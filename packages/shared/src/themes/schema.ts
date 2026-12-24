@@ -110,9 +110,36 @@ export const ThemerColorSetSchema = z.object({
   colors: ThemerColorSetVariantSchema,
 });
 
+export const TermiThemePackAmbientSchema = z
+  .object({
+    uiDensity: z.enum(['compact', 'comfortable', 'spacious']).optional(),
+    motionLevel: z.enum(['full', 'subtle', 'off']).optional(),
+    contextTinting: z.boolean().optional(),
+    unfocusedPaneDim: z.number().min(0).max(0.55).optional(),
+    cursorTrail: z.enum(['off', 'warp', 'sweep', 'tail', 'ripple']).optional(),
+    scrimOpacity: z.number().min(0.55).max(0.96).optional(),
+    pauseOnBattery: z.boolean().optional(),
+    pauseWhenUnfocused: z.boolean().optional(),
+  })
+  .strict();
+
+/**
+ * Shareable `.termi-theme.json` pack schema (strictly JSON data, zero unknown/executable keys).
+ */
+export const TermiThemePackSchema = z
+  .object({
+    schemaVersion: z.literal(2),
+    format: z.literal('termi-theme-pack'),
+    theme: TermiThemeSchema,
+    ambient: TermiThemePackAmbientSchema.optional(),
+  })
+  .strict();
+
 export type AnsiPalette = z.infer<typeof AnsiPaletteSchema>;
 export type AppColorTokens = z.infer<typeof AppColorTokensSchema>;
 export type TerminalColorTokens = z.infer<typeof TerminalColorTokensSchema>;
 export type SurfacePreferences = z.infer<typeof SurfacePreferencesSchema>;
 export type TermiTheme = z.infer<typeof TermiThemeSchema>;
 export type ThemerColorSet = z.infer<typeof ThemerColorSetSchema>;
+export type TermiThemePack = z.infer<typeof TermiThemePackSchema>;
+export type TermiThemePackAmbient = z.infer<typeof TermiThemePackAmbientSchema>;

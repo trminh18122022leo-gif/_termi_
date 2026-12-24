@@ -24,9 +24,9 @@ describe('Theme Engine & Design System Tokens', () => {
     expect(GRAPHITE_GLASS_THEME.app.error).toBe('#F28B9A');
   });
 
-  it('ships all 7 required built-in themes with WCAG AA primary text contrast', () => {
+  it('preserves all 7 v0.1.0 core themes first and ships 19 contrast-verified built-in themes', () => {
     const ids = BUILTIN_THEMES.map((t) => t.meta.id);
-    expect(ids).toEqual([
+    expect(ids.slice(0, 7)).toEqual([
       'graphite-glass',
       'porcelain-light',
       'midnight-glass',
@@ -35,6 +35,23 @@ describe('Theme Engine & Design System Tokens', () => {
       'pure-oled',
       'high-contrast',
     ]);
+    expect(BUILTIN_THEMES).toHaveLength(19);
+    for (const expected of [
+      'catppuccin-mocha',
+      'catppuccin-latte',
+      'tokyo-night-day',
+      'rose-pine',
+      'rose-pine-dawn',
+      'kanagawa-wave',
+      'kanagawa-lotus',
+      'flexoki-ink',
+      'flexoki-paper',
+      'ottosson-oklab',
+      'vscode-modern-dark',
+      'vscode-modern-light',
+    ]) {
+      expect(ids).toContain(expected);
+    }
 
     for (const theme of BUILTIN_THEMES) {
       const uiContrast = contrastRatio(theme.app.textPrimary, theme.app.background);

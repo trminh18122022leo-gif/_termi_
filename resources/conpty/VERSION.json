@@ -1,0 +1,21 @@
+{
+    "packageId":  "Microsoft.Windows.Console.ConPTY",
+    "packageVersion":  "1.25.261218001",
+    "license":  "MIT",
+    "arch":  "x64",
+    "sourceUrl":  "https://api.nuget.org/v3-flatcontainer/microsoft.windows.console.conpty/1.25.261218001/microsoft.windows.console.conpty.1.25.261218001.nupkg",
+    "files":  {
+                  "conpty.dll":  {
+                                     "fileVersion":  "1.25.2612.18001",
+                                     "productVersion":  "1.25.261218001",
+                                     "bytes":  117048,
+                                     "sha256":  "0942fb3251d93a0da10fdb14a67addd841ed884fa2e3198edebcf11a226d6a12"
+                                 },
+                  "OpenConsole.exe":  {
+                                          "fileVersion":  "1.25.2612.18001",
+                                          "productVersion":  "1.25.261218001",
+                                          "bytes":  1084256,
+                                          "sha256":  "df8593637a0609b291633c5652bdf887b3d7375c2e68194f56a6593525744980"
+                                      }
+              }
+}

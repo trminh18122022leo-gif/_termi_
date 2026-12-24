@@ -70,6 +70,10 @@ export interface UiMessages {
     multiLinePasteDesc: string;
     pasteAnyway: string;
     cancel: string;
+    osc52ReadTitle: string;
+    osc52ReadDesc: string;
+    deny: string;
+    allowOnce: string;
     tabSwitcherTitle: string;
     tabSwitcherPlaceholder: string;
     settingsJsonTitle: string;
@@ -117,6 +121,28 @@ export interface UiMessages {
     customStudioTitle: string;
     customStudioDesc: string;
     generateApply: string;
+    autoThemeWallpaper: string;
+    cvdSimulator: string;
+    adaptiveAmbientTitle: string;
+    scheduledSwitch: string;
+    scheduledSwitchDesc: string;
+    uiDensity: string;
+    tabLayout: string;
+    tabLayoutDesc: string;
+    motionLevel: string;
+    zenMode: string;
+    zenModeDesc: string;
+    contextTinting: string;
+    contextTintingDesc: string;
+    unfocusedDim: string;
+    tier3Title: string;
+    cursorTrail: string;
+    cursorTrailDesc: string;
+    ambientBackdrop: string;
+    ambientBackdropDesc: string;
+    contrastScrim: string;
+    pauseOnBattery: string;
+    pauseWhenUnfocused: string;
     modesTitle: string;
     backdropMaterial: string;
     backdropMaterialDesc: string;
@@ -149,6 +175,10 @@ export interface UiMessages {
     cursorBlinkDesc: string;
     renderingEngine: string;
     renderingEngineDesc: string;
+    rendererAuto: string;
+    rendererWebgl: string;
+    rendererWasm: string;
+    rendererDom: string;
     copyOnSelect: string;
     copyOnSelectDesc: string;
     preWarmTray: string;
@@ -182,6 +212,16 @@ export interface UiMessages {
     openWinDefaultTerminal: string;
     openSettingsJson: string;
     securityPostureTitle: string;
+    securityShieldTitle: string;
+    osc52ReadPolicy: string;
+    osc52ReadPolicyDesc: string;
+    osc52WritePolicy: string;
+    osc52WritePolicyDesc: string;
+    blockDangerousQueries: string;
+    blockDangerousQueriesDesc: string;
+    kittyKeyboard: string;
+    kittyKeyboardDesc: string;
+    globalSearchPlaceholder: string;
     updateIntegrityTitle: string;
     defaultTerminalPolicyTitle: string;
     shortcutsTitle: string;
@@ -266,6 +306,11 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
         'Clipboard text contains multiple lines and may immediately execute commands in your shell. Review before pasting:',
       pasteAnyway: 'Paste Anyway',
       cancel: 'Cancel',
+      osc52ReadTitle: 'Clipboard Read Request (OSC 52)',
+      osc52ReadDesc:
+        'A terminal program is asking to read your system clipboard via OSC 52. Deny unless you explicitly trust the active command.',
+      deny: 'Deny',
+      allowOnce: 'Allow Once',
       tabSwitcherTitle: 'Switch Tab',
       tabSwitcherPlaceholder: 'Filter open tabs by title or directory...',
       settingsJsonTitle: 'Settings JSON Editor',
@@ -313,10 +358,32 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       followSystem: 'Follow System Appearance',
       followSystemDesc:
         'Automatically switch between your chosen dark and light themes with OS settings.',
-      customStudioTitle: 'Custom Palette Studio (Themer Generator)',
+      customStudioTitle: 'Appearance & OKLCH Palette Studio',
       customStudioDesc:
-        'Derive a coordinated semantic UI and 16-color ANSI palette from your base colors with live WCAG contrast checks.',
-      generateApply: 'Generate & Apply Theme',
+        'Generate perceptually uniform OKLCH palettes with live WCAG 2.2 AA, APCA Lc, and CVD contrast auditing.',
+      generateApply: 'Generate OKLCH & Apply',
+      autoThemeWallpaper: 'From Wallpaper',
+      cvdSimulator: 'CVD Simulator Preview',
+      adaptiveAmbientTitle: 'Tier 2 — Context-Reactive Ambient & Layout',
+      scheduledSwitch: 'Scheduled Dark/Light Auto-Switch',
+      scheduledSwitchDesc: 'Switch between preferred Light and Dark themes by local hour (0–23).',
+      uiDensity: 'UI Density',
+      tabLayout: 'Tab Layout',
+      tabLayoutDesc: 'Switch between classic horizontal tabs and collapsible vertical sidebar tabs.',
+      motionLevel: 'Motion Level',
+      zenMode: 'Zen / Minimal Mode',
+      zenModeDesc: 'Hide chrome bars for distraction-free terminal work.',
+      contextTinting: 'Context & Safety Tinting',
+      contextTintingDesc: 'Subtle top accent & CVD-safe [PROD]/[ADMIN]/[STAGING]/[WSL] badges.',
+      unfocusedDim: 'Unfocused Pane Dimming',
+      tier3Title: 'Tier 3 — Opt-In Controlled Motion & Ambient Backdrop',
+      cursorTrail: 'Smooth Cursor Trail',
+      cursorTrailDesc: 'Event-driven overlay that rests at 0% GPU while the cursor is idle.',
+      ambientBackdrop: 'Local Ambient Backdrop (Image / Muted Video)',
+      ambientBackdropDesc: 'Local PNG/JPG/WEBP/GIF (<=8 MB) or MP4/WebM (<=12 MB). Zero external URLs.',
+      contrastScrim: 'Mandatory Contrast Scrim',
+      pauseOnBattery: 'Pause Tier 3 Effects on Battery',
+      pauseWhenUnfocused: 'Pause Tier 3 Effects When Unfocused',
       modesTitle: 'Interface Modes, Materials & Motion',
       backdropMaterial: 'Windows 11 Backdrop Material',
       backdropMaterialDesc:
@@ -350,7 +417,12 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       cursorBlink: 'Cursor Blink',
       cursorBlinkDesc: 'Blinks the terminal caret when focused (automatically disabled in Reduced Motion).',
       renderingEngine: 'Rendering Engine',
-      renderingEngineDesc: 'WebGL2 GPU glyph atlas with automatic DOM fallback on context loss.',
+      renderingEngineDesc:
+        'Standard WebGL2 is the default and currently delivers lower interactive echo latency on Windows; automatic DOM fallback on context loss.',
+      rendererAuto: 'Auto (Standard WebGL2 → DOM Fallback)',
+      rendererWebgl: 'Standard WebGL2 GPU (Recommended)',
+      rendererWasm: 'WASM High-Throughput (Experimental / Beta)',
+      rendererDom: 'Low-Memory DOM Fallback',
       copyOnSelect: 'Copy on Select',
       copyOnSelectDesc: 'Automatically copy highlighted terminal text to the clipboard.',
       preWarmTray: 'Keep Pre-Warmed in System Tray',
@@ -392,6 +464,20 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       openWinDefaultTerminal: 'Open Windows Default Terminal Settings',
       openSettingsJson: 'Open Settings JSON (Ctrl+Shift+,)',
       securityPostureTitle: 'Security & Privacy Posture',
+      securityShieldTitle: '2026 Terminal Security Shield (CWE-150)',
+      osc52ReadPolicy: 'OSC 52 Clipboard Read Policy',
+      osc52ReadPolicyDesc:
+        'Controls whether terminal apps can read your clipboard via OSC 52 (`?`). Defaults to Deny.',
+      osc52WritePolicy: 'OSC 52 Clipboard Write Policy',
+      osc52WritePolicyDesc:
+        'Allows apps to copy text via OSC 52 only while this Termi window is actively focused.',
+      blockDangerousQueries: 'Block Dangerous VT Queries (CSI 21 t / DECRQSS)',
+      blockDangerousQueriesDesc:
+        'Prevents title/state echo loops and zero-click query injection from untrusted output.',
+      kittyKeyboard: 'Kitty Keyboard Protocol (CSI u)',
+      kittyKeyboardDesc:
+        'Progressive enhancement for Shift+Enter, Ctrl+Shift+*, Neovim, and modern AI CLIs.',
+      globalSearchPlaceholder: 'Search all settings...',
       updateIntegrityTitle: 'Update Integrity & Distribution Channel',
       defaultTerminalPolicyTitle: 'Windows Default Terminal Delegation (MSIX / ITerminalHandoff)',
       shortcutsTitle: 'Keyboard Shortcuts',
@@ -474,6 +560,11 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
         'Nội dung trong bảng tạm chứa nhiều dòng và có thể tự chạy lệnh ngay trong shell. Kiểm tra lại trước khi dán:',
       pasteAnyway: 'Vẫn dán',
       cancel: 'Hủy',
+      osc52ReadTitle: 'Yêu cầu đọc bảng tạm (OSC 52)',
+      osc52ReadDesc:
+        'Một chương trình trong terminal đang yêu cầu đọc clipboard của bạn qua OSC 52. Hãy từ chối nếu bạn không hoàn toàn tin tưởng lệnh đang chạy.',
+      deny: 'Từ chối',
+      allowOnce: 'Cho phép 1 lần',
       tabSwitcherTitle: 'Chuyển nhanh Tab',
       tabSwitcherPlaceholder: 'Lọc tab đang mở theo tên hoặc thư mục...',
       settingsJsonTitle: 'Trình chỉnh sửa Settings JSON',
@@ -521,10 +612,32 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       followSystem: 'Theo giao diện hệ thống',
       followSystemDesc:
         'Tự động chuyển giữa chủ đề tối và sáng theo thiết lập của hệ điều hành.',
-      customStudioTitle: 'Tạo bảng màu tùy chỉnh (Themer Studio)',
+      customStudioTitle: 'Studio Bảng màu OKLCH & Tương phản',
       customStudioDesc:
-        'Tự sinh bộ màu giao diện và bảng 16 màu ANSI đồng bộ kèm kiểm tra độ tương phản WCAG.',
-      generateApply: 'Tạo & Áp dụng chủ đề',
+        'Tạo bảng màu OKLCH đồng đều tri giác kèm kiểm tra trực tiếp WCAG 2.2 AA, APCA Lc và mô phỏng mù màu (CVD).',
+      generateApply: 'Tạo OKLCH & Áp dụng',
+      autoThemeWallpaper: 'Từ ảnh nền',
+      cvdSimulator: 'Mô phỏng thị giác màu (CVD)',
+      adaptiveAmbientTitle: 'Tầng 2 — Giao diện phản ứng ngữ cảnh & Bố cục',
+      scheduledSwitch: 'Tự động đổi Sáng/Tối theo giờ',
+      scheduledSwitchDesc: 'Tự chuyển đổi giữa giao diện Sáng và Tối theo giờ hệ thống (0–23).',
+      uiDensity: 'Mật độ giao diện',
+      tabLayout: 'Bố cục Tab',
+      tabLayoutDesc: 'Chuyển giữa tab ngang truyền thống và tab dọc trong thanh bên.',
+      motionLevel: 'Mức độ chuyển động',
+      zenMode: 'Chế độ Zen tối giản',
+      zenModeDesc: 'Ẩn toàn bộ thanh công cụ để tập trung tuyệt đối vào terminal.',
+      contextTinting: 'Nhấn màu ngữ cảnh & an toàn',
+      contextTintingDesc: 'Viền màu tinh tế kèm nhãn [PROD]/[ADMIN]/[STAGING]/[WSL] dễ phân biệt cho CVD.',
+      unfocusedDim: 'Làm dịu khung chia không chọn',
+      tier3Title: 'Tầng 3 — Chuyển động & Nền động tự chọn (An toàn pin)',
+      cursorTrail: 'Vệt mượt con trỏ',
+      cursorTrailDesc: 'Chỉ dựng hình khi con trỏ di chuyển, nghỉ ở 0% GPU khi đứng yên.',
+      ambientBackdrop: 'Nền động cục bộ (Ảnh / Video tắt tiếng)',
+      ambientBackdropDesc: 'Chỉ nhận file cục bộ PNG/JPG/WEBP/GIF (<=8 MB) hoặc MP4/WebM (<=12 MB).',
+      contrastScrim: 'Lớp phủ tương phản bắt buộc',
+      pauseOnBattery: 'Tạm dừng Tầng 3 khi dùng pin',
+      pauseWhenUnfocused: 'Tạm dừng Tầng 3 khi mất tiêu điểm',
       modesTitle: 'Chế độ hiển thị, Vật liệu nền & Chuyển động',
       backdropMaterial: 'Vật liệu nền Windows 11',
       backdropMaterialDesc:
@@ -558,7 +671,12 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       cursorBlink: 'Nhấp nháy con trỏ',
       cursorBlinkDesc: 'Nhấp nháy con trỏ khi đang chọn (tự tắt khi bật Giảm chuyển động).',
       renderingEngine: 'Bộ kết xuất đồ họa',
-      renderingEngineDesc: 'WebGL2 GPU kèm tự động chuyển về DOM khi mất ngữ cảnh đồ họa.',
+      renderingEngineDesc:
+        'Standard WebGL2 là mặc định và hiện cho độ trễ phản hồi phím tương tác thấp hơn trên Windows; tự chuyển về DOM khi mất GPU.',
+      rendererAuto: 'Tự động (Standard WebGL2 → Dự phòng DOM)',
+      rendererWebgl: 'Standard WebGL2 GPU (Khuyên dùng)',
+      rendererWasm: 'Lõi WASM hiệu năng cao (Thử nghiệm / Beta)',
+      rendererDom: 'Chế độ DOM tiết kiệm RAM',
       copyOnSelect: 'Tự sao chép khi bôi đen',
       copyOnSelectDesc: 'Tự động đưa văn bản bôi đen trong terminal vào bảng tạm.',
       preWarmTray: 'Giữ sẵn nền ở khay hệ thống (System Tray)',
@@ -600,6 +718,20 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       openWinDefaultTerminal: 'Mở Cài đặt Terminal mặc định của Windows',
       openSettingsJson: 'Mở Settings JSON (Ctrl+Shift+,)',
       securityPostureTitle: 'Trạng thái bảo mật & Quyền riêng tư',
+      securityShieldTitle: 'Lá chắn bảo mật Terminal 2026 (CWE-150)',
+      osc52ReadPolicy: 'Chính sách đọc clipboard OSC 52',
+      osc52ReadPolicyDesc:
+        'Kiểm soát quyền ứng dụng trong terminal đọc bảng tạm qua OSC 52 (`?`). Mặc định: Từ chối.',
+      osc52WritePolicy: 'Chính sách ghi clipboard OSC 52',
+      osc52WritePolicyDesc:
+        'Chỉ cho phép ghi vào bảng tạm qua OSC 52 khi cửa sổ Termi đang được focus trực tiếp.',
+      blockDangerousQueries: 'Chặn truy vấn VT nguy hiểm (CSI 21 t / DECRQSS)',
+      blockDangerousQueriesDesc:
+        'Ngăn chặn vòng lặp echo tiêu đề/trạng thái và tấn công zero-click từ đầu ra không tin cậy.',
+      kittyKeyboard: 'Giao thức bàn phím Kitty (CSI u)',
+      kittyKeyboardDesc:
+        'Hỗ trợ đầy đủ Shift+Enter, Ctrl+Shift+*, Neovim và các AI CLI hiện đại.',
+      globalSearchPlaceholder: 'Tìm nhanh cài đặt...',
       updateIntegrityTitle: 'Toàn vẹn cập nhật & Kênh phát hành',
       defaultTerminalPolicyTitle: 'Ủy quyền Terminal mặc định trên Windows (MSIX / ITerminalHandoff)',
       shortcutsTitle: 'Phím tắt bàn phím',

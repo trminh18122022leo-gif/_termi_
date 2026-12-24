@@ -243,7 +243,7 @@ export class MacOsPlatformAdapter implements PlatformAdapter {
     result.TERM = 'xterm-256color';
     result.COLORTERM = 'truecolor';
     result.TERM_PROGRAM = 'Termi';
-    result.TERM_PROGRAM_VERSION = '0.1.0';
+    result.TERM_PROGRAM_VERSION = '0.2.0';
     if (!result.LANG) result.LANG = 'en_US.UTF-8';
     if (overlay) Object.assign(result, overlay);
     return result;
@@ -435,7 +435,7 @@ export class LinuxPlatformAdapter implements PlatformAdapter {
     result.TERM = 'xterm-256color';
     result.COLORTERM = 'truecolor';
     result.TERM_PROGRAM = 'Termi';
-    result.TERM_PROGRAM_VERSION = '0.1.0';
+    result.TERM_PROGRAM_VERSION = '0.2.0';
     if (!result.LANG) result.LANG = 'en_US.UTF-8';
     if (overlay) Object.assign(result, overlay);
     return result;

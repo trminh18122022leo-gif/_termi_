@@ -6,6 +6,51 @@ export const AppearanceModeSchema = z.enum(['system', 'dark', 'light']);
 export const LocaleSchema = z.enum(['en', 'vi']);
 export type AppLocale = z.infer<typeof LocaleSchema>;
 
+export const UiDensitySchema = z.enum(['compact', 'comfortable', 'spacious']);
+export const MotionLevelSchema = z.enum(['full', 'subtle', 'off']);
+export const TabLayoutSchema = z.enum(['horizontal', 'vertical']);
+export const CursorTrailPresetSchema = z.enum(['off', 'warp', 'sweep', 'tail', 'ripple']);
+
+export const ScheduledAppearanceSchema = z.object({
+  enabled: z.boolean().default(false),
+  lightStartHour: z.number().int().min(0).max(23).default(7),
+  darkStartHour: z.number().int().min(0).max(23).default(19),
+});
+
+export const AmbientBackdropSchema = z.object({
+  type: z.enum(['none', 'image', 'video']).default('none'),
+  path: z.string().max(1024).nullable().default(null),
+  scrimOpacity: z.number().min(0.55).max(0.96).default(0.78),
+  blurPx: z.number().min(0).max(24).default(0),
+});
+
+export const AmbientSettingsSchema = z.object({
+  uiDensity: UiDensitySchema.default('comfortable'),
+  motionLevel: MotionLevelSchema.default('subtle'),
+  tabLayout: TabLayoutSchema.default('horizontal'),
+  zenMode: z.boolean().default(false),
+  contextTinting: z.boolean().default(true),
+  unfocusedPaneDim: z.number().min(0).max(0.55).default(0.22),
+  cursorTrail: CursorTrailPresetSchema.default('off'),
+  pauseOnBattery: z.boolean().default(true),
+  pauseWhenUnfocused: z.boolean().default(true),
+  scheduledAppearance: ScheduledAppearanceSchema.default({
+    enabled: false,
+    lightStartHour: 7,
+    darkStartHour: 19,
+  }),
+  backdrop: AmbientBackdropSchema.default({
+    type: 'none',
+    path: null,
+    scrimOpacity: 0.78,
+    blurPx: 0,
+  }),
+});
+
+export type AmbientSettings = z.infer<typeof AmbientSettingsSchema>;
+
+const DEFAULT_AMBIENT_SETTINGS: AmbientSettings = AmbientSettingsSchema.parse({});
+
 export const IntelliSenseModeSchema = z.enum(['off', 'basic', 'smart']);
 export const BackdropMaterialSchema = z.enum(['none', 'mica', 'acrylic', 'tabbed']);
 export const BellStyleSchema = z.enum(['none', 'visual', 'audible']);
@@ -52,6 +97,7 @@ export const ProfileOverrideSchema = z.object({
   opacity: z.number().min(0.72).max(1.0).optional(),
   bellStyle: BellStyleSchema.optional(),
   retroEffect: z.boolean().optional(),
+  terminalMode: z.enum(['stream', 'blocks']).optional(),
   backgroundImage: ProfileBackgroundImageSchema.nullable().optional(),
 });
 
@@ -88,15 +134,22 @@ export const TerminalSettingsSchema = z.object({
   fontWeight: z.enum(['normal', '500', '600', 'bold']).default('normal'),
   fontLigatures: z.boolean().default(true),
   sixelImages: z.boolean().default(true),
+  kittyKeyboardProtocol: z.boolean().default(true),
+  osc52ReadPolicy: z.enum(['deny', 'ask']).default('deny'),
+  osc52WritePolicy: z.enum(['focused-only', 'deny']).default('focused-only'),
+  blockDangerousQueries: z.boolean().default(true),
   deepPsReadLineSync: z.boolean().default(false),
   keepPreWarmedInTray: z.boolean().default(false),
+  defaultTerminalMode: z.enum(['stream', 'blocks']).default('stream'),
+  durableSessions: z.boolean().default(true),
+  aiAgentNotifications: z.boolean().default(false),
   lineHeight: z.number().min(1.0).max(1.8).default(1.32),
   padding: z.number().int().min(0).max(32).default(8),
   cursorStyle: z.enum(['bar', 'block', 'underline']).default('bar'),
   cursorBlink: z.boolean().default(true),
   scrollback: z.number().int().min(500).max(50000).default(5000),
   opacity: z.number().min(0.72).max(1.0).default(0.96),
-  rendererPreference: z.enum(['auto', 'webgl', 'dom']).default('auto'),
+  rendererPreference: z.enum(['auto', 'webgl', 'wasm', 'dom']).default('auto'),
   copyOnSelect: z.boolean().default(false),
   trimTrailingWhitespaceOnCopy: z.boolean().default(true),
   copyHtml: z.boolean().default(false),
@@ -112,7 +165,8 @@ export const TerminalSettingsSchema = z.object({
 });
 
 export const UserSettingsSchema = z.object({
-  schemaVersion: z.literal(1).default(1),
+  // Accept v0.1.0 (schemaVersion: 1) seamlessly and normalize to v2
+  schemaVersion: z.union([z.literal(1), z.literal(2)]).default(2).transform(() => 2 as const),
   locale: LocaleSchema.default('en'),
   appearanceMode: AppearanceModeSchema.default('dark'),
   themeId: z.string().min(1).max(64).default('graphite-glass'),
@@ -127,6 +181,7 @@ export const UserSettingsSchema = z.object({
   sidebarCollapsed: z.boolean().default(false),
   keybindings: KeybindingsMapSchema.default({}),
   profileOverrides: z.record(z.string().min(1).max(128), ProfileOverrideSchema).default({}),
+  ambient: AmbientSettingsSchema.default(DEFAULT_AMBIENT_SETTINGS),
   quake: QuakeSettingsSchema.default({
     enabled: true,
     hotkey: 'CommandOrControl+Alt+`',
@@ -155,8 +210,15 @@ export const UserSettingsSchema = z.object({
     fontWeight: 'normal',
     fontLigatures: true,
     sixelImages: true,
+    kittyKeyboardProtocol: true,
+    osc52ReadPolicy: 'deny',
+    osc52WritePolicy: 'focused-only',
+    blockDangerousQueries: true,
     deepPsReadLineSync: false,
     keepPreWarmedInTray: false,
+    defaultTerminalMode: 'stream',
+    durableSessions: true,
+    aiAgentNotifications: false,
     lineHeight: 1.32,
     padding: 8,
     cursorStyle: 'bar',
@@ -182,7 +244,44 @@ export const UserSettingsSchema = z.object({
 export type UserSettings = z.infer<typeof UserSettingsSchema>;
 
 export const DEFAULT_USER_SETTINGS: UserSettings = UserSettingsSchema.parse({
-  schemaVersion: 1,
+  schemaVersion: 2,
+});
+
+/**
+ * Seamlessly migrates persisted v0.1.0 (`schemaVersion: 1`) user settings to v0.2.0 (`schemaVersion: 2`)
+ * while preserving every existing theme, font, IntelliSense, and profile preference.
+ */
+export function migrateUserSettings(raw: unknown): UserSettings {
+  if (!raw || typeof raw !== 'object') {
+    return UserSettingsSchema.parse({ schemaVersion: 2 });
+  }
+  const obj = { ...(raw as Record<string, unknown>) };
+  if (obj.schemaVersion === 1 || obj.schemaVersion === undefined) {
+    obj.schemaVersion = 2;
+    if (obj.ambient === undefined) {
+      obj.ambient = {
+        ...DEFAULT_AMBIENT_SETTINGS,
+        motionLevel: obj.reducedMotion ? 'off' : 'subtle',
+      };
+    }
+  }
+  const parsed = UserSettingsSchema.safeParse(obj);
+  if (parsed.success) return parsed.data;
+  return UserSettingsSchema.parse({ schemaVersion: 2 });
+}
+
+export const PartialAmbientSettingsSchema = z.object({
+  uiDensity: UiDensitySchema.optional(),
+  motionLevel: MotionLevelSchema.optional(),
+  tabLayout: TabLayoutSchema.optional(),
+  zenMode: z.boolean().optional(),
+  contextTinting: z.boolean().optional(),
+  unfocusedPaneDim: z.number().min(0).max(0.55).optional(),
+  cursorTrail: CursorTrailPresetSchema.optional(),
+  pauseOnBattery: z.boolean().optional(),
+  pauseWhenUnfocused: z.boolean().optional(),
+  scheduledAppearance: ScheduledAppearanceSchema.partial().optional(),
+  backdrop: AmbientBackdropSchema.partial().optional(),
 });
 
 export const PartialUserSettingsSchema = z.object({
@@ -200,6 +299,7 @@ export const PartialUserSettingsSchema = z.object({
   sidebarCollapsed: z.boolean().optional(),
   keybindings: KeybindingsMapSchema.optional(),
   profileOverrides: z.record(z.string().min(1).max(128), ProfileOverrideSchema).optional(),
+  ambient: PartialAmbientSettingsSchema.optional(),
   quake: QuakeSettingsSchema.partial().optional(),
   windowsShell: WindowsShellSettingsSchema.partial().optional(),
   intellisense: IntelliSenseSettingsSchema.partial().optional(),
@@ -208,6 +308,22 @@ export const PartialUserSettingsSchema = z.object({
 
 export type PartialUserSettings = z.infer<typeof PartialUserSettingsSchema>;
 
+export const SshEnvTagSchema = z.enum(['prod', 'staging', 'dev', 'default']);
+export const SshConnectionStateSchema = z.enum(['connected', 'degraded', 'reconnecting', 'offline']);
+
+export const SshSessionContextSchema = z.object({
+  host: z.string().min(1).max(260),
+  hostName: z.string().max(260).optional(),
+  user: z.string().max(128).optional(),
+  port: z.string().max(16).optional(),
+  identityFile: z.string().max(512).optional(),
+  tag: SshEnvTagSchema.default('default'),
+  folder: z.string().max(64).optional(),
+  tmuxAttach: z.boolean().optional(),
+  connectionState: SshConnectionStateSchema.default('connected'),
+  reconnectAttempts: z.number().int().min(0).default(0),
+});
+
 export const PtyCreateRequestSchema = z.object({
   profileId: z.string().min(1).max(128).optional(),
   cwd: z.string().max(1024).optional(),
@@ -215,6 +331,7 @@ export const PtyCreateRequestSchema = z.object({
   rows: z.number().int().min(4).max(200).default(30),
   shellIntegration: z.boolean().optional(),
   command: z.array(z.string().max(512)).max(64).optional(),
+  sshContext: SshSessionContextSchema.optional(),
 });
 
 export const PtyWriteRequestSchema = z.object({
@@ -243,6 +360,7 @@ export const OpenExternalUrlSchema = z.object({
 
 export const ClipboardWriteSchema = z.object({
   text: z.string().max(1_000_000),
+  requireFocused: z.boolean().optional(),
 });
 
 export const OpenLocalPathSchema = z.object({
@@ -314,6 +432,14 @@ export const ThemeIdRequestSchema = z.object({
   themeId: z.string().min(1).max(64),
 });
 
+export const ThemePackImportSchema = z.object({
+  rawJson: z.string().min(2).max(150_000),
+});
+
+export const AmbientMediaReadSchema = z.object({
+  mediaPath: z.string().min(1).max(1024),
+});
+
 const PersistedPaneNodeSchema: z.ZodType<unknown> = z.lazy(() =>
   z.discriminatedUnion('type', [
     z.object({
@@ -353,6 +479,43 @@ export const PersistedWorkspaceLayoutSchema = z.object({
     .max(32),
 });
 
+export const ProjectWorkspacePresetSchema = z.object({
+  id: z.string().min(1).max(80),
+  name: z.string().min(1).max(100),
+  projectDir: z.string().max(1024),
+  createdAt: z.number(),
+  tabs: PersistedWorkspaceLayoutSchema.shape.tabs,
+  startupCommands: z
+    .array(
+      z.object({
+        tabIndex: z.number().int().min(0).max(31),
+        paneIndex: z.number().int().min(0).max(15),
+        command: z.string().min(1).max(1024),
+      })
+    )
+    .max(16)
+    .optional(),
+});
+
+export type ProjectWorkspacePreset = z.infer<typeof ProjectWorkspacePresetSchema>;
+
+export const AppNotifyRequestSchema = z.object({
+  title: z.string().min(1).max(120),
+  body: z.string().min(1).max(360),
+});
+
+export const PtyReattachRequestSchema = z.object({
+  sessionId: z.string().min(1).max(128),
+});
+
+export const IntelliSenseQueryHistorySchema = z.object({
+  query: z.string().max(200).optional(),
+  cwd: z.string().max(1024).optional(),
+  status: z.enum(['all', 'success', 'failed']).optional(),
+  minDurationMs: z.number().int().min(0).optional(),
+  limit: z.number().int().min(1).max(200).optional(),
+});
+
 export const DynamicSpecIndexRequestSchema = z.object({
   commandName: z.string().min(1).max(48).optional(),
   includePowerShellCmdlets: z.boolean().optional(),
@@ -390,6 +553,10 @@ export const IPC_CHANNELS = {
   APP_LAUNCH_ELEVATED: 'termi:app:launchElevated',
   APP_PICK_BACKGROUND_IMAGE: 'termi:app:pickBackgroundImage',
   APP_GET_BACKGROUND_IMAGE_DATA: 'termi:app:getBackgroundImageData',
+  APP_GET_POWER_STATE: 'termi:app:getPowerState',
+  APP_PICK_AMBIENT_MEDIA: 'termi:app:pickAmbientMedia',
+  APP_GET_AMBIENT_MEDIA_DATA: 'termi:app:getAmbientMediaData',
+  APP_NOTIFY: 'termi:app:notify',
   WINDOW_MINIMIZE: 'termi:window:minimize',
   WINDOW_MAXIMIZE_TOGGLE: 'termi:window:maximizeToggle',
   WINDOW_CLOSE: 'termi:window:close',
@@ -412,6 +579,7 @@ export const IPC_CHANNELS = {
   PTY_KILL: 'termi:pty:kill',
   PTY_ACK: 'termi:pty:ack',
   PTY_LIST: 'termi:pty:list',
+  PTY_REATTACH: 'termi:pty:reattach',
   SETTINGS_GET: 'termi:settings:get',
   SETTINGS_UPDATE: 'termi:settings:update',
   SETTINGS_RESET: 'termi:settings:reset',
@@ -421,12 +589,18 @@ export const IPC_CHANNELS = {
   THEMES_IMPORT: 'termi:themes:import',
   THEMES_EXPORT: 'termi:themes:export',
   THEMES_DELETE: 'termi:themes:delete',
+  THEMES_EXPORT_PACK: 'termi:themes:exportPack',
+  THEMES_IMPORT_PACK: 'termi:themes:importPack',
   WORKSPACE_GET_LAYOUT: 'termi:workspace:getLayout',
   WORKSPACE_SAVE_LAYOUT: 'termi:workspace:saveLayout',
+  WORKSPACE_LIST_PRESETS: 'termi:workspace:listPresets',
+  WORKSPACE_SAVE_PRESET: 'termi:workspace:savePreset',
+  WORKSPACE_DELETE_PRESET: 'termi:workspace:deletePreset',
   SECURITY_GET_STATUS: 'termi:security:getStatus',
   DIAGNOSTICS_GET_METRICS: 'termi:diagnostics:getMetrics',
   INTELLISENSE_QUERY: 'termi:intellisense:query',
   INTELLISENSE_CLEAR_HISTORY: 'termi:intellisense:clearHistory',
+  INTELLISENSE_QUERY_HISTORY: 'termi:intellisense:queryHistory',
   INTELLISENSE_GET_METRICS: 'termi:intellisense:getMetrics',
   INTELLISENSE_DYNAMIC_STATUS: 'termi:intellisense:dynamicStatus',
   INTELLISENSE_INDEX_LOCAL_SPECS: 'termi:intellisense:indexLocalSpecs',
@@ -441,6 +615,8 @@ export const IPC_CHANNELS = {
   EVT_TAB_TRANSFERRED_IN: 'termi:evt:window:tabTransferredIn',
   EVT_SETTINGS_SYNC: 'termi:evt:settings:sync',
   EVT_WINDOW_LIST_CHANGED: 'termi:evt:window:listChanged',
+  EVT_POWER_STATE: 'termi:evt:app:powerState',
+  EVT_SYSTEM_RESUME: 'termi:evt:app:systemResume',
 } as const;
 
 export const ImportedThemeOutputSchema = TermiThemeSchema;

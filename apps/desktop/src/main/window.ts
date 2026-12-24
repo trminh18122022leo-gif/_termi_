@@ -58,8 +58,9 @@ export function createMainWindow(options: {
     y = workArea.y;
   }
 
+  // Guardrail #3: never combine frame:false (isQuake) with acrylic/mica/tabbed on Windows 11
   const effectiveMaterial: BackdropMaterial =
-    process.platform === 'win32' && !options.performanceMode
+    process.platform === 'win32' && !options.performanceMode && !isQuake
       ? (options.backdropMaterial ?? 'none')
       : 'none';
 
@@ -149,22 +150,26 @@ export function createMainWindow(options: {
   const cspDirectives = isDev
     ? [
         "default-src 'self'",
-        "script-src 'self' 'unsafe-inline'",
+        "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
         "style-src 'self' 'unsafe-inline'",
-        "img-src 'self' data:",
+        "img-src 'self' data: blob:",
+        "media-src 'self' blob: data:",
         "font-src 'self' data:",
-        "connect-src 'self' ws://127.0.0.1:5173 http://127.0.0.1:5173",
+        "connect-src 'self' data: ws://127.0.0.1:5173 http://127.0.0.1:5173",
         "object-src 'none'",
         "base-uri 'self'",
         "frame-ancestors 'none'",
       ].join('; ')
     : [
         "default-src 'self'",
-        "script-src 'self'",
+        // 'wasm-unsafe-eval' allows @xterm/addon-image's Sixel decoder & ghostty-web libghostty-vt WASM without enabling JS eval()
+        "script-src 'self' 'wasm-unsafe-eval'",
         "style-src 'self' 'unsafe-inline'",
-        "img-src 'self' data:",
+        "img-src 'self' data: blob:",
+        "media-src 'self' blob: data:",
         "font-src 'self' data:",
-        "connect-src 'none'",
+        // Strictly local/inline only (zero remote http/https/ws origins); 'data:' permits ghostty-web's embedded libghostty-vt WASM fetch
+        "connect-src 'self' data:",
         "object-src 'none'",
         "base-uri 'self'",
         "frame-ancestors 'none'",
@@ -196,7 +201,7 @@ export function applyWindowThemeChrome(
 ): void {
   if (win.isDestroyed()) return;
   const effectiveMaterial: BackdropMaterial =
-    process.platform === 'win32' && !options?.performanceMode
+    process.platform === 'win32' && !options?.performanceMode && !options?.isQuake
       ? (options?.backdropMaterial ?? 'none')
       : 'none';
 

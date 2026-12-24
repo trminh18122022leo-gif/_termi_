@@ -20,6 +20,7 @@ import {
   Trash2,
   Zap,
 } from 'lucide-react';
+import { fuzzyMatchScore } from '@termi/shared';
 import { useTermiStore } from '../store/useTermiStore.js';
 import { terminalManager } from '../terminal/TerminalInstanceManager.js';
 import { useI18n } from '../i18n/messages.js';
@@ -28,7 +29,9 @@ interface PaletteAction {
   id: string;
   label: string;
   category: string;
+  keywords?: string;
   shortcut?: string;
+  previewThemeId?: string;
   icon: React.ReactNode;
   run: () => void | Promise<void>;
 }
@@ -63,6 +66,7 @@ export const CommandPalette: React.FC = () => {
   const setSettingsJsonOpen = useTermiStore((s) => s.setSettingsJsonOpen);
   const updateSettings = useTermiStore((s) => s.updateSettings);
   const setSettingsOpen = useTermiStore((s) => s.setSettingsOpen);
+  const setPreviewThemeId = useTermiStore((s) => s.setPreviewThemeId);
   const setActiveView = useTermiStore((s) => s.setActiveView);
   const openSearchForActivePane = useTermiStore((s) => s.openSearchForActivePane);
   const t = useI18n();
@@ -386,6 +390,8 @@ export const CommandPalette: React.FC = () => {
         id: `theme-${theme.meta.id}`,
         label: `Theme: ${theme.meta.name}`,
         category: 'Theme',
+        keywords: `appearance color palette ${theme.appearance} ${theme.meta.id}`,
+        previewThemeId: theme.meta.id,
         icon: <Palette size={14} />,
         run: () =>
           updateSettings({
@@ -410,12 +416,16 @@ export const CommandPalette: React.FC = () => {
   ]);
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = query.trim();
     if (!q) return actions;
-    return actions.filter(
-      (a) =>
-        a.label.toLowerCase().includes(q) || a.category.toLowerCase().includes(q)
-    );
+    return actions
+      .map((a) => ({
+        action: a,
+        score: fuzzyMatchScore(q, `${a.label} ${a.category} ${a.keywords ?? ''}`),
+      }))
+      .filter((entry) => entry.score >= 0)
+      .sort((a, b) => b.score - a.score)
+      .map((entry) => entry.action);
   }, [actions, query]);
 
   useEffect(() => {
@@ -423,8 +433,28 @@ export const CommandPalette: React.FC = () => {
       setQuery('');
       setSelectedIndex(0);
       requestAnimationFrame(() => inputRef.current?.focus());
+    } else {
+      setPreviewThemeId(null);
     }
-  }, [open]);
+  }, [open, setPreviewThemeId]);
+
+  useEffect(() => {
+    return () => {
+      if (useTermiStore.getState().previewThemeId !== null) {
+        useTermiStore.getState().setPreviewThemeId(null);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const item = filtered[selectedIndex];
+    if (item?.previewThemeId) {
+      setPreviewThemeId(item.previewThemeId);
+    } else if (useTermiStore.getState().previewThemeId !== null) {
+      setPreviewThemeId(null);
+    }
+  }, [open, filtered, selectedIndex, setPreviewThemeId]);
 
   useEffect(() => {
     setSelectedIndex(0);
@@ -432,6 +462,7 @@ export const CommandPalette: React.FC = () => {
 
   const execute = (action: PaletteAction | undefined) => {
     if (!action) return;
+    setPreviewThemeId(null);
     setOpen(false);
     void action.run();
   };

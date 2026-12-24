@@ -101,6 +101,73 @@ export interface FavoriteCommand {
   createdAt: number;
 }
 
+export interface ParameterizedSnippet {
+  id: string;
+  title: string;
+  category: string;
+  description: string;
+  template: string;
+  shells: readonly ('pwsh' | 'bash' | 'zsh' | 'cmd' | 'any')[];
+  riskLevel: RiskLevel;
+}
+
+export const CURATED_PARAMETERIZED_SNIPPETS: readonly ParameterizedSnippet[] = [
+  {
+    id: 'snip-git-branch',
+    title: 'Create & Switch Git Branch',
+    category: 'git',
+    description: 'Creates a new branch from a specified base branch without pushing.',
+    template: 'git checkout -b {{branch}} {{base}}',
+    shells: ['any'],
+    riskLevel: 'safe',
+  },
+  {
+    id: 'snip-docker-compose-env',
+    title: 'Docker Compose Up (Environment File)',
+    category: 'containers',
+    description: 'Starts a compose stack using an explicit environment file and profile.',
+    template: 'docker compose --env-file {{env_file}} -f {{compose_file}} up -d',
+    shells: ['any'],
+    riskLevel: 'caution',
+  },
+  {
+    id: 'snip-ssh-tunnel',
+    title: 'SSH Local Port Forward',
+    category: 'security',
+    description: 'Forwards a local port securely over SSH to a remote service.',
+    template: 'ssh -L {{local_port}}:127.0.0.1:{{remote_port}} -N {{user}}@{{host}}',
+    shells: ['any'],
+    riskLevel: 'caution',
+  },
+  {
+    id: 'snip-kubectl-logs',
+    title: 'Stream Kubernetes Pod Logs',
+    category: 'cloud',
+    description: 'Tails logs from a deployment in a given namespace.',
+    template: 'kubectl -n {{namespace}} logs -f deploy/{{deployment}} --tail={{lines}}',
+    shells: ['any'],
+    riskLevel: 'safe',
+  },
+  {
+    id: 'snip-tar-archive',
+    title: 'Create Compressed Tar Archive',
+    category: 'archive',
+    description: 'Packages a target directory into a .tar.gz archive.',
+    template: 'tar -czvf {{archive_name}}.tar.gz {{target_dir}}',
+    shells: ['any'],
+    riskLevel: 'safe',
+  },
+  {
+    id: 'snip-git-grep',
+    title: 'Search Tracked Files in Git Ref',
+    category: 'git',
+    description: 'Searches tracked code quickly for a pattern on a specific ref.',
+    template: 'git grep -n "{{pattern}}" {{ref}}',
+    shells: ['any'],
+    riskLevel: 'safe',
+  },
+];
+
 function inferCategory(command: string): CommandLibraryCategory {
   const curated = CURATED_COMMAND_KNOWLEDGE[command];
   if (curated) return curated.category;
@@ -451,6 +518,10 @@ export class CommandIntelligenceService {
 
   public listFavorites(): FavoriteCommand[] {
     return [...this.favorites];
+  }
+
+  public listSnippets(): ParameterizedSnippet[] {
+    return [...CURATED_PARAMETERIZED_SNIPPETS];
   }
 
   public addFavorite(title: string, command: string, tags: string[] = []): { ok: boolean; favorite?: FavoriteCommand; error?: string } {

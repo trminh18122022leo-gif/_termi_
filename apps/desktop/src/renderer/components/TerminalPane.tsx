@@ -3,6 +3,8 @@ import {
   ChevronDown,
   ChevronUp,
   Columns2,
+  FolderSync,
+  Layers,
   Lock,
   Maximize2,
   Minimize2,
@@ -10,16 +12,25 @@ import {
   RotateCw,
   Rows2,
   Search,
+  ShieldAlert,
+  ShieldCheck,
   X,
 } from 'lucide-react';
-import type { CommandBlockMark } from '@termi/shared';
+import {
+  classifySessionContext,
+  formatDroppedPathsForShell,
+  type CommandBlockMark,
+} from '@termi/shared';
 import { useTermiStore } from '../store/useTermiStore.js';
 
 const EMPTY_COMMAND_MARKS: CommandBlockMark[] = [];
 import { useIntelliSenseStore } from '../intellisense/useIntelliSenseStore.js';
-import { terminalManager } from '../terminal/TerminalInstanceManager.js';
+import { terminalManager, type LinkHoverInfo } from '../terminal/TerminalInstanceManager.js';
 import { IntelliSensePopup } from './IntelliSensePopup.js';
 import { CommandActivityOverlay } from './CommandActivityOverlay.js';
+import { CursorTrailOverlay } from './CursorTrailOverlay.js';
+import { CommandBlocksPanel } from './CommandBlocksPanel.js';
+import { SftpDrawer } from './SftpDrawer.js';
 import { useI18n } from '../i18n/messages.js';
 
 interface TerminalPaneProps {
@@ -58,9 +69,13 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
   const searchOpenSessionId = useTermiStore((s) => s.searchOpenSessionId);
   const searchStats = useTermiStore((s) => s.searchStats[sessionId]);
   const commandMarks = useTermiStore((s) => s.commandMarks[sessionId] ?? EMPTY_COMMAND_MARKS);
+  const paneBlockMode = useTermiStore((s) => s.paneBlockMode[sessionId]);
+  const sftpDrawerSessionId = useTermiStore((s) => s.sftpDrawerSessionId);
   const sessionActivity = useTermiStore((s) => s.sessionActivity[sessionId]);
   const markMode = useTermiStore((s) => s.markMode);
   const bellFlashSessionId = useTermiStore((s) => s.bellFlashSessionId);
+  const isElevated = useTermiStore((s) => s.isElevated);
+  const hibernated = useTermiStore((s) => s.hibernation.hibernated);
   const isGhostText = useIntelliSenseStore((s) =>
     s.sessionId === sessionId ? s.ghostText : null
   );
@@ -85,6 +100,9 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
   const exportActiveBuffer = useTermiStore((s) => s.exportActiveBuffer);
   const openSearchForActivePane = useTermiStore((s) => s.openSearchForActivePane);
   const zoomActiveFont = useTermiStore((s) => s.zoomActiveFont);
+  const togglePaneBlockMode = useTermiStore((s) => s.togglePaneBlockMode);
+  const setSftpDrawerSessionId = useTermiStore((s) => s.setSftpDrawerSessionId);
+  const reconnectSshSession = useTermiStore((s) => s.reconnectSshSession);
   const t = useI18n();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -92,6 +110,8 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
   const [useRegex, setUseRegex] = useState(false);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
   const [bgDataUrl, setBgDataUrl] = useState<string | null>(null);
+  const [hoveredLink, setHoveredLink] = useState<LinkHoverInfo | null>(null);
+  const [isDragOver, setIsDragOver] = useState(false);
 
   const isSearchOpen = searchOpenSessionId === sessionId;
   const isMarkModeHere = markMode.active && markMode.sessionId === sessionId;
@@ -100,7 +120,26 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
   const showRetroOverlay =
     (profileOv?.retroEffect ?? settings.retroEffect) &&
     !settings.performanceMode &&
-    !settings.reducedMotion;
+    !settings.reducedMotion &&
+    !hibernated;
+  const contextTintEnabled = settings.ambient?.contextTinting ?? true;
+  const sessionContext = contextTintEnabled
+    ? classifySessionContext({
+        isElevated,
+        sshHostTag: session?.sshContext?.tag,
+        shellKind: session?.shellKind,
+        title: session?.title,
+        cwd: session?.cwd,
+        activeCommand: sessionActivity?.commandPreview,
+      })
+    : { kind: 'default' as const, label: '' };
+  const isBlockMode =
+    paneBlockMode ??
+    (profileOv?.terminalMode === 'blocks' || settings.terminal.defaultTerminalMode === 'blocks');
+  const sshCtx = session?.sshContext;
+  const isSftpOpen = Boolean(sshCtx && sftpDrawerSessionId === sessionId);
+  const unfocusedDimActive = isSplit && !isActive && (settings.ambient?.unfocusedPaneDim ?? 0) > 0;
+  const cursorTrailPreset = settings.ambient?.cursorTrail ?? 'off';
 
   // Load CSP-safe validated local profile background image as base64 data URL
   useEffect(() => {
@@ -142,9 +181,11 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
       }
     });
     observer.observe(el);
+    const unsubHover = terminalManager.subscribeLinkHover(sessionId, setHoveredLink);
 
     return () => {
       observer.disconnect();
+      unsubHover();
     };
   }, [sessionId]);
 
@@ -193,17 +234,56 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
 
   return (
     <div
-      className={`termi-pane ${isActive ? 'is-active' : ''} ${isSplit ? 'is-split' : ''} ${broadcastInput && !readOnly ? 'is-broadcast' : ''} ${readOnly ? 'is-readonly' : ''} ${bellFlashSessionId === sessionId ? 'is-bell-flash' : ''}`}
+      className={`termi-pane ${isActive ? 'is-active' : ''} ${isSplit ? 'is-split' : ''} ${unfocusedDimActive ? 'is-unfocused-dim' : ''} ${broadcastInput && !readOnly ? 'is-broadcast' : ''} ${readOnly ? 'is-readonly' : ''} ${bellFlashSessionId === sessionId ? 'is-bell-flash' : ''} ${isDragOver ? 'is-drag-over' : ''}`}
       data-testid={`terminal-pane-${sessionId}`}
       data-active={String(isActive)}
       data-readonly={String(readOnly)}
       data-broadcast={String(broadcastInput)}
       data-zoomed={String(isZoomed)}
-      onMouseDown={() => {
+      data-context-tint={sessionContext.kind}
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = readOnly ? 'none' : 'copy';
+          if (!isDragOver) setIsDragOver(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setIsDragOver(false);
+        }
+      }}
+      onDrop={(e) => {
+        const files = Array.from(e.dataTransfer.files ?? []);
+        if (files.length === 0) return;
+        e.preventDefault();
+        setIsDragOver(false);
+        if (readOnly) {
+          useTermiStore.getState().setStatusBanner('Drop blocked: pane is in Read-Only mode.');
+          return;
+        }
+        const rawPaths = files
+          .map((f) => window.termi.app.getDroppedFilePath(f))
+          .filter((p) => p.length > 0);
+        if (rawPaths.length === 0) return;
+        const formatted = formatDroppedPathsForShell(rawPaths, session?.shellKind ?? 'pwsh');
+        if (formatted) {
+          void window.termi.pty.write(sessionId, `${formatted} `);
+          terminalManager.focus(sessionId);
+        }
+      }}
+      onMouseDown={(e) => {
         if (!isActive) {
           focusPane(tabId, paneId);
-        } else {
-          terminalManager.focus(sessionId);
+        } else if (!isMarkModeHere) {
+          const target = e.target as HTMLElement | null;
+          const isInteractiveControl = Boolean(
+            target?.closest('button, input, select, textarea, a') &&
+              !target.classList.contains('xterm-helper-textarea')
+          );
+          if (!isInteractiveControl) {
+            terminalManager.focus(sessionId);
+          }
         }
       }}
       onWheel={(e) => {
@@ -244,7 +324,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
         </div>
       )}
 
-      {(isSplit || readOnly || isZoomed) && !settings.cleanMode && (
+      {(isSplit || readOnly || isZoomed || isBlockMode || Boolean(sshCtx)) && !settings.cleanMode && (
         <div className="termi-pane-header">
           <div className="termi-pane-header-left">
             <span style={{ fontWeight: 500, color: 'var(--termi-text-primary)' }}>
@@ -261,11 +341,67 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
                 {t.badges.zoomed}
               </span>
             )}
+            {sshCtx && (
+              <span
+                className={`termi-badge ${
+                  sshCtx.connectionState === 'connected'
+                    ? 'is-success'
+                    : sshCtx.connectionState === 'offline'
+                      ? 'is-error'
+                      : 'is-warning'
+                }`}
+                data-testid="ssh-connection-shield"
+                title={`SSH Host: ${sshCtx.host} (${sshCtx.connectionState})`}
+              >
+                {sshCtx.connectionState === 'connected' ? (
+                  <ShieldCheck size={10} />
+                ) : (
+                  <ShieldAlert size={10} />
+                )}{' '}
+                {sshCtx.connectionState === 'connected'
+                  ? 'SSH Connected'
+                  : sshCtx.connectionState === 'reconnecting'
+                    ? `Reconnecting (${sshCtx.reconnectAttempts})`
+                    : sshCtx.connectionState === 'degraded'
+                      ? 'SSH Wake Check'
+                      : 'SSH Offline'}
+              </span>
+            )}
             {session?.exitCode !== null && session?.exitCode !== undefined && session.exitCode !== 0 && (
               <span className="termi-badge is-error">exit {session.exitCode}</span>
             )}
           </div>
           <div className="termi-pane-header-actions">
+            {sshCtx && (
+              <button
+                type="button"
+                className={`termi-icon-btn ${isSftpOpen ? 'is-active' : ''}`}
+                style={{ width: 22, height: 22 }}
+                title="Toggle SFTP Quick Drawer"
+                aria-label="Toggle SFTP Drawer"
+                data-testid="btn-toggle-sftp-drawer"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSftpDrawerSessionId(isSftpOpen ? null : sessionId);
+                }}
+              >
+                <FolderSync size={11} />
+              </button>
+            )}
+            <button
+              type="button"
+              className={`termi-icon-btn ${isBlockMode ? 'is-active' : ''}`}
+              style={{ width: 22, height: 22 }}
+              title="Toggle Command Blocks / Classic Stream"
+              aria-label="Toggle Command Blocks"
+              data-testid="btn-pane-toggle-block-mode"
+              onClick={(e) => {
+                e.stopPropagation();
+                togglePaneBlockMode(sessionId);
+              }}
+            >
+              <Layers size={11} />
+            </button>
             <button
               type="button"
               className={`termi-icon-btn ${readOnly ? 'is-active' : ''}`}
@@ -458,6 +594,23 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
           cleanMode={settings.cleanMode}
         />
 
+        <CursorTrailOverlay
+          sessionId={sessionId}
+          preset={cursorTrailPreset}
+          active={isActive && isVisibleTab && !isMarkModeHere}
+          hibernated={hibernated}
+          accentColor={activeTheme.app.accent}
+        />
+
+        {sessionContext.kind !== 'default' && sessionContext.label && !settings.cleanMode && (
+          <div
+            className={`termi-context-pill tint-${sessionContext.kind}`}
+            data-testid="pane-context-badge"
+          >
+            [{sessionContext.label}]
+          </div>
+        )}
+
         {showRetroOverlay && <div className="termi-retro-crt-overlay" aria-hidden="true" />}
 
         {/* OSC 133 Color-Coded Scrollbar Marks */}
@@ -537,13 +690,48 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
           )}
 
         {isActive && !isMarkModeHere && <IntelliSensePopup sessionId={sessionId} />}
+
+        {hoveredLink && (
+          <div
+            className={`termi-link-preview-pill ${hoveredLink.ok ? '' : 'is-blocked'}`}
+            data-testid="osc8-link-preview"
+            title={hoveredLink.url}
+          >
+            {hoveredLink.ok
+              ? `Open: ${hoveredLink.summary} (Ctrl+Click)`
+              : `${hoveredLink.summary}${hoveredLink.reason ? ` — ${hoveredLink.reason}` : ''}`}
+          </div>
+        )}
       </div>
+
+      {isBlockMode && <CommandBlocksPanel sessionId={sessionId} />}
+
+      {isSftpOpen && sshCtx && (
+        <SftpDrawer
+          sessionId={sessionId}
+          sshContext={sshCtx}
+          localCwd={session?.cwd || appInfo?.defaultCwd || ''}
+          onClose={() => setSftpDrawerSessionId(null)}
+        />
+      )}
 
       {session?.status === 'exited' && (
         <div className="termi-pane-exited-banner" data-testid="pane-exited-banner">
           <span>
             Process exited with code <strong>{session.exitCode ?? 0}</strong>
           </span>
+          {sshCtx && (
+            <button
+              type="button"
+              className="termi-btn-secondary"
+              style={{ height: 24, padding: '0 8px' }}
+              data-testid="btn-ssh-reconnect"
+              onClick={() => void reconnectSshSession(sessionId)}
+            >
+              <RotateCw size={11} />
+              Reconnect SSH
+            </button>
+          )}
           <button
             type="button"
             className="termi-btn-secondary"

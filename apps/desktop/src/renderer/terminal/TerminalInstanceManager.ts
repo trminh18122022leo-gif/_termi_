@@ -5,18 +5,42 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebglAddon } from '@xterm/addon-webgl';
 import {
+  CommandBlockTracker,
+  describeExternalLinkTarget,
+  encodeKittyKeyEvent,
+  encodeUtf8ToBase64,
+  evaluateOsc52Policy,
+  isBlockedXtwinopsParam,
+  KITTY_KEYBOARD_FLAGS,
+  KittyKeyboardState,
+  parseKittyGraphicsApc,
+  parseOsc52Payload,
   redactSensitiveBufferLines,
+  sanitizeBracketedPasteText,
+  validateSafeExternalUrl,
   type CommandBlockMark,
+  type CommandBlockRecord,
+  type KittyGraphicsCommand,
+  type Osc52ReadPolicy,
+  type Osc52WritePolicy,
   type ProfileOverride,
   type RendererEngine,
   type TermiTheme,
   type UserSettings,
 } from '@termi/shared';
 import type { CursorPixelCoords } from '../intellisense/useIntelliSenseStore.js';
+import { ensureGhosttyWasmLoaded, GhosttyWasmEngineAdapter } from './engine-adapter.js';
 
 export interface SearchMatchStats {
   resultIndex: number;
   resultCount: number;
+}
+
+export interface LinkHoverInfo {
+  url: string;
+  summary: string;
+  ok: boolean;
+  reason?: string;
 }
 
 interface ManagedTerminal {
@@ -26,6 +50,10 @@ interface ManagedTerminal {
   fitAddon: FitAddon;
   searchAddon: SearchAddon;
   webglAddon: WebglAddon | null;
+  wasmAdapter: GhosttyWasmEngineAdapter | null;
+  wasmRequested: boolean;
+  lastTheme: TermiTheme | null;
+  lastSettings: UserSettings | null;
   imageAddon: { dispose(): void } | null;
   imageAddonRequested: boolean;
   ligaturesAddon: { dispose(): void } | null;
@@ -37,6 +65,9 @@ interface ManagedTerminal {
   lastRows: number;
   fontSizeDelta: number;
   commandMarks: CommandBlockMark[];
+  blockTracker: CommandBlockTracker;
+  kittyKeyboard: KittyKeyboardState;
+  syncOutputTimer: ReturnType<typeof setTimeout> | null;
   disposables: Array<{ dispose(): void }>;
 }
 
@@ -112,10 +143,16 @@ export class TerminalInstanceManager {
   private inputRouter: ((sessionId: string, data: string) => void) | null = null;
   private keyInterceptListener: ((sessionId: string, ev: KeyboardEvent) => boolean) | null = null;
   private scrollAwayListener: ((sessionId: string) => void) | null = null;
-  private pasteInterceptor: ((sessionId: string, text: string) => boolean) | null = null;
+  private pasteInterceptor: ((sessionId: string, text: string, meta?: { strippedMarkers: number; hadSpoofedPasteEnd: boolean }) => boolean) | null = null;
   private bellListener: ((sessionId: string) => void) | null = null;
   private marksChangeListener: ((sessionId: string, marks: CommandBlockMark[]) => void) | null = null;
+  private blocksChangeListener: ((sessionId: string, blocks: CommandBlockRecord[]) => void) | null = null;
   private sessionCwdGetter: ((sessionId: string) => string | undefined) | null = null;
+  private osc52ReadRequestListener: ((sessionId: string, selection: string) => void) | null = null;
+  private kittyGraphicsListener: ((sessionId: string, cmd: KittyGraphicsCommand) => void) | null = null;
+  private securityEventListener: ((sessionId: string, message: string) => void) | null = null;
+  private readonly linkHoverListeners = new Map<string, Set<(info: LinkHoverInfo | null) => void>>();
+  private readonly cursorMoveListeners = new Map<string, Set<(coords: CursorPixelCoords | null) => void>>();
 
   private currentCopyOnSelect = false;
   private currentTrimTrailing = true;
@@ -123,6 +160,10 @@ export class TerminalInstanceManager {
   private currentBellStyle: UserSettings['terminal']['bellStyle'] = 'visual';
   private currentReducedMotion = false;
   private currentFontSize = 13.5;
+  private currentKittyKeyboard = true;
+  private currentOsc52ReadPolicy: Osc52ReadPolicy = 'deny';
+  private currentOsc52WritePolicy: Osc52WritePolicy = 'focused-only';
+  private currentBlockDangerousQueries = true;
 
   constructor() {
     if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
@@ -149,10 +190,14 @@ export class TerminalInstanceManager {
     onRouteInput?: (sessionId: string, data: string) => void;
     onKeyIntercept?: (sessionId: string, ev: KeyboardEvent) => boolean;
     onScrollAway?: (sessionId: string) => void;
-    onPasteIntercept?: (sessionId: string, text: string) => boolean;
+    onPasteIntercept?: (sessionId: string, text: string, meta?: { strippedMarkers: number; hadSpoofedPasteEnd: boolean }) => boolean;
     onBell?: (sessionId: string) => void;
     onMarksChange?: (sessionId: string, marks: CommandBlockMark[]) => void;
+    onBlocksChange?: (sessionId: string, blocks: CommandBlockRecord[]) => void;
     getSessionCwd?: (sessionId: string) => string | undefined;
+    onOsc52ReadRequest?: (sessionId: string, selection: string) => void;
+    onKittyGraphicsCommand?: (sessionId: string, cmd: KittyGraphicsCommand) => void;
+    onSecurityEvent?: (sessionId: string, message: string) => void;
   }): void {
     this.engineChangeListener = listeners.onEngineChange ?? null;
     this.resizeListener = listeners.onResize ?? null;
@@ -164,7 +209,54 @@ export class TerminalInstanceManager {
     this.pasteInterceptor = listeners.onPasteIntercept ?? null;
     this.bellListener = listeners.onBell ?? null;
     this.marksChangeListener = listeners.onMarksChange ?? null;
+    this.blocksChangeListener = listeners.onBlocksChange ?? null;
     this.sessionCwdGetter = listeners.getSessionCwd ?? null;
+    this.osc52ReadRequestListener = listeners.onOsc52ReadRequest ?? null;
+    this.kittyGraphicsListener = listeners.onKittyGraphicsCommand ?? null;
+    this.securityEventListener = listeners.onSecurityEvent ?? null;
+  }
+
+  public subscribeLinkHover(sessionId: string, cb: (info: LinkHoverInfo | null) => void): () => void {
+    let set = this.linkHoverListeners.get(sessionId);
+    if (!set) {
+      set = new Set();
+      this.linkHoverListeners.set(sessionId, set);
+    }
+    set.add(cb);
+    return () => {
+      set?.delete(cb);
+      if (set && set.size === 0) {
+        this.linkHoverListeners.delete(sessionId);
+      }
+    };
+  }
+
+  private emitLinkHover(sessionId: string, info: LinkHoverInfo | null): void {
+    const listeners = this.linkHoverListeners.get(sessionId);
+    if (!listeners) return;
+    for (const cb of listeners) cb(info);
+  }
+
+  public subscribeCursorMove(sessionId: string, cb: (coords: CursorPixelCoords | null) => void): () => void {
+    let set = this.cursorMoveListeners.get(sessionId);
+    if (!set) {
+      set = new Set();
+      this.cursorMoveListeners.set(sessionId, set);
+    }
+    set.add(cb);
+    return () => {
+      set?.delete(cb);
+      if (set && set.size === 0) {
+        this.cursorMoveListeners.delete(sessionId);
+      }
+    };
+  }
+
+  private emitCursorMove(sessionId: string): void {
+    const listeners = this.cursorMoveListeners.get(sessionId);
+    if (!listeners || listeners.size === 0) return;
+    const coords = this.getCursorPixelPosition(sessionId);
+    for (const cb of listeners) cb(coords);
   }
 
   public estimateGridForContainer(
@@ -237,12 +329,37 @@ export class TerminalInstanceManager {
       rightClickSelectsWord: false,
       smoothScrollDuration: settings.reducedMotion || settings.performanceMode ? 0 : 90,
       rescaleOverlappingGlyphs: true,
+      // CWE-150: explicitly lock down dangerous XTWINOPS window title/icon readback & resize ops
+      windowOptions: {
+        getWinTitle: false,
+        getIconTitle: false,
+        setWinLines: false,
+        pushTitle: false,
+        popTitle: false,
+      },
       linkHandler: {
         activate: (event, text) => {
-          // OSC 8 explicit hyperlink — require Ctrl/Cmd click or direct click validated by safe allowlist
+          // OSC 8 explicit hyperlink — enforce scheme allowlist before opening externally
           if (event.ctrlKey || event.metaKey || event.button === 0) {
-            void window.termi.app.openExternal(text);
+            const check = validateSafeExternalUrl(text);
+            if (!check.ok) {
+              this.securityEventListener?.(sessionId, check.reason);
+              return;
+            }
+            void window.termi.app.openExternal(check.url);
           }
+        },
+        hover: (_event, text) => {
+          const desc = describeExternalLinkTarget(text);
+          this.emitLinkHover(sessionId, {
+            url: text,
+            summary: desc.summary,
+            ok: desc.ok,
+            reason: desc.reason,
+          });
+        },
+        leave: () => {
+          this.emitLinkHover(sessionId, null);
         },
       },
       ...(platform === 'win32' ? { windowsPty: { backend: 'conpty' as const } } : {}),
@@ -264,6 +381,111 @@ export class TerminalInstanceManager {
     terminal.unicode.activeVersion = '11';
 
     const disposables: Array<{ dispose(): void }> = [];
+
+    const kittyKeyboard = new KittyKeyboardState();
+
+    // 2026 Terminal Security Shield: OSC 52 split read/write policy
+    disposables.push(
+      terminal.parser.registerOscHandler(52, (data) => {
+        const parsed = parseOsc52Payload(data);
+        if (!parsed.ok) return true;
+        const decision = evaluateOsc52Policy(parsed.value, {
+          readPolicy: this.currentOsc52ReadPolicy,
+          writePolicy: this.currentOsc52WritePolicy,
+          windowFocused: document.hasFocus(),
+        });
+        if (decision.decision === 'allow' && parsed.value.operation === 'write') {
+          void window.termi.app.writeClipboard(parsed.value.decodedText ?? '', {
+            requireFocused: true,
+          });
+        } else if (decision.decision === 'ask' && parsed.value.operation === 'read') {
+          this.osc52ReadRequestListener?.(sessionId, parsed.value.selection);
+        } else if (decision.reason === 'osc52-read-denied') {
+          this.securityEventListener?.(sessionId, 'Blocked OSC 52 clipboard read request.');
+        } else if (decision.reason === 'osc52-write-requires-focus') {
+          this.securityEventListener?.(sessionId, 'Blocked unfocused OSC 52 clipboard write.');
+        }
+        return true;
+      })
+    );
+
+    // 2026 Terminal Security Shield: block dangerous XTWINOPS CSI 20/21/22/23 t queries
+    disposables.push(
+      terminal.parser.registerCsiHandler({ final: 't' }, (params) => {
+        if (!this.currentBlockDangerousQueries) return false;
+        const first = typeof params[0] === 'number' ? params[0] : 0;
+        if (isBlockedXtwinopsParam(first)) {
+          return true;
+        }
+        return false;
+      })
+    );
+
+    // 2026 Terminal Security Shield: block DECRQSS (`DCS $ q ... ST`) echo/query loops
+    disposables.push(
+      terminal.parser.registerDcsHandler({ intermediates: '$', final: 'q' }, () => {
+        if (this.currentBlockDangerousQueries) return true;
+        return false;
+      })
+    );
+
+    // Kitty Keyboard Protocol (`CSI > flags u`, `CSI < count u`, `CSI = flags ; mode u`, `CSI ? u`)
+    disposables.push(
+      terminal.parser.registerCsiHandler({ prefix: '>', final: 'u' }, (params) => {
+        if (!this.currentKittyKeyboard) return true;
+        const flags = typeof params[0] === 'number' ? params[0] : 0;
+        kittyKeyboard.push(flags);
+        return true;
+      })
+    );
+    disposables.push(
+      terminal.parser.registerCsiHandler({ prefix: '<', final: 'u' }, (params) => {
+        const count = typeof params[0] === 'number' ? params[0] : 1;
+        kittyKeyboard.pop(count);
+        return true;
+      })
+    );
+    disposables.push(
+      terminal.parser.registerCsiHandler({ prefix: '=', final: 'u' }, (params) => {
+        if (!this.currentKittyKeyboard) return true;
+        const flags = typeof params[0] === 'number' ? params[0] : 0;
+        const mode = typeof params[1] === 'number' ? params[1] : 1;
+        kittyKeyboard.set(flags, mode);
+        return true;
+      })
+    );
+    disposables.push(
+      terminal.parser.registerCsiHandler({ prefix: '?', final: 'u' }, () => {
+        if (!this.currentKittyKeyboard) return true;
+        const reply = `\x1b[?${kittyKeyboard.getFlags()}u`;
+        if (this.inputRouter) {
+          this.inputRouter(sessionId, reply);
+        } else {
+          void window.termi.pty.write(sessionId, reply);
+        }
+        return true;
+      })
+    );
+
+    // Kitty crash-safety resets: RIS (`ESC c`) and fresh shell prompt start (`OSC 133;A` / `OSC 633;A`)
+    disposables.push(
+      terminal.parser.registerEscHandler({ final: 'c' }, () => {
+        kittyKeyboard.onRis();
+        return false; // Non-consuming: let xterm.js perform RIS
+      })
+    );
+    disposables.push(
+      terminal.parser.registerOscHandler(133, (data) => {
+        kittyKeyboard.onOsc133Marker(data);
+        return false;
+      })
+    );
+    disposables.push(
+      terminal.parser.registerOscHandler(633, (data) => {
+        kittyKeyboard.onOsc133Marker(data);
+        return false;
+      })
+    );
 
     // Local file path Ctrl+Click link provider (e.g. src/app.ts:42:10 or C:\termi\README.md)
     disposables.push(
@@ -339,6 +561,12 @@ export class TerminalInstanceManager {
     );
 
     disposables.push(
+      terminal.onCursorMove(() => {
+        this.emitCursorMove(sessionId);
+      })
+    );
+
+    disposables.push(
       terminal.onBinary((data) => {
         if (this.inputRouter) {
           this.inputRouter(sessionId, data);
@@ -402,6 +630,35 @@ export class TerminalInstanceManager {
         return false;
       }
 
+      // Kitty Keyboard Protocol progressive enhancement encoding (CSI u)
+      if (this.currentKittyKeyboard && (ev.type === 'keydown' || ev.type === 'keyup')) {
+        const activeFlags = kittyKeyboard.getFlags();
+        if (activeFlags > 0 && (ev.type === 'keydown' || (activeFlags & KITTY_KEYBOARD_FLAGS.REPORT_EVENTS))) {
+          const encoded = encodeKittyKeyEvent(
+            {
+              key: ev.key,
+              code: ev.code,
+              shiftKey: ev.shiftKey,
+              altKey: ev.altKey,
+              ctrlKey: ev.ctrlKey,
+              metaKey: ev.metaKey,
+              repeat: ev.repeat,
+              type: ev.type,
+            },
+            activeFlags
+          );
+          if (encoded !== null) {
+            if (this.inputRouter) {
+              this.inputRouter(sessionId, encoded);
+            } else {
+              void window.termi.pty.write(sessionId, encoded);
+            }
+            ev.preventDefault();
+            return false;
+          }
+        }
+      }
+
       return true;
     });
 
@@ -431,6 +688,10 @@ export class TerminalInstanceManager {
       fitAddon,
       searchAddon,
       webglAddon: null,
+      wasmAdapter: null,
+      wasmRequested: false,
+      lastTheme: theme,
+      lastSettings: settings,
       imageAddon: null,
       imageAddonRequested: false,
       ligaturesAddon: null,
@@ -442,8 +703,39 @@ export class TerminalInstanceManager {
       lastRows: initialGrid?.rows ?? 30,
       fontSizeDelta: 0,
       commandMarks: [],
+      blockTracker: new CommandBlockTracker(sessionId),
+      kittyKeyboard,
+      syncOutputTimer: null,
       disposables,
     };
+
+    // DECSET 2026 (Synchronized Output) failsafe flush watchdog: if a TUI exits/crashes
+    // mid-frame without sending CSI ? 2026 l, unfreeze rendering after 1000ms.
+    disposables.push(
+      terminal.parser.registerCsiHandler({ prefix: '?', final: 'h' }, (params) => {
+        if (params.some((p) => p === 2026)) {
+          if (managed.syncOutputTimer) clearTimeout(managed.syncOutputTimer);
+          managed.syncOutputTimer = setTimeout(() => {
+            managed.syncOutputTimer = null;
+            if (this.instances.has(sessionId)) {
+              managed.terminal.refresh(0, Math.max(0, managed.terminal.rows - 1));
+            }
+          }, 1000);
+        }
+        return false; // Let xterm.js handle DECSET 2026 natively
+      })
+    );
+    disposables.push(
+      terminal.parser.registerCsiHandler({ prefix: '?', final: 'l' }, (params) => {
+        if (params.some((p) => p === 2026) && managed.syncOutputTimer) {
+          clearTimeout(managed.syncOutputTimer);
+          managed.syncOutputTimer = null;
+        }
+        // Reset Kitty keyboard stack cleanly when leaving alt-screen (CSI ? 1049/1047/47 l)
+        managed.kittyKeyboard.onAltScreenExit(params);
+        return false;
+      })
+    );
 
     this.instances.set(sessionId, managed);
     this.syncGlobalFlags(settings);
@@ -459,6 +751,12 @@ export class TerminalInstanceManager {
     return managed;
   }
 
+  public setHibernated(hibernated: boolean): void {
+    for (const managed of this.instances.values()) {
+      managed.wasmAdapter?.setHibernated(hibernated);
+    }
+  }
+
   private syncGlobalFlags(settings: UserSettings): void {
     this.currentCopyOnSelect = settings.terminal.copyOnSelect;
     this.currentTrimTrailing = settings.terminal.trimTrailingWhitespaceOnCopy;
@@ -466,6 +764,33 @@ export class TerminalInstanceManager {
     this.currentBellStyle = settings.terminal.bellStyle;
     this.currentReducedMotion = settings.reducedMotion;
     this.currentFontSize = settings.terminal.fontSize;
+    this.currentKittyKeyboard = settings.terminal.kittyKeyboardProtocol ?? true;
+    this.currentOsc52ReadPolicy = settings.terminal.osc52ReadPolicy ?? 'deny';
+    this.currentOsc52WritePolicy = settings.terminal.osc52WritePolicy ?? 'focused-only';
+    this.currentBlockDangerousQueries = settings.terminal.blockDangerousQueries ?? true;
+  }
+
+  public getKittyKeyboardFlags(sessionId: string): number {
+    return this.instances.get(sessionId)?.kittyKeyboard.getFlags() ?? 0;
+  }
+
+  public sendOsc52ReadResponse(sessionId: string, selection: string, text: string): void {
+    const safeSel = /^[cps0-7]{1,4}$/.test(selection) ? selection : 'c';
+    const b64 = encodeUtf8ToBase64(text);
+    const payload = `\x1b]52;${safeSel};${b64}\x07`;
+    if (this.inputRouter) {
+      this.inputRouter(sessionId, payload);
+    } else {
+      void window.termi.pty.write(sessionId, payload);
+    }
+  }
+
+  public inspectKittyGraphicsApc(sessionId: string, rawApcBody: string): KittyGraphicsCommand | null {
+    const cmd = parseKittyGraphicsApc(rawApcBody);
+    if (cmd) {
+      this.kittyGraphicsListener?.(sessionId, cmd);
+    }
+    return cmd;
   }
 
   private formatSelectionText(raw: string): string {
@@ -528,6 +853,8 @@ export class TerminalInstanceManager {
       const ov = managed.profileId ? settings.profileOverrides?.[managed.profileId] : undefined;
       const wantSixel = settings.terminal.sixelImages !== false && !settings.performanceMode;
       const wantLigatures = (ov?.fontLigatures ?? settings.terminal.fontLigatures) && !settings.performanceMode;
+      managed.lastTheme = theme;
+      managed.lastSettings = settings;
       this.syncOptionalAddons(managed, wantSixel, wantLigatures);
       const effectivePref = settings.performanceMode ? 'dom' : settings.terminal.rendererPreference;
       this.configureRendererEngine(managed, effectivePref);
@@ -615,6 +942,81 @@ export class TerminalInstanceManager {
     managed: ManagedTerminal,
     preference: UserSettings['terminal']['rendererPreference']
   ): void {
+    // Clean up WASM adapter if switching away from 'wasm'
+    if (preference !== 'wasm') {
+      managed.wasmRequested = false;
+      if (managed.wasmAdapter) {
+        managed.wasmAdapter.dispose();
+        managed.wasmAdapter = null;
+        if (managed.terminal.element) {
+          managed.terminal.element.style.display = '';
+        }
+      }
+    }
+
+    if (preference === 'wasm') {
+      managed.wasmRequested = true;
+      if (managed.wasmAdapter) {
+        managed.engine = 'wasm';
+        this.engineChangeListener?.(managed.sessionId, 'wasm');
+        return;
+      }
+      if (!managed.lastTheme || !managed.lastSettings) return;
+      // Ensure xterm stays hidden while Ghostty WASM renders cleanly on top
+      void ensureGhosttyWasmLoaded().then((ok) => {
+        if (!managed.wasmRequested || !this.instances.has(managed.sessionId)) return;
+        if (managed.wasmAdapter) return;
+        if (!ok || !managed.lastTheme || !managed.lastSettings) {
+          this.configureRendererEngine(managed, 'webgl');
+          return;
+        }
+        try {
+          const adapter = new GhosttyWasmEngineAdapter({
+            theme: managed.lastTheme,
+            settings: managed.lastSettings,
+            cols: managed.lastCols || 80,
+            rows: managed.lastRows || 24,
+            onData: (d) => this.inputRouter?.(managed.sessionId, d),
+            onResize: (cols, rows) => {
+              if (cols >= 10 && rows >= 4 && (cols !== managed.lastCols || rows !== managed.lastRows)) {
+                managed.lastCols = cols;
+                managed.lastRows = rows;
+                void window.termi.pty.resize(managed.sessionId, cols, rows);
+                this.resizeListener?.(managed.sessionId, cols, rows);
+              }
+            },
+          });
+          if (managed.webglAddon) {
+            try {
+              managed.webglAddon.dispose();
+            } catch {}
+            managed.webglAddon = null;
+          }
+          if (managed.terminal.element) {
+            managed.terminal.element.style.display = 'none';
+          }
+          adapter.open(managed.hostRoot);
+          // Replay current scrollback lines into newly attached Ghostty WASM engine
+          const existingText = this.getBufferText(managed.sessionId, 120);
+          if (existingText.trim()) {
+            adapter.write(existingText.replace(/\n/g, '\r\n'));
+          }
+          managed.wasmAdapter = adapter;
+          managed.engine = 'wasm';
+          this.engineChangeListener?.(managed.sessionId, 'wasm');
+          adapter.fit();
+          adapter.focus();
+        } catch (err) {
+          console.warn('[Termi WASM VT] adapter mount failed; falling back to WebGL2:', err);
+          if (managed.terminal.element) {
+            managed.terminal.element.style.display = '';
+          }
+          this.configureRendererEngine(managed, 'webgl');
+        }
+      });
+      return;
+    }
+
     const wantWebgl = preference !== 'dom';
 
     if (!wantWebgl) {
@@ -669,6 +1071,13 @@ export class TerminalInstanceManager {
       this.pendingOutput.set(sessionId, queue);
       return;
     }
+    if (managed.wasmAdapter) {
+      managed.wasmAdapter.write(data);
+      const byteLength =
+        data instanceof Uint8Array ? data.byteLength : textEncoder.encode(data).byteLength;
+      void window.termi.pty.ack(managed.sessionId, byteLength);
+      return;
+    }
     this.writeToManaged(managed, data);
   }
 
@@ -698,10 +1107,18 @@ export class TerminalInstanceManager {
     });
   }
 
+  public recordCommandLine(sessionId: string, commandLine: string, cwd?: string): void {
+    const managed = this.instances.get(sessionId);
+    if (!managed) return;
+    managed.blockTracker.onCommandLine(commandLine, { cwd });
+    this.blocksChangeListener?.(sessionId, managed.blockTracker.getBlocks());
+  }
+
   public recordCommandMark(
     sessionId: string,
     marker: 'A' | 'B' | 'C' | 'D',
-    exitCode?: number | null
+    exitCode?: number | null,
+    cwd?: string
   ): void {
     const managed = this.instances.get(sessionId);
     if (!managed) return;
@@ -709,6 +1126,8 @@ export class TerminalInstanceManager {
     const absLine = buf.baseY + buf.cursorY;
 
     if (marker === 'A') {
+      // Belt-and-suspenders crash-safety reset on fresh shell prompt return
+      managed.kittyKeyboard.onOsc133Marker('A');
       const last = managed.commandMarks[managed.commandMarks.length - 1];
       if (!last || last.line !== absLine) {
         managed.commandMarks.push({
@@ -734,7 +1153,66 @@ export class TerminalInstanceManager {
       }
     }
 
+    const updatedBlock = managed.blockTracker.onOsc133Marker(marker, {
+      absLine,
+      exitCode,
+      cwd: cwd ?? this.sessionCwdGetter?.(sessionId),
+    });
+    if (marker === 'D' && updatedBlock && updatedBlock.commandStartLine !== undefined) {
+      const startRow = updatedBlock.commandStartLine + 1;
+      const endRow = updatedBlock.endLine ?? absLine;
+      const lines: string[] = [];
+      for (let i = startRow; i < endRow; i++) {
+        const l = buf.getLine(i);
+        if (l) lines.push(l.translateToString(true));
+      }
+      if (lines.length > 0) {
+        managed.blockTracker.attachOutput(updatedBlock.id, lines.join('\n'));
+      }
+    }
+
     this.marksChangeListener?.(sessionId, [...managed.commandMarks]);
+    this.blocksChangeListener?.(sessionId, managed.blockTracker.getBlocks());
+  }
+
+  public getCommandBlocks(sessionId: string): CommandBlockRecord[] {
+    return this.instances.get(sessionId)?.blockTracker.getBlocks() ?? [];
+  }
+
+  public toggleCommandBlockPin(sessionId: string, blockId: string): void {
+    const managed = this.instances.get(sessionId);
+    if (!managed) return;
+    managed.blockTracker.togglePin(blockId);
+    this.blocksChangeListener?.(sessionId, managed.blockTracker.getBlocks());
+  }
+
+  public toggleCommandBlockCollapse(sessionId: string, blockId: string): void {
+    const managed = this.instances.get(sessionId);
+    if (!managed) return;
+    managed.blockTracker.toggleCollapse(blockId);
+    this.blocksChangeListener?.(sessionId, managed.blockTracker.getBlocks());
+  }
+
+  public scrollToCommandBlock(sessionId: string, blockId: string): void {
+    const managed = this.instances.get(sessionId);
+    if (!managed) return;
+    const block = managed.blockTracker.getBlocks().find((b) => b.id === blockId);
+    if (!block) return;
+    managed.terminal.scrollToLine(Math.max(0, block.startLine));
+  }
+
+  public getRecentPlainTail(sessionId: string, maxChars = 600): string {
+    const managed = this.instances.get(sessionId);
+    if (!managed) return '';
+    const buf = managed.terminal.buffer.active;
+    const endRow = Math.min(buf.length - 1, buf.baseY + buf.cursorY + 2);
+    const startRow = Math.max(0, endRow - 18);
+    const lines: string[] = [];
+    for (let i = startRow; i <= endRow; i++) {
+      const l = buf.getLine(i);
+      if (l) lines.push(l.translateToString(true));
+    }
+    return lines.join('\n').slice(-maxChars);
   }
 
   public getCommandMarks(sessionId: string): CommandBlockMark[] {
@@ -814,7 +1292,17 @@ export class TerminalInstanceManager {
       return null;
     }
     try {
-      if (managed.webglAddon && managed.engine === 'webgl') {
+      if (managed.wasmAdapter && managed.engine === 'wasm') {
+        const res = managed.wasmAdapter.fit();
+        if (res && res.cols >= 10 && res.rows >= 4 && (res.cols !== managed.lastCols || res.rows !== managed.lastRows)) {
+          managed.lastCols = res.cols;
+          managed.lastRows = res.rows;
+          void window.termi.pty.resize(sessionId, res.cols, res.rows);
+          this.resizeListener?.(sessionId, res.cols, res.rows);
+        }
+        return res;
+      }
+      if (managed.webglAddon && managed.engine === 'webgl' && !managed.wasmRequested) {
         const curDpr = window.devicePixelRatio || 1;
         const canvases = managed.hostRoot.querySelectorAll('canvas');
         let dprMismatch = Math.abs(curDpr - managed.lastDpr) > 0.05;
@@ -857,6 +1345,10 @@ export class TerminalInstanceManager {
 
   public focus(sessionId: string): void {
     const managed = this.instances.get(sessionId);
+    if (managed?.wasmAdapter && managed.engine === 'wasm') {
+      managed.wasmAdapter.focus();
+      return;
+    }
     if (managed && managed.terminal.element) {
       managed.terminal.focus();
     }
@@ -865,6 +1357,7 @@ export class TerminalInstanceManager {
   public clear(sessionId: string): void {
     const managed = this.instances.get(sessionId);
     if (!managed) return;
+    managed.wasmAdapter?.clear();
     managed.terminal.clear();
     managed.commandMarks = [];
     this.marksChangeListener?.(sessionId, []);
@@ -903,10 +1396,23 @@ export class TerminalInstanceManager {
   public pasteText(sessionId: string, text: string, bypassGuard = false): void {
     const managed = this.instances.get(sessionId);
     if (!managed || !text) return;
-    if (!bypassGuard && this.pasteInterceptor && this.pasteInterceptor(sessionId, text)) {
+    // Always strip spoofed Bracketed Paste end markers & unsafe C0/C1 control chars first (CWE-150)
+    const { sanitized, strippedMarkers, hadSpoofedPasteEnd } = sanitizeBracketedPasteText(text);
+    if (!sanitized) return;
+    if (
+      !bypassGuard &&
+      this.pasteInterceptor &&
+      this.pasteInterceptor(sessionId, sanitized, { strippedMarkers, hadSpoofedPasteEnd })
+    ) {
       return;
     }
-    managed.terminal.paste(text);
+    if (strippedMarkers > 0 && !bypassGuard) {
+      this.securityEventListener?.(
+        sessionId,
+        `Stripped ${strippedMarkers} spoofed bracketed-paste escape marker(s).`
+      );
+    }
+    managed.terminal.paste(sanitized);
   }
 
   public findNext(
@@ -986,6 +1492,9 @@ export class TerminalInstanceManager {
       t.options.smoothScrollDuration = settings.reducedMotion || settings.performanceMode ? 0 : 90;
 
       if (t.element) {
+        managed.lastTheme = effTheme;
+        managed.lastSettings = settings;
+        managed.wasmAdapter?.applyTheme(effTheme, settings);
         const wantSixel = settings.terminal.sixelImages !== false && !settings.performanceMode;
         const wantLigatures = (ov?.fontLigatures ?? settings.terminal.fontLigatures) && !settings.performanceMode;
         this.syncOptionalAddons(managed, wantSixel, wantLigatures);
@@ -1136,6 +1645,12 @@ export class TerminalInstanceManager {
     this.pendingOutput.delete(sessionId);
     const managed = this.instances.get(sessionId);
     if (!managed) return;
+    if (managed.syncOutputTimer) {
+      clearTimeout(managed.syncOutputTimer);
+      managed.syncOutputTimer = null;
+    }
+    this.linkHoverListeners.delete(sessionId);
+    this.cursorMoveListeners.delete(sessionId);
     for (const d of managed.disposables) {
       try {
         d.dispose();

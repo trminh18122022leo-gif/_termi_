@@ -7,12 +7,15 @@ import { EnvironmentManagerService } from './devtools/environment-manager.js';
 import { WorkspaceInspectorService } from './devtools/workspace-inspector.js';
 import { WorkflowEngineService } from './workflows/workflow-engine.js';
 import { SshManagerService } from './identity/ssh-manager.js';
+import { SftpService } from './identity/sftp-service.js';
 import { GpgManagerService } from './identity/gpg-manager.js';
 import { GitCenterService } from './identity/git-center.js';
 import { AiHubService } from './ai/ai-hub.js';
 import { McpManagerService } from './ai/mcp-manager.js';
 import { RemoteAiProviderService, type SecretProtectorAdapter } from './ai/remote-ai-provider.js';
 import { SkillsPluginsService } from './ai/skills-plugins.js';
+import { CommunityPackManager } from './ai/pack-manager.js';
+import { WasmPluginHost } from './ai/wasm-plugin-host.js';
 
 export * from './execution/types.js';
 export * from './execution/policy-engine.js';
@@ -23,12 +26,17 @@ export * from './devtools/environment-manager.js';
 export * from './devtools/workspace-inspector.js';
 export * from './workflows/workflow-engine.js';
 export * from './identity/ssh-manager.js';
+export * from './identity/sftp-service.js';
 export * from './identity/gpg-manager.js';
 export * from './identity/git-center.js';
 export * from './ai/ai-hub.js';
 export * from './ai/mcp-manager.js';
 export * from './ai/remote-ai-provider.js';
 export * from './ai/skills-plugins.js';
+export * from './ai/pack-manager.js';
+export * from './ai/builtin-wasm-plugins.js';
+export * from './ai/wasm-plugin-host.js';
+export * from './security/kitty-file-guard.js';
 
 export interface TermiEcosystemServices {
   policy: ExecutionPolicyEngine;
@@ -39,12 +47,15 @@ export interface TermiEcosystemServices {
   workspace: WorkspaceInspectorService;
   workflows: WorkflowEngineService;
   ssh: SshManagerService;
+  sftp: SftpService;
   gpg: GpgManagerService;
   git: GitCenterService;
   aiHub: AiHubService;
   mcp: McpManagerService;
   remoteAi: RemoteAiProviderService;
   skillsPlugins: SkillsPluginsService;
+  packs: CommunityPackManager;
+  wasmPlugins: WasmPluginHost;
 }
 
 const DEFAULT_UNAVAILABLE_SECRET_PROTECTOR: SecretProtectorAdapter = {
@@ -78,6 +89,7 @@ export function createTermiEcosystemServices(
     workspace: new WorkspaceInspectorService(runner),
     workflows: new WorkflowEngineService(policy, runner, storageDir),
     ssh: new SshManagerService(policy, runner),
+    sftp: new SftpService(policy, runner),
     gpg: new GpgManagerService(runner),
     git: new GitCenterService(policy, runner),
     aiHub: new AiHubService(
@@ -90,5 +102,11 @@ export function createTermiEcosystemServices(
       storageDir ? path.join(storageDir, 'remote-ai-provider.json') : undefined
     ),
     skillsPlugins: new SkillsPluginsService(),
+    packs: new CommunityPackManager(
+      storageDir ? path.join(storageDir, 'community-packs.json') : undefined
+    ),
+    wasmPlugins: new WasmPluginHost(
+      storageDir ? path.join(storageDir, 'wasm-plugins.json') : undefined
+    ),
   };
 }

@@ -326,4 +326,86 @@ export class GitCenterService {
 
     return { ok: true };
   }
+
+  /**
+   * Read-only unified diff inspection for the Multi-Agent AI Cockpit Review Drawer.
+   * Strictly bounded to 120 KB and validates optional relative `filePath`.
+   */
+  public async getUnifiedDiff(
+    cwd: string,
+    filePath?: string
+  ): Promise<{
+    ok: boolean;
+    repoRoot: string | null;
+    diffText: string;
+    truncated: boolean;
+    files: Array<{ code: string; filePath: string }>;
+  }> {
+    const resolved = path.resolve(cwd);
+    const rootRes = await this.runner.run({
+      id: `git_diff_root_${Date.now()}`,
+      source: 'app-generated',
+      action: 'git-rev-parse',
+      executable: 'git',
+      args: ['rev-parse', '--show-toplevel'],
+      cwd: resolved,
+      timeoutMs: 3000,
+      readOnly: true,
+    });
+    if (!rootRes.ok) {
+      return { ok: false, repoRoot: null, diffText: '', truncated: false, files: [] };
+    }
+    const repoRoot = rootRes.stdout.trim();
+
+    let cleanFile: string | undefined;
+    if (filePath && filePath.trim()) {
+      const f = filePath.trim();
+      if (f.startsWith('-') || f.includes('..') || /[\r\n\0]/.test(f)) {
+        return { ok: false, repoRoot, diffText: 'Invalid file path.', truncated: false, files: [] };
+      }
+      cleanFile = f;
+    }
+
+    const [statusRes, diffRes] = await Promise.all([
+      this.runner.run({
+        id: 'git_diff_status',
+        source: 'app-generated',
+        action: 'git-status',
+        executable: 'git',
+        args: ['status', '--porcelain'],
+        cwd: repoRoot,
+        timeoutMs: 3000,
+        readOnly: true,
+      }),
+      this.runner.run({
+        id: 'git_diff_full',
+        source: 'app-generated',
+        action: 'git-diff',
+        executable: 'git',
+        args: cleanFile ? ['diff', '--no-color', '--', cleanFile] : ['diff', '--no-color'],
+        cwd: repoRoot,
+        timeoutMs: 5000,
+        readOnly: true,
+      }),
+    ]);
+
+    const files = statusRes.ok
+      ? statusRes.stdout
+          .split(/\r?\n/)
+          .filter((l) => l.length >= 4)
+          .slice(0, 80)
+          .map((l) => ({ code: l.slice(0, 2).trim() || 'M', filePath: l.slice(3).trim() }))
+      : [];
+
+    const maxChars = 120 * 1024;
+    const rawDiff = diffRes.ok ? diffRes.stdout : '';
+    const truncated = rawDiff.length > maxChars;
+    return {
+      ok: true,
+      repoRoot,
+      diffText: truncated ? rawDiff.slice(0, maxChars) : rawDiff,
+      truncated,
+      files,
+    };
+  }
 }

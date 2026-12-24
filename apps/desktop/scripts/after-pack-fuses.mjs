@@ -1,5 +1,7 @@
 import path from 'node:path';
+import fs from 'node:fs';
 import { flipFuses, FuseVersion, FuseV1Options } from '@electron/fuses';
+import { syncConptyToDir } from '../../../scripts/sync-conpty.mjs';
 
 /**
  * electron-builder afterPack hook.
@@ -19,6 +21,31 @@ export default async function afterPack(context) {
   }
 
   console.log(`[termi:fuses] Flipping security fuses on ${executablePath}`);
+
+  if (electronPlatformName === 'win32') {
+    const bundledConpty = path.join(appOutDir, 'resources', 'conpty');
+    const archDir = context.arch === 3 ? 'win32-arm64' : 'win32-x64';
+    const unpackedConpty = path.join(
+      appOutDir,
+      'resources',
+      'app.asar.unpacked',
+      'node_modules',
+      'node-pty',
+      'prebuilds',
+      archDir,
+      'conpty'
+    );
+    if (
+      fs.existsSync(path.join(bundledConpty, 'conpty.dll')) &&
+      fs.existsSync(path.join(bundledConpty, 'OpenConsole.exe')) &&
+      fs.existsSync(unpackedConpty)
+    ) {
+      const syncRes = syncConptyToDir(bundledConpty, unpackedConpty, { copyVersionJson: true });
+      console.log(
+        `[termi:conpty] Synced bundled ConPTY ${syncRes.version ?? ''} into packaged node-pty (${syncRes.synced.join(', ') || 'up-to-date'}).`
+      );
+    }
+  }
 
   await flipFuses(executablePath, {
     version: FuseVersion.V1,

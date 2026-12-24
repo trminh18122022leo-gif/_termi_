@@ -6,11 +6,13 @@ import {
   resolveEffectiveKeybindings,
 } from '@termi/shared';
 import { useTermiStore } from './store/useTermiStore.js';
+import { terminalManager } from './terminal/TerminalInstanceManager.js';
 import { TitleBar } from './components/TitleBar.js';
 import { Sidebar } from './components/Sidebar.js';
 import { SplitPaneContainer } from './components/SplitPaneContainer.js';
 import { StatusBar } from './components/StatusBar.js';
-import { MultiLinePasteModal } from './components/MultiLinePasteModal.js';
+import { MultiLinePasteModal, Osc52ReadModal } from './components/MultiLinePasteModal.js';
+import { AmbientBackdrop } from './components/AmbientBackdrop.js';
 import { ErrorBoundary } from './components/ErrorBoundary.js';
 
 const CommandPalette = lazy(() =>
@@ -72,6 +74,32 @@ export const App: React.FC = () => {
         'xterm-helper-textarea'
       );
       if (inFormField && !isXtermTextarea) return;
+
+      // Fallback paste shortcut when terminal is active but xterm textarea lost focus
+      if (
+        !e.defaultPrevented &&
+        !isMac &&
+        e.ctrlKey &&
+        e.shiftKey &&
+        !e.altKey &&
+        !e.metaKey &&
+        e.key.toLowerCase() === 'v' &&
+        !isXtermTextarea &&
+        state.activeView === 'terminal' &&
+        !state.settingsOpen &&
+        !state.settingsJsonOpen &&
+        !state.commandPaletteOpen &&
+        !state.tabSwitcherOpen &&
+        !state.pendingMultiLinePaste &&
+        !state.pendingOsc52Read
+      ) {
+        const activeSess = state.getActiveSession();
+        if (activeSess) {
+          e.preventDefault();
+          void terminalManager.pasteClipboard(activeSess.sessionId);
+          return;
+        }
+      }
 
       // Also support legacy Ctrl+K / Cmd+K alias for Command Palette
       const mod = isMac ? e.metaKey : e.ctrlKey;
@@ -217,19 +245,27 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [appInfo?.platform]);
 
+  const zenMode = Boolean(settings.ambient?.zenMode);
+  const hideChrome = settings.focusMode || zenMode;
+
   return (
     <div className="termi-shell" data-testid="termi-app" data-initialized={String(initialized)}>
-      {!settings.focusMode && <TitleBar />}
+      {!hideChrome && <TitleBar />}
 
-      {settings.focusMode && (
+      {hideChrome && (
         <button
           type="button"
           className="termi-focus-exit-pill"
           data-testid="btn-exit-focus-mode"
-          onClick={() => void updateSettings({ focusMode: false })}
+          onClick={() =>
+            void updateSettings({
+              ...(settings.focusMode ? { focusMode: false } : {}),
+              ...(zenMode ? { ambient: { zenMode: false } } : {}),
+            })
+          }
         >
           <Minimize2 size={12} />
-          <span>Exit Focus Mode</span>
+          <span>{zenMode ? 'Exit Zen Mode' : 'Exit Focus Mode'}</span>
           <span className="termi-kbd">Ctrl+Shift+Z</span>
         </button>
       )}
@@ -242,7 +278,8 @@ export const App: React.FC = () => {
 
       <div className="termi-body">
         <Sidebar />
-        <main className="termi-viewport" aria-label="Terminal Workspace">
+        <main className="termi-viewport" aria-label="Terminal Workspace" style={{ position: 'relative' }}>
+          <AmbientBackdrop />
           {tabs.map((tab) => {
             const isVisible = activeView === 'terminal' && tab.id === activeTabId;
             return (
@@ -286,6 +323,7 @@ export const App: React.FC = () => {
 
       <StatusBar />
       <MultiLinePasteModal />
+      <Osc52ReadModal />
       {commandPaletteOpen && (
         <ErrorBoundary
           scopeLabel="Command Palette"

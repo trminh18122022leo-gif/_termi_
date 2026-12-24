@@ -3,14 +3,15 @@ import {
   BookOpen,
   Bot,
   Eye,
+  Loader2,
   Moon,
   Plus,
   Settings,
-  SlidersHorizontal,
   Sun,
   Terminal,
   Workflow,
   Wrench,
+  X,
 } from 'lucide-react';
 import { useTermiStore, type TermiStoreState } from '../store/useTermiStore.js';
 import { collectLeafPanes } from '../terminal/paneTree.js';
@@ -29,10 +30,14 @@ export const Sidebar: React.FC = () => {
   const sessions = useTermiStore((s) => s.sessions);
   const profiles = useTermiStore((s) => s.profiles);
   const settings = useTermiStore((s) => s.settings);
+  const tabAttention = useTermiStore((s) => s.tabAttention);
+  const agentSessions = useTermiStore((s) => s.agentSessions);
   const activeView = useTermiStore((s) => s.activeView);
   const activeTheme = useTermiStore((s) => s.getActiveTheme());
 
   const focusPane = useTermiStore((s) => s.focusPane);
+  const setActiveTab = useTermiStore((s) => s.setActiveTab);
+  const closeTab = useTermiStore((s) => s.closeTab);
   const createTab = useTermiStore((s) => s.createTab);
   const updateSettings = useTermiStore((s) => s.updateSettings);
   const setSettingsOpen = useTermiStore((s) => s.setSettingsOpen);
@@ -47,7 +52,8 @@ export const Sidebar: React.FC = () => {
     { id: 'ai-hub', label: t.nav.aiHub, icon: <Bot size={14} /> },
   ];
 
-  const collapsed = settings.sidebarCollapsed || settings.focusMode;
+  const collapsed = settings.sidebarCollapsed || settings.focusMode || Boolean(settings.ambient?.zenMode);
+  const isVerticalTabs = settings.ambient?.tabLayout === 'vertical';
 
   const toggleLightDark = () => {
     if (activeTheme.appearance === 'dark') {
@@ -91,6 +97,86 @@ export const Sidebar: React.FC = () => {
             ))}
           </nav>
         </div>
+
+        {isVerticalTabs && (
+          <div data-testid="vertical-tab-list">
+            <div className="termi-sidebar-section-label">
+              <span>Tabs ({tabs.length})</span>
+              <button
+                type="button"
+                className="termi-icon-btn"
+                style={{ width: 18, height: 18 }}
+                title="New Tab"
+                onClick={() => void createTab()}
+              >
+                <Plus size={12} />
+              </button>
+            </div>
+            <div className="termi-sidebar-list">
+              {tabs.map((tab) => {
+                const isSelected = tab.id === activeTabId;
+                const leaves = collectLeafPanes(tab.root);
+                const isRunning = leaves.some((l) => sessions[l.sessionId]?.promptState === 'executing');
+                const hasError = leaves.some((l) => {
+                  const code = sessions[l.sessionId]?.exitCode;
+                  return code !== null && code !== undefined && code !== 0;
+                });
+                const needsAttention = Boolean(tabAttention[tab.id]);
+                return (
+                  <div
+                    key={tab.id}
+                    className={`termi-sidebar-item termi-vtab-row ${isSelected ? 'is-active' : ''}`}
+                    data-testid={`vtab-${tab.id}`}
+                    style={tab.tabColor ? { borderLeft: `3px solid ${tab.tabColor}` } : undefined}
+                    onClick={() => setActiveTab(tab.id)}
+                    role="tab"
+                    aria-selected={isSelected}
+                  >
+                    {isRunning ? (
+                      <Loader2 size={12} className="termi-act-icon-spin" style={{ color: 'var(--termi-accent)', flexShrink: 0 }} />
+                    ) : (
+                      <span
+                        className={`termi-tab-dot ${needsAttention ? 'is-attention' : hasError ? 'is-error' : ''}`}
+                        data-testid={needsAttention ? 'tab-attention-dot' : undefined}
+                      />
+                    )}
+                    <span className="termi-sidebar-item-title" style={{ flex: 1 }}>
+                      {tab.title}
+                    </span>
+                    {leaves.some((l) => agentSessions[l.sessionId]) && (
+                      <span
+                        className={`termi-badge ${
+                          leaves.some((l) => agentSessions[l.sessionId]?.state === 'waiting-approval')
+                            ? 'is-warning'
+                            : leaves.some((l) => agentSessions[l.sessionId]?.state === 'error')
+                              ? 'is-error'
+                              : leaves.some((l) => agentSessions[l.sessionId]?.state === 'completed')
+                                ? 'is-success'
+                                : ''
+                        }`}
+                        style={{ fontSize: 9, padding: '1px 4px' }}
+                      >
+                        AI
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      className="termi-icon-btn"
+                      style={{ width: 18, height: 18 }}
+                      aria-label={`Close ${tab.title}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void closeTab(tab.id);
+                      }}
+                    >
+                      <X size={11} />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <div>
           <div className="termi-sidebar-section-label">
@@ -182,16 +268,6 @@ export const Sidebar: React.FC = () => {
           onClick={toggleLightDark}
         >
           {activeTheme.appearance === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
-        </button>
-
-        <button
-          type="button"
-          className="termi-icon-btn"
-          title="Appearance & Themes"
-          aria-label="Appearance Settings"
-          onClick={() => setSettingsOpen(true, 'appearance')}
-        >
-          <SlidersHorizontal size={14} />
         </button>
 
         <button

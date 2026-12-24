@@ -332,7 +332,10 @@ export function verifyAndParseSignedSpecBundle(
   return { ok: true, bundle: validated.data, sha256: actualHex };
 }
 
-export function validateSpecSyncUrl(rawUrl: string): { ok: true; url: URL } | { ok: false; error: string } {
+export function validateSpecSyncUrl(
+  rawUrl: string,
+  options?: { allowLoopbackHttp?: boolean }
+): { ok: true; url: URL } | { ok: false; error: string } {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl.trim());
@@ -343,12 +346,13 @@ export function validateSpecSyncUrl(rawUrl: string): { ok: true; url: URL } | { 
   if (parsed.protocol === 'https:') {
     return { ok: true, url: parsed };
   }
-  if (parsed.protocol === 'http:' && isLoopback) {
+  const allowLoopback = options?.allowLoopbackHttp ?? true;
+  if (parsed.protocol === 'http:' && isLoopback && allowLoopback) {
     return { ok: true, url: parsed };
   }
   return {
     ok: false,
-    error: 'Spec bundle sync requires HTTPS (loopback HTTP allowed only for local testing).',
+    error: 'Spec bundle sync requires HTTPS.',
   };
 }
 
@@ -578,6 +582,7 @@ export class DynamicLocalSpecProvider implements CompletionProvider {
     url: string;
     expectedSha256: string;
     timeoutMs?: number;
+    allowLoopbackHttp?: boolean;
   }): Promise<{
     ok: boolean;
     bundleName?: string;
@@ -586,7 +591,9 @@ export class DynamicLocalSpecProvider implements CompletionProvider {
     sha256?: string;
     error?: string;
   }> {
-    const urlCheck = validateSpecSyncUrl(options.url);
+    const urlCheck = validateSpecSyncUrl(options.url, {
+      allowLoopbackHttp: options.allowLoopbackHttp ?? true,
+    });
     if (!urlCheck.ok) {
       return { ok: false, error: urlCheck.error };
     }

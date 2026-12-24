@@ -1,3 +1,5 @@
+import type { SshSessionContext } from './resilient-session.js';
+
 export type ShellKind =
   | 'pwsh'
   | 'powershell'
@@ -12,7 +14,7 @@ export type ShellKind =
 
 export type PlatformKind = 'win32' | 'darwin' | 'linux';
 
-export type RendererEngine = 'webgl' | 'dom';
+export type RendererEngine = 'webgl' | 'wasm' | 'dom';
 
 export type TerminalCursorStyle = 'bar' | 'block' | 'underline';
 
@@ -60,6 +62,7 @@ export interface ProfileOverride {
   opacity?: number;
   bellStyle?: BellStyle;
   retroEffect?: boolean;
+  terminalMode?: 'stream' | 'blocks';
   backgroundImage?: ProfileBackgroundImage | null;
 }
 
@@ -98,6 +101,7 @@ export interface TerminalSessionInfo {
   isSecretInput: boolean;
   shellIntegrationActive: boolean;
   progress?: TerminalProgressState;
+  sshContext?: SshSessionContext;
 }
 
 export type PaneNode =

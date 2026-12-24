@@ -1,4 +1,5 @@
 import { TermiTheme, TermiThemeSchema } from './schema.js';
+import { generateOklchTheme } from './color-engine.js';
 
 export const GRAPHITE_GLASS_THEME: TermiTheme = TermiThemeSchema.parse({
   schemaVersion: 1,
@@ -205,7 +206,7 @@ export const TOKYO_NIGHT_THEME: TermiTheme = TermiThemeSchema.parse({
     glassSurface: '#2F3549',
     border: '#414868',
     subtleBorder: '#2F3549',
-    textPrimary: '#C0CAF5',
+    textPrimary: '#C4CEF7',
     textSecondary: '#A9B1D6',
     textMuted: '#737AA2',
     accent: '#7AA2F7',
@@ -217,11 +218,11 @@ export const TOKYO_NIGHT_THEME: TermiTheme = TermiThemeSchema.parse({
   },
   terminal: {
     background: '#1A1B26',
-    foreground: '#C0CAF5',
-    cursor: '#C0CAF5',
+    foreground: '#C4CEF7',
+    cursor: '#C4CEF7',
     cursorAccent: '#1A1B26',
     selectionBackground: '#33467C88',
-    selectionForeground: '#C0CAF5',
+    selectionForeground: '#C4CEF7',
     ansi: {
       black: '#15161E',
       red: '#F7768E',
@@ -434,6 +435,160 @@ export const HIGH_CONTRAST_THEME: TermiTheme = TermiThemeSchema.parse({
   },
 });
 
+export const CATPPUCCIN_MOCHA_THEME: TermiTheme = generateOklchTheme({
+  id: 'catppuccin-mocha',
+  name: 'Catppuccin Mocha',
+  author: 'Termi (inspired by Catppuccin)',
+  description: 'Soothing pastel dark theme inspired by Catppuccin Mocha.',
+  appearance: 'dark',
+  baseBgHex: '#1E1E2E',
+  textHex: '#CDD6F4',
+  accentHex: '#89B4FA',
+  builtIn: true,
+});
+
+export const CATPPUCCIN_LATTE_THEME: TermiTheme = generateOklchTheme({
+  id: 'catppuccin-latte',
+  name: 'Catppuccin Latte',
+  author: 'Termi (inspired by Catppuccin)',
+  description: 'Warm, crisp light theme inspired by Catppuccin Latte.',
+  appearance: 'light',
+  baseBgHex: '#EFF1F5',
+  textHex: '#4C4F69',
+  accentHex: '#1E66F5',
+  builtIn: true,
+});
+
+export const TOKYO_NIGHT_DAY_THEME: TermiTheme = generateOklchTheme({
+  id: 'tokyo-night-day',
+  name: 'Tokyo Night Day',
+  author: 'Termi (inspired by Tokyo Night)',
+  description: 'Balanced daylight companion to Tokyo Night.',
+  appearance: 'light',
+  baseBgHex: '#E1E2E7',
+  textHex: '#3760BF',
+  accentHex: '#2E7DE9',
+  builtIn: true,
+});
+
+export const ROSE_PINE_THEME: TermiTheme = generateOklchTheme({
+  id: 'rose-pine',
+  name: 'Rosé Pine',
+  author: 'Termi (inspired by Rosé Pine)',
+  description: 'Muted natural pine and dawn tones with soft contrast.',
+  appearance: 'dark',
+  baseBgHex: '#191724',
+  textHex: '#E0DEF4',
+  accentHex: '#C4A7E7',
+  builtIn: true,
+});
+
+export const ROSE_PINE_DAWN_THEME: TermiTheme = generateOklchTheme({
+  id: 'rose-pine-dawn',
+  name: 'Rosé Pine Dawn',
+  author: 'Termi (inspired by Rosé Pine)',
+  description: 'Warm paper-like light theme inspired by Rosé Pine Dawn.',
+  appearance: 'light',
+  baseBgHex: '#FAF4ED',
+  textHex: '#575279',
+  accentHex: '#907AA9',
+  builtIn: true,
+});
+
+export const KANAGAWA_WAVE_THEME: TermiTheme = generateOklchTheme({
+  id: 'kanagawa-wave',
+  name: 'Kanagawa Wave',
+  author: 'Termi (inspired by Kanagawa)',
+  description: 'Deep wave-indigo dark palette balanced for long sessions.',
+  appearance: 'dark',
+  baseBgHex: '#1F1F28',
+  textHex: '#DCD7BA',
+  accentHex: '#7E9CD8',
+  builtIn: true,
+});
+
+export const KANAGAWA_LOTUS_THEME: TermiTheme = generateOklchTheme({
+  id: 'kanagawa-lotus',
+  name: 'Kanagawa Lotus',
+  author: 'Termi (inspired by Kanagawa)',
+  description: 'Soft parchment light palette inspired by Kanagawa Lotus.',
+  appearance: 'light',
+  baseBgHex: '#F2ECBC',
+  textHex: '#43436C',
+  accentHex: '#4D699B',
+  builtIn: true,
+});
+
+export const FLEXOKI_INK_THEME: TermiTheme = generateOklchTheme({
+  id: 'flexoki-ink',
+  name: 'Flexoki Ink',
+  author: 'Termi (inspired by Flexoki)',
+  description: 'High-legibility inky dark theme inspired by Flexoki.',
+  appearance: 'dark',
+  baseBgHex: '#100F0F',
+  textHex: '#CECDC3',
+  accentHex: '#4385BE',
+  builtIn: true,
+});
+
+export const FLEXOKI_PAPER_THEME: TermiTheme = generateOklchTheme({
+  id: 'flexoki-paper',
+  name: 'Flexoki Paper',
+  author: 'Termi (inspired by Flexoki)',
+  description: 'Warm editorial light paper surface inspired by Flexoki.',
+  appearance: 'light',
+  baseBgHex: '#FFFCF0',
+  textHex: '#100F0F',
+  accentHex: '#205EA6',
+  builtIn: true,
+});
+
+export const OTTOSSON_OKLAB_THEME: TermiTheme = generateOklchTheme({
+  id: 'ottosson-oklab',
+  name: 'Ottosson Oklab',
+  author: 'Termi OKLCH Studio',
+  description: 'Perceptually uniform palette synthesized directly in Oklab/OKLCH.',
+  appearance: 'dark',
+  baseBgHex: '#181A22',
+  textHex: '#E6E9F2',
+  accentHex: '#6CA8F0',
+  builtIn: true,
+});
+
+export const VSCODE_MODERN_DARK_THEME: TermiTheme = generateOklchTheme({
+  id: 'vscode-modern-dark',
+  name: 'VS Code Modern Dark',
+  author: 'Termi (inspired by Modern Dark)',
+  description: 'Clean neutral dark developer theme matching VS Code Modern.',
+  appearance: 'dark',
+  baseBgHex: '#1F1F1F',
+  textHex: '#CCCCCC',
+  accentHex: '#3794FF',
+  builtIn: true,
+});
+
+export const VSCODE_MODERN_LIGHT_THEME: TermiTheme = generateOklchTheme({
+  id: 'vscode-modern-light',
+  name: 'VS Code Modern Light',
+  author: 'Termi (inspired by Modern Light)',
+  description: 'Crisp studio light theme matching VS Code Modern.',
+  appearance: 'light',
+  baseBgHex: '#FFFFFF',
+  textHex: '#3B3B3B',
+  accentHex: '#005FB8',
+  builtIn: true,
+});
+
+export const V1_CORE_THEME_IDS: readonly string[] = [
+  'graphite-glass',
+  'porcelain-light',
+  'midnight-glass',
+  'tokyo-night',
+  'nord',
+  'pure-oled',
+  'high-contrast',
+] as const;
+
 export const BUILTIN_THEMES: readonly TermiTheme[] = [
   GRAPHITE_GLASS_THEME,
   PORCELAIN_LIGHT_THEME,
@@ -442,6 +597,18 @@ export const BUILTIN_THEMES: readonly TermiTheme[] = [
   NORD_THEME,
   PURE_OLED_THEME,
   HIGH_CONTRAST_THEME,
+  CATPPUCCIN_MOCHA_THEME,
+  CATPPUCCIN_LATTE_THEME,
+  TOKYO_NIGHT_DAY_THEME,
+  ROSE_PINE_THEME,
+  ROSE_PINE_DAWN_THEME,
+  KANAGAWA_WAVE_THEME,
+  KANAGAWA_LOTUS_THEME,
+  FLEXOKI_INK_THEME,
+  FLEXOKI_PAPER_THEME,
+  OTTOSSON_OKLAB_THEME,
+  VSCODE_MODERN_DARK_THEME,
+  VSCODE_MODERN_LIGHT_THEME,
 ] as const;
 
 export function getBuiltinThemeById(id: string): TermiTheme | undefined {

@@ -187,6 +187,9 @@ describe('P5 CI Gates — Electron Lifecycle, RAM Regression, Packaged ASAR & Wo
 
     const ciWin = fs.readFileSync(path.join(workflowsDir, 'ci-windows.yml'), 'utf8');
     for (const token of [
+      'corepack pnpm --filter @termi/desktop exec install-electron',
+      'GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}',
+      "createRequire(path.resolve('apps/desktop/package.json'))('electron')",
       'corepack pnpm audit --prod',
       'corepack pnpm audit',
       'verify-electron-lifecycle.mjs',
@@ -206,6 +209,7 @@ describe('P5 CI Gates — Electron Lifecycle, RAM Regression, Packaged ASAR & Wo
     ]) {
       expect(ciWin).toContain(token);
     }
+    expect(ciWin).not.toContain("-Filter 'electron@*'");
 
     const weekly = fs.readFileSync(path.join(workflowsDir, 'weekly-security-check.yml'), 'utf8');
     expect(weekly).toContain("cron: '0 3 * * 1'");

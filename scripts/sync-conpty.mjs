@@ -63,7 +63,56 @@ export function syncConptyToDir(sourceDir, targetDir, options = {}) {
   };
 }
 
-export function syncConptyToNodePty(customRepoRoot = repoRoot) {
+const CONPTY_BASENAMES = new Set(['conpty.dll', 'openconsole.exe']);
+
+export function findConptyDirs(searchRoot, { excludeRelPrefixes = [] } = {}) {
+  const dirs = new Set();
+  if (!fs.existsSync(searchRoot)) return [];
+  const normExcludes = excludeRelPrefixes.map((p) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase());
+
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      const rel = path.relative(searchRoot, full).replace(/\\/g, '/').toLowerCase();
+      if (normExcludes.some((ex) => rel === ex || rel.startsWith(`${ex}/`))) {
+        continue;
+      }
+      if (entry.isDirectory()) {
+        walk(full);
+      } else if (CONPTY_BASENAMES.has(entry.name.toLowerCase())) {
+        dirs.add(path.dirname(full));
+      }
+    }
+  };
+  walk(searchRoot);
+  return [...dirs].sort();
+}
+
+function getNodePtyExcludePrefixes(hostArchDir) {
+  const otherWinArch = hostArchDir === 'win32-arm64' ? 'win32-x64' : 'win32-arm64';
+  return ['third_party', `prebuilds/${otherWinArch}`, 'prebuilds/darwin-x64', 'prebuilds/darwin-arm64'];
+}
+
+export function syncAllConptyInDir(sourceDir, searchRoot, options = {}) {
+  const { excludeRelPrefixes = [], ensureDirs = [], copyVersionJson = true } = options;
+  const targets = new Set(findConptyDirs(searchRoot, { excludeRelPrefixes }));
+  for (const dir of ensureDirs) {
+    targets.add(path.resolve(dir));
+  }
+  const results = [];
+  for (const targetDir of [...targets].sort()) {
+    const result = syncConptyToDir(sourceDir, targetDir, { copyVersionJson });
+    if (result.synced.length > 0) {
+      console.log(
+        `[sync-conpty] Synced ConPTY ${result.version ?? 'bundled'} (${result.synced.join(', ')}) -> ${targetDir}`
+      );
+    }
+    results.push(result);
+  }
+  return results;
+}
+
+export function syncConptyToNodePty(customRepoRoot = repoRoot, options = {}) {
   if (process.platform !== 'win32') {
     return { ok: true, skipped: true, reason: 'non-win32' };
   }
@@ -72,40 +121,47 @@ export function syncConptyToNodePty(customRepoRoot = repoRoot) {
     return { ok: true, skipped: true, reason: 'no-bundled-conpty' };
   }
 
-  const require = createRequire(import.meta.url);
-  const desktopDir = path.join(customRepoRoot, 'apps', 'desktop');
-  const nodePtyEntry = require.resolve('node-pty', { paths: [desktopDir, customRepoRoot] });
-  // node-pty entry resolves to <node-pty>/lib/index.js
-  const nodePtyRoot = path.dirname(path.dirname(nodePtyEntry));
+  let nodePtyRoot = options.nodePtyRoot ?? null;
+  if (!nodePtyRoot) {
+    const require = createRequire(import.meta.url);
+    const desktopDir = path.join(customRepoRoot, 'apps', 'desktop');
+    const nodePtyEntry = require.resolve('node-pty', { paths: [desktopDir, customRepoRoot] });
+    // node-pty entry resolves to <node-pty>/lib/index.js
+    nodePtyRoot = path.dirname(path.dirname(nodePtyEntry));
+  }
+
   const archDir = process.arch === 'arm64' ? 'win32-arm64' : 'win32-x64';
-  const prebuildTargetDir = path.join(nodePtyRoot, 'prebuilds', archDir, 'conpty');
+  const ensureDirs = [];
+  const prebuildDir = path.join(nodePtyRoot, 'prebuilds', archDir);
+  if (fs.existsSync(prebuildDir)) {
+    ensureDirs.push(path.join(prebuildDir, 'conpty'));
+  }
   const releaseDir = path.join(nodePtyRoot, 'build', 'Release');
-  const releaseTargetDir = path.join(releaseDir, 'conpty');
-
-  const targets = [];
-  if (fs.existsSync(prebuildTargetDir)) {
-    targets.push(prebuildTargetDir);
-  }
   if (fs.existsSync(path.join(releaseDir, 'conpty.node'))) {
-    targets.push(releaseTargetDir);
+    ensureDirs.push(path.join(releaseDir, 'conpty'));
   }
 
-  if (targets.length === 0) {
+  const excludeRelPrefixes = getNodePtyExcludePrefixes(archDir);
+  const results = syncAllConptyInDir(sourceDir, nodePtyRoot, {
+    excludeRelPrefixes,
+    ensureDirs,
+    copyVersionJson: true,
+  });
+
+  if (results.length === 0) {
     return { ok: true, skipped: true, reason: `target-missing:${archDir}` };
   }
 
-  const results = [];
-  for (const targetDir of targets) {
-    const result = syncConptyToDir(sourceDir, targetDir, { copyVersionJson: true });
-    if (result.synced.length > 0) {
-      console.log(
-        `[sync-conpty] Synced ConPTY ${result.version ?? 'bundled'} (${result.synced.join(', ')}) -> ${targetDir}`
-      );
-    }
-    results.push(result);
-  }
-
-  return results[results.length - 1];
+  const version = results.find((r) => r.version)?.version ?? null;
+  const allSynced = results.flatMap((r) =>
+    r.synced.map((f) => `${path.relative(nodePtyRoot, r.targetDir).replace(/\\/g, '/')}/${f}`)
+  );
+  return {
+    ok: true,
+    version,
+    syncedDirs: results,
+    synced: allSynced,
+  };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

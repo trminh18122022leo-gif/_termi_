@@ -305,7 +305,7 @@ function compareExpectedMetadata(actualMeta, expectedMeta, label) {
   return errors;
 }
 
-export function verifyWorkspaceConpty({ repoRoot = defaultRepoRoot } = {}) {
+export function verifyWorkspaceConpty({ repoRoot = defaultRepoRoot, nodePtyRoot: customNodePtyRoot = null } = {}) {
   const versionJsonPath = path.join(repoRoot, 'resources', 'conpty', 'VERSION.json');
   const { meta, errors: metaErrors } = loadVersionJson(versionJsonPath);
   const errors = [...metaErrors];
@@ -322,18 +322,37 @@ export function verifyWorkspaceConpty({ repoRoot = defaultRepoRoot } = {}) {
     errors.push(...res.errors);
   }
 
-  const req = createRequire(import.meta.url);
-  let nodePtyRoot = null;
-  try {
-    const desktopDir = path.join(repoRoot, 'apps', 'desktop');
-    const nodePtyEntry = req.resolve('node-pty', { paths: [desktopDir, repoRoot] });
-    nodePtyRoot = path.dirname(path.dirname(nodePtyEntry));
-  } catch (err) {
-    errors.push(`[node-pty-not-found] failed to resolve node-pty: ${err.message}`);
+  let nodePtyRoot = customNodePtyRoot;
+  if (!nodePtyRoot) {
+    const req = createRequire(import.meta.url);
+    try {
+      const desktopDir = path.join(repoRoot, 'apps', 'desktop');
+      const nodePtyEntry = req.resolve('node-pty', { paths: [desktopDir, repoRoot] });
+      nodePtyRoot = path.dirname(path.dirname(nodePtyEntry));
+    } catch (err) {
+      errors.push(`[node-pty-not-found] failed to resolve node-pty: ${err.message}`);
+    }
   }
 
   if (nodePtyRoot) {
     const archDir = process.arch === 'arm64' ? 'win32-arm64' : 'win32-x64';
+    const otherWinArch = archDir === 'win32-arm64' ? 'win32-x64' : 'win32-arm64';
+    const excludePrefixes = [
+      'third_party',
+      `prebuilds/${otherWinArch}`,
+      'prebuilds/darwin-x64',
+      'prebuilds/darwin-arm64',
+    ];
+    const checkedPaths = new Set();
+    const recordCheck = (fullPath, label) => {
+      const norm = path.resolve(fullPath).toLowerCase();
+      if (checkedPaths.has(norm)) return;
+      checkedPaths.add(norm);
+      const res = verifyConptyBinary(fullPath, meta.files[CONPTY_BASENAMES.get(path.basename(fullPath).toLowerCase())], label);
+      checkedFiles.push(res);
+      errors.push(...res.errors);
+    };
+
     const requiredDirs = [];
     const buildReleaseDir = path.join(nodePtyRoot, 'build', 'Release');
     if (fs.existsSync(path.join(buildReleaseDir, 'conpty.node'))) {
@@ -354,10 +373,32 @@ export function verifyWorkspaceConpty({ repoRoot = defaultRepoRoot } = {}) {
     }
     for (const target of requiredDirs) {
       for (const fileName of ['conpty.dll', 'OpenConsole.exe']) {
-        const full = path.join(target.dir, fileName);
-        const res = verifyConptyBinary(full, meta.files[fileName], `${target.label}/${fileName}`);
-        checkedFiles.push(res);
-        errors.push(...res.errors);
+        recordCheck(path.join(target.dir, fileName), `${target.label}/${fileName}`);
+      }
+    }
+
+    // Recursively scan every packable file inside node-pty (matches electron-builder.yml)
+    // so stale copies like build/Release/conpty without conpty.node are ALWAYS caught before packaging.
+    const allNodePtyFiles = walkFilesRecursive(nodePtyRoot);
+    const dirsCheckedForSibling = new Set();
+    for (const filePath of allNodePtyFiles) {
+      const base = path.basename(filePath).toLowerCase();
+      if (!CONPTY_BASENAMES.has(base)) continue;
+      const rel = path.relative(nodePtyRoot, filePath).replace(/\\/g, '/');
+      const relLower = rel.toLowerCase();
+      if (excludePrefixes.some((ex) => relLower === ex || relLower.startsWith(`${ex}/`))) {
+        continue;
+      }
+      recordCheck(filePath, `node-pty/${rel}`);
+      const parent = path.dirname(filePath);
+      if (!dirsCheckedForSibling.has(parent)) {
+        dirsCheckedForSibling.add(parent);
+        const canonical = CONPTY_BASENAMES.get(base);
+        const sibling = canonical === 'conpty.dll' ? 'OpenConsole.exe' : 'conpty.dll';
+        if (!fs.existsSync(path.join(parent, sibling))) {
+          const relParent = path.relative(nodePtyRoot, parent).replace(/\\/g, '/');
+          errors.push(`[missing-sibling] node-pty/${relParent}: missing companion binary "${sibling}"`);
+        }
       }
     }
   }

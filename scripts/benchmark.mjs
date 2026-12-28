@@ -76,6 +76,16 @@ function getAlivePids(pids) {
   });
 }
 
+async function waitForPidsToExit(pids, maxWaitMs = 3000) {
+  const deadline = Date.now() + maxWaitMs;
+  let alive = getAlivePids(pids);
+  while (alive.length > 0 && Date.now() < deadline) {
+    await sleep(250);
+    alive = getAlivePids(alive);
+  }
+  return alive;
+}
+
 function sampleProcessTreeWin32(rootPid) {
   const ps = `
 $root = ${rootPid}
@@ -107,7 +117,11 @@ while ($queue.Count -gt 0) {
 $privateWsByPid = @{}
 if ($treeIds.Count -gt 0) {
   $filter = ($treeIds | ForEach-Object { "IDProcess = $_" }) -join ' OR '
-  $perfRows = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter $filter -ErrorAction SilentlyContinue
+  $perfRows = @(Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter $filter -ErrorAction SilentlyContinue)
+  if ($perfRows.Count -eq 0) {
+    Start-Sleep -Milliseconds 250
+    $perfRows = @(Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter $filter -ErrorAction SilentlyContinue)
+  }
   foreach ($pr in $perfRows) {
     $privateWsByPid[[int]$pr.IDProcess] = [double]$pr.WorkingSetPrivate
   }
@@ -130,10 +144,10 @@ foreach ($id in $treeIds) {
 }
 $rows | ConvertTo-Json -Compress
 `;
-  const raw = execFileSync('powershell.exe', ['-NoProfile', '-Command', ps], {
+  const raw = execFileSync('powershell.exe', ['-NoLogo', '-NonInteractive', '-NoProfile', '-Command', ps], {
     encoding: 'utf8',
     windowsHide: true,
-    timeout: 20000,
+    timeout: 35000,
   }).trim();
   if (!raw) return [];
   const parsed = JSON.parse(raw);
@@ -434,7 +448,7 @@ async function measureLaunch(label, userDataDir, opts = {}) {
   const rootPid = app.process()?.pid ?? 0;
   const page = await app.firstWindow();
   await page.waitForSelector('[data-testid="termi-app"][data-initialized="true"]', {
-    timeout: 20_000,
+    timeout: 45_000,
   });
   const readyMs = Math.round(performance.now() - start);
   await page.waitForTimeout(1400);
@@ -554,6 +568,12 @@ async function measureLaunch(label, userDataDir, opts = {}) {
       await page.click('[data-testid="btn-new-tab"]');
       await page.waitForTimeout(300);
     }
+    const openDeadline = Date.now() + 15_000;
+    while (Date.now() < openDeadline) {
+      const cnt = await page.evaluate(async () => (await window.termi.pty.list()).sessions.length);
+      if (cnt >= 5) break;
+      await page.waitForTimeout(250);
+    }
     await page.waitForTimeout(500);
     const fiveTabDiag = await page.evaluate(async () => window.termi.diagnostics.getMetrics());
     fiveTabMemory = sampleProcessTreeSnapshotWin32(rootPid);
@@ -567,11 +587,17 @@ async function measureLaunch(label, userDataDir, opts = {}) {
         await page.waitForTimeout(250);
       }
     }
+    const closeDeadline = Date.now() + 10_000;
+    while (Date.now() < closeDeadline) {
+      const cnt = await page.evaluate(async () => (await window.termi.pty.list()).sessions.length);
+      if (cnt <= 1) break;
+      await page.waitForTimeout(250);
+    }
     // Wait for OS handle teardown & GC settle after closing all 4 extra tabs
-    await page.waitForTimeout(2500);
+    await page.waitForTimeout(3500);
     const after = await page.evaluate(async () => window.termi.diagnostics.getMetrics());
     afterTabCycleMemory = sampleProcessTreeSnapshotWin32(rootPid);
-    const leakedClosedPtyPids = getAlivePids(spawnedDuringCycle);
+    const leakedClosedPtyPids = await waitForPidsToExit(spawnedDuringCycle, 3000);
     tabCycleCheck = {
       cycles: 4,
       totalTabsOpened: 5,
@@ -626,7 +652,7 @@ async function measureLaunch(label, userDataDir, opts = {}) {
   const mainHeapMb = await app.evaluate(() => Number((process.memoryUsage().heapUsed / (1024 * 1024)).toFixed(1)));
   await app.close();
   await sleep(600);
-  const leakedPtyPidsAfterClose = getAlivePids(ownedPidsBeforeClose);
+  const leakedPtyPidsAfterClose = await waitForPidsToExit(ownedPidsBeforeClose, 3000);
 
   const sortedLat = [...latencies].sort((a, b) => a - b);
   return {

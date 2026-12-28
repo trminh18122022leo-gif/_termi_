@@ -9,6 +9,7 @@ import {
   verifyPackagedConpty,
   verifyWorkspaceConpty,
 } from '../../scripts/verify-conpty.mjs';
+import { syncConptyToNodePty } from '../../scripts/sync-conpty.mjs';
 
 const repoRoot = path.resolve(import.meta.dirname, '..', '..');
 const verifyScript = path.join(repoRoot, 'scripts', 'verify-conpty.mjs');
@@ -235,6 +236,46 @@ describe('P2 ConPTY PE FileVersion & SHA-256 Integrity Gate (scripts/verify-conp
       const cli = runVerifyCli(['--mode', 'packaged', '--dir', appOutDir]);
       expect(cli.status).not.toBe(0);
       expect(cli.stdout).toContain('missing-binary');
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('detects and fixes stale build/Release/conpty (1.23.2510.08001) on clean prebuild-only runner without conpty.node', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'termi-conpty-clean-runner-'));
+    try {
+      const fakeNodePty = path.join(tmp, 'node-pty');
+      const prebuildConpty = path.join(fakeNodePty, 'prebuilds', 'win32-x64', 'conpty');
+      const staleReleaseConpty = path.join(fakeNodePty, 'build', 'Release', 'conpty');
+      const thirdPartyConpty = path.join(fakeNodePty, 'third_party', 'conpty', '1.23.251008001', 'win10-x64');
+
+      for (const dir of [prebuildConpty, staleReleaseConpty, thirdPartyConpty]) {
+        fs.mkdirSync(dir, { recursive: true });
+        fs.copyFileSync(path.join(repoConptyDir, 'conpty.dll'), path.join(dir, 'conpty.dll'));
+        fs.copyFileSync(path.join(repoConptyDir, 'OpenConsole.exe'), path.join(dir, 'OpenConsole.exe'));
+      }
+      // Simulate node-pty@1.1.0 post-install.js copying 1.23.2510.08001 into build/Release/conpty WITHOUT conpty.node
+      patchPeFileVersion(path.join(staleReleaseConpty, 'conpty.dll'), '1.23.2510.08001', (2510 << 16) | 8001);
+      patchPeFileVersion(path.join(staleReleaseConpty, 'OpenConsole.exe'), '1.23.2510.08001', (2510 << 16) | 8001);
+      // third_party copy remains stale to prove exclusion matches electron-builder.yml
+      patchPeFileVersion(path.join(thirdPartyConpty, 'conpty.dll'), '1.23.2510.08001', (2510 << 16) | 8001);
+
+      expect(fs.existsSync(path.join(fakeNodePty, 'build', 'Release', 'conpty.node'))).toBe(false);
+
+      const before = verifyWorkspaceConpty({ repoRoot, nodePtyRoot: fakeNodePty });
+      expect(before.ok).toBe(false);
+      expect(before.errors.some((e: string) => e.includes('build/Release/conpty') && e.includes('file-version-mismatch'))).toBe(true);
+
+      const syncRes = syncConptyToNodePty(repoRoot, { nodePtyRoot: fakeNodePty });
+      expect(syncRes.ok).toBe(true);
+      expect(syncRes.synced).toContain('build/Release/conpty/conpty.dll');
+      expect(syncRes.synced).toContain('build/Release/conpty/OpenConsole.exe');
+
+      const after = verifyWorkspaceConpty({ repoRoot, nodePtyRoot: fakeNodePty });
+      expect(after.ok).toBe(true);
+      expect(after.errors).toEqual([]);
+      // third_party copy was intentionally untouched
+      expect(readPeVersionInfo(path.join(thirdPartyConpty, 'conpty.dll'))?.fileVersion).toBe('1.23.2510.08001');
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

@@ -89,9 +89,6 @@ jobs:
       - name: Typecheck all workspace packages
         run: corepack pnpm typecheck
 
-      - name: Unit & negative-gate tests (Vitest)
-        run: corepack pnpm test
-
       - name: Sync & verify workspace ConPTY binaries (PE FileVersion & SHA-256)
         run: |
           node scripts/sync-conpty.mjs
@@ -99,8 +96,11 @@ jobs:
 
       - name: Generate deterministic SBOM & enforce baseline diff / license / notices gate
         run: |
-          node scripts/generate-sbom.mjs
+          node scripts/generate-sbom.mjs --sbom-only
           node scripts/verify-sbom-and-licenses.mjs
+
+      - name: Unit & negative-gate tests (Vitest)
+        run: corepack pnpm test
 
       - name: Live Electron E2E tests (Playwright)
         run: corepack pnpm test:e2e

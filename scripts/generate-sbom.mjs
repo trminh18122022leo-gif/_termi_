@@ -8,6 +8,7 @@ const lockfilePath = path.join(rootDir, 'pnpm-lock.yaml');
 const defaultBaselinePath = path.join(rootDir, 'scripts', 'sbom-baseline.json');
 
 const writeBaseline = process.argv.includes('--write-baseline');
+const sbomOnly = process.argv.includes('--sbom-only');
 const baselineIdx = process.argv.indexOf('--baseline');
 const baselinePath =
   baselineIdx >= 0 && process.argv[baselineIdx + 1]
@@ -566,7 +567,9 @@ const noticesLines = [
   '',
 ];
 
-fs.writeFileSync(path.join(rootDir, 'THIRD_PARTY_NOTICES.md'), noticesLines.join('\n'), 'utf8');
+if (!sbomOnly) {
+  fs.writeFileSync(path.join(rootDir, 'THIRD_PARTY_NOTICES.md'), noticesLines.join('\n'), 'utf8');
+}
 console.log(
-  `Generated reports/sbom.cdx.json (${allComponents.length} components: ${installedComponents.length} installed + ${excludedComponents.length} platform-optional + ${vendoredAndEmbedded.length} vendored/embedded; ignored ${staleIgnored.length} stale .pnpm dirs)${writeBaseline ? ` & baseline ${path.relative(rootDir, baselinePath)}` : ''} & THIRD_PARTY_NOTICES.md`
+  `Generated reports/sbom.cdx.json (${allComponents.length} components: ${installedComponents.length} installed + ${excludedComponents.length} platform-optional + ${vendoredAndEmbedded.length} vendored/embedded; ignored ${staleIgnored.length} stale .pnpm dirs)${writeBaseline ? ` & baseline ${path.relative(rootDir, baselinePath)}` : ''}${sbomOnly ? '' : ' & THIRD_PARTY_NOTICES.md'}`
 );

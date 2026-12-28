@@ -2,9 +2,10 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 const repoRoot = process.cwd();
+const generatorScript = path.join(repoRoot, 'scripts', 'generate-sbom.mjs');
 const verifierScript = path.join(repoRoot, 'scripts', 'verify-sbom-and-licenses.mjs');
 const realSbomPath = path.join(repoRoot, 'reports', 'sbom.cdx.json');
 const realBaselinePath = path.join(repoRoot, 'scripts', 'sbom-baseline.json');
@@ -36,6 +37,16 @@ afterEach(() => {
 });
 
 describe('SBOM diff & license/notice CI gate', () => {
+  beforeAll(() => {
+    if (!fs.existsSync(realSbomPath)) {
+      const res = spawnSync(process.execPath, [generatorScript, '--sbom-only'], {
+        encoding: 'utf8',
+        cwd: repoRoot,
+      });
+      expect(res.status, `generate-sbom.mjs failed: ${res.stdout}\n${res.stderr}`).toBe(0);
+    }
+  });
+
   it('passes (EXIT=0) on current repo SBOM, baseline, and THIRD_PARTY_NOTICES.md', () => {
     const res = runVerifier(realSbomPath, realBaselinePath, realNoticesPath);
     expect(res.status, res.stdout + res.stderr).toBe(0);

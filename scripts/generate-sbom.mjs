@@ -1,19 +1,22 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+
+function getArg(name, fallback) {
+  const idx = process.argv.indexOf(name);
+  return idx >= 0 && process.argv[idx + 1] ? process.argv[idx + 1] : fallback;
+}
 
 const rootDir = process.cwd();
 const pnpmDir = path.join(rootDir, 'node_modules', '.pnpm');
-const lockfilePath = path.join(rootDir, 'pnpm-lock.yaml');
+const lockfilePath = path.resolve(rootDir, getArg('--lockfile', 'pnpm-lock.yaml'));
+const outSbomPath = path.resolve(rootDir, getArg('--out', 'reports/sbom.cdx.json'));
 const defaultBaselinePath = path.join(rootDir, 'scripts', 'sbom-baseline.json');
 
 const writeBaseline = process.argv.includes('--write-baseline');
 const sbomOnly = process.argv.includes('--sbom-only');
-const baselineIdx = process.argv.indexOf('--baseline');
-const baselinePath =
-  baselineIdx >= 0 && process.argv[baselineIdx + 1]
-    ? path.resolve(rootDir, process.argv[baselineIdx + 1])
-    : defaultBaselinePath;
+const baselinePath = path.resolve(rootDir, getArg('--baseline', defaultBaselinePath));
 
 function sha256File(filePath) {
   const hash = crypto.createHash('sha256');
@@ -34,13 +37,17 @@ function normalizeLicense(pkg) {
   return 'UNKNOWN';
 }
 
-function parsePnpmLockPackages(lockContent) {
-  const start = lockContent.indexOf('\npackages:\n');
-  const end = lockContent.indexOf('\nsnapshots:\n');
+export function parsePnpmLockPackages(lockContent) {
+  const normalized = String(lockContent ?? '')
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n?/g, '\n');
+  const padded = `\n${normalized}`;
+  const start = padded.indexOf('\npackages:\n');
+  const end = padded.indexOf('\nsnapshots:\n');
   if (start === -1 || end === -1 || end <= start) {
     throw new Error('Could not locate packages:/snapshots: sections in pnpm-lock.yaml');
   }
-  const block = lockContent.slice(start + 10, end);
+  const block = padded.slice(start + 10, end);
   const locked = new Map();
   let currentKey = null;
 
@@ -174,7 +181,15 @@ function findPnpmPkgDir(prefix, innerPath) {
   return fs.existsSync(full) ? full : null;
 }
 
-const lockContent = fs.readFileSync(lockfilePath, 'utf8');
+const isCli =
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+
+if (isCli) {
+  runCli();
+}
+
+function runCli() {
+const lockContent = fs.readFileSync(lockfilePath, 'utf8').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
 const lockedMap = parsePnpmLockPackages(lockContent);
 const { installed, staleIgnored } = collectLockedFromPnpm(pnpmDir, lockedMap);
 
@@ -470,8 +485,8 @@ const sbom = {
   components: allComponents,
 };
 
-fs.mkdirSync(path.join(rootDir, 'reports'), { recursive: true });
-fs.writeFileSync(path.join(rootDir, 'reports/sbom.cdx.json'), JSON.stringify(sbom, null, 2), 'utf8');
+fs.mkdirSync(path.dirname(outSbomPath), { recursive: true });
+fs.writeFileSync(outSbomPath, JSON.stringify(sbom, null, 2), 'utf8');
 
 if (writeBaseline) {
   const normalizedBaseline = {
@@ -571,5 +586,6 @@ if (!sbomOnly) {
   fs.writeFileSync(path.join(rootDir, 'THIRD_PARTY_NOTICES.md'), noticesLines.join('\n'), 'utf8');
 }
 console.log(
-  `Generated reports/sbom.cdx.json (${allComponents.length} components: ${installedComponents.length} installed + ${excludedComponents.length} platform-optional + ${vendoredAndEmbedded.length} vendored/embedded; ignored ${staleIgnored.length} stale .pnpm dirs)${writeBaseline ? ` & baseline ${path.relative(rootDir, baselinePath)}` : ''}${sbomOnly ? '' : ' & THIRD_PARTY_NOTICES.md'}`
+  `Generated ${path.relative(rootDir, outSbomPath).replace(/\\/g, '/')} (${allComponents.length} components: ${installedComponents.length} installed + ${excludedComponents.length} platform-optional + ${vendoredAndEmbedded.length} vendored/embedded; ignored ${staleIgnored.length} stale .pnpm dirs)${writeBaseline ? ` & baseline ${path.relative(rootDir, baselinePath)}` : ''}${sbomOnly ? '' : ' & THIRD_PARTY_NOTICES.md'}`
 );
+}

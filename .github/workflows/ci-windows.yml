@@ -50,6 +50,7 @@ jobs:
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.verify_native_source_rebuild == true }}
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           Write-Host "Rebuilding node-pty from source using @electron/rebuild + node-gyp@13 (requires MSVC Spectre-mitigated libs)."
           $nodePtyEntry = (node -e "const path = require('node:path'); const { createRequire } = require('node:module'); console.log(createRequire(path.resolve('apps/desktop/package.json')).resolve('node-pty'));").Trim()
           if ($LASTEXITCODE -ne 0 -or -not (Test-Path $nodePtyEntry)) { throw "node-pty entry not found at $nodePtyEntry" }
@@ -65,6 +66,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           $electronExe = (node -e "const path = require('node:path'); const { createRequire } = require('node:module'); console.log(createRequire(path.resolve('apps/desktop/package.json'))('electron'));").Trim()
           if ($LASTEXITCODE -ne 0 -or -not (Test-Path $electronExe)) { throw "electron.exe not found at $electronExe" }
           $nodePtyEntry = (node -e "const path = require('node:path'); const { createRequire } = require('node:module'); console.log(createRequire(path.resolve('apps/desktop/package.json')).resolve('node-pty'));").Trim()
@@ -89,15 +91,17 @@ jobs:
       - name: Typecheck all workspace packages
         run: corepack pnpm typecheck
 
-      - name: Sync & verify workspace ConPTY binaries (PE FileVersion & SHA-256)
-        run: |
-          node scripts/sync-conpty.mjs
-          node scripts/verify-conpty.mjs --mode workspace
+      - name: Sync workspace ConPTY binaries
+        run: node scripts/sync-conpty.mjs
 
-      - name: Generate deterministic SBOM & enforce baseline diff / license / notices gate
-        run: |
-          node scripts/generate-sbom.mjs --sbom-only
-          node scripts/verify-sbom-and-licenses.mjs
+      - name: Verify workspace ConPTY binaries (PE FileVersion & SHA-256)
+        run: node scripts/verify-conpty.mjs --mode workspace
+
+      - name: Generate deterministic SBOM (sbom-only)
+        run: node scripts/generate-sbom.mjs --sbom-only
+
+      - name: Enforce SBOM baseline diff, license & notices gate
+        run: node scripts/verify-sbom-and-licenses.mjs
 
       - name: Unit & negative-gate tests (Vitest)
         run: corepack pnpm test
@@ -105,33 +109,39 @@ jobs:
       - name: Live Electron E2E tests (Playwright)
         run: corepack pnpm test:e2e
 
-      - name: Generate icons & package Windows x64 Unsigned RC (with Fuses + afterPack ConPTY gate)
-        run: |
-          node scripts/generate-icons.mjs
-          corepack pnpm package:win:rc
+      - name: Generate icons & Store MSIX assets
+        run: node scripts/generate-icons.mjs
+
+      - name: Package Windows x64 Unsigned RC (with Fuses + afterPack ConPTY gate)
+        run: corepack pnpm package:win:rc
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
-      - name: Verify packaged ConPTY, 6/6 Electron Security Fuses & clean app.asar
-        run: |
-          node scripts/verify-conpty.mjs --mode packaged --dir release/win-unpacked
-          corepack pnpm verify:fuses
-          node scripts/verify-packaged-asar.mjs
+      - name: Verify packaged ConPTY binaries (PE FileVersion & SHA-256)
+        run: node scripts/verify-conpty.mjs --mode packaged --dir release/win-unpacked
 
-      - name: Package Microsoft Store AppX/MSIX & verify bundled ConPTY inside .appx
-        run: |
-          corepack pnpm package:win:msix
-          node scripts/verify-conpty.mjs --mode appx --file release/Termi-0.2.0-win-x64-store.appx
+      - name: Verify 6/6 Electron Security Fuses on Termi.exe
+        run: corepack pnpm verify:fuses
+
+      - name: Verify clean packaged app.asar & notice files
+        run: node scripts/verify-packaged-asar.mjs
+
+      - name: Package Microsoft Store AppX/MSIX
+        run: corepack pnpm package:win:msix
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
           WIN_STORE_IDENTITY_NAME: ${{ vars.WIN_STORE_IDENTITY_NAME || 'Katarinabluu.Termi' }}
           WIN_STORE_PUBLISHER: ${{ vars.WIN_STORE_PUBLISHER || 'CN=E1D47F77-4A83-491A-988E-77E0D945C830' }}
           WIN_STORE_PUBLISHER_DISPLAY_NAME: ${{ vars.WIN_STORE_PUBLISHER_DISPLAY_NAME || 'Katarinabluu' }}
 
-      - name: RAM regression & 5-tab leak gate (Private Working Set + Total WS + PTY/Handle leaks)
-        run: |
-          node scripts/benchmark.mjs --mode ram-gate --out reports/ram-gate.json
-          node scripts/verify-ram-gate.mjs --report reports/ram-gate.json
+      - name: Verify bundled ConPTY inside Microsoft Store .appx
+        run: node scripts/verify-conpty.mjs --mode appx --file release/Termi-0.2.0-win-x64-store.appx
+
+      - name: Run RAM regression & 5-tab leak benchmark
+        run: node scripts/benchmark.mjs --mode ram-gate --out reports/ram-gate.json
+
+      - name: Enforce RAM regression & leak gate
+        run: node scripts/verify-ram-gate.mjs --report reports/ram-gate.json
 
       - name: Upload CI verification reports
         if: always()

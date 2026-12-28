@@ -3,8 +3,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { parsePnpmLockPackages } from '../../scripts/generate-sbom.mjs';
 
 const repoRoot = process.cwd();
+const lockfilePath = path.join(repoRoot, 'pnpm-lock.yaml');
 const generatorScript = path.join(repoRoot, 'scripts', 'generate-sbom.mjs');
 const verifierScript = path.join(repoRoot, 'scripts', 'verify-sbom-and-licenses.mjs');
 const realSbomPath = path.join(repoRoot, 'reports', 'sbom.cdx.json');
@@ -127,5 +129,40 @@ describe('SBOM diff & license/notice CI gate', () => {
     expect(res.status).not.toBe(0);
     const parsed = JSON.parse(res.stdout);
     expect(parsed.notices.errors.join('\n')).toContain('node-sixel');
+  });
+
+  it('handles CRLF-formatted pnpm-lock.yaml identically to LF (474 components)', () => {
+    const rawLock = fs.readFileSync(lockfilePath, 'utf8');
+    const lfText = rawLock.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+    const crlfText = lfText.replace(/\n/g, '\r\n');
+
+    const lfMap = parsePnpmLockPackages(lfText);
+    const crlfMap = parsePnpmLockPackages(crlfText);
+    expect(crlfMap.size).toBe(lfMap.size);
+    expect([...crlfMap.keys()]).toEqual([...lfMap.keys()]);
+
+    const dir = makeTempDir();
+    const crlfLockPath = path.join(dir, 'pnpm-lock-crlf.yaml');
+    const crlfSbomPath = path.join(dir, 'sbom-crlf.cdx.json');
+    fs.writeFileSync(crlfLockPath, crlfText, 'utf8');
+
+    const genRes = spawnSync(
+      process.execPath,
+      [generatorScript, '--sbom-only', '--lockfile', crlfLockPath, '--out', crlfSbomPath],
+      { encoding: 'utf8', cwd: repoRoot }
+    );
+    expect(genRes.status, `${genRes.stdout}\n${genRes.stderr}`).toBe(0);
+
+    const crlfSbom = JSON.parse(fs.readFileSync(crlfSbomPath, 'utf8'));
+    expect(crlfSbom.components.length).toBe(474);
+
+    const verifyRes = runVerifier(crlfSbomPath, realBaselinePath, realNoticesPath);
+    expect(verifyRes.status, `${verifyRes.stdout}\n${verifyRes.stderr}`).toBe(0);
+    const parsed = JSON.parse(verifyRes.stdout);
+    expect(parsed.ok).toBe(true);
+    expect(parsed.diff.currentCount).toBe(474);
+    expect(parsed.diff.added).toEqual([]);
+    expect(parsed.diff.removed).toEqual([]);
+    expect(parsed.diff.changed).toEqual([]);
   });
 });

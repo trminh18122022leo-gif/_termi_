@@ -38,10 +38,11 @@ jobs:
       - name: Check official Electron lifecycle, EOL window & newer patch releases (network required)
         run: node scripts/verify-electron-lifecycle.mjs --offline-policy fail --fail-within-days 30 --warn-within-days 60 --check-latest-patch
 
-      - name: Regenerate SBOM & enforce baseline diff / license / notices gate
-        run: |
-          node scripts/generate-sbom.mjs
-          node scripts/verify-sbom-and-licenses.mjs
+      - name: Regenerate deterministic SBOM (sbom-only)
+        run: node scripts/generate-sbom.mjs --sbom-only
+
+      - name: Enforce SBOM baseline diff, license & notices gate
+        run: node scripts/verify-sbom-and-licenses.mjs
 
       - name: Verify bundled ConPTY integrity
         run: node scripts/verify-conpty.mjs --mode workspace

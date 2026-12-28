@@ -1,6 +1,6 @@
 # THIRD_PARTY_NOTICES.md — Termi Third-Party Software & License Notices
 
-Generated from the actual locked dependency tree in `node_modules/.pnpm` (422 resolved packages; see `reports/sbom.cdx.json` for the complete CycloneDX 1.5 SBOM).
+Generated from the actual locked dependency tree in `node_modules/.pnpm` (433 resolved packages; see `reports/sbom.cdx.json` for the complete CycloneDX 1.5 SBOM).
 
 ## 1. Direct Runtime Dependencies (`@termi/desktop`)
 
@@ -29,11 +29,11 @@ Generated from the actual locked dependency tree in `node_modules/.pnpm` (422 re
 
 | License Identifier | Package Count |
 | :--- | :--- |
-| `MIT` | 341 |
-| `ISC` | 38 |
+| `MIT` | 345 |
+| `ISC` | 42 |
+| `BlueOak-1.0.0` | 12 |
 | `Apache-2.0` | 12 |
 | `BSD-3-Clause` | 10 |
-| `BlueOak-1.0.0` | 9 |
 | `BSD-2-Clause` | 5 |
 | `Python-2.0` | 1 |
 | `CC-BY-4.0` | 1 |

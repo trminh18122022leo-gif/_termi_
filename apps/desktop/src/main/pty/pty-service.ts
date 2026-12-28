@@ -115,6 +115,17 @@ export function resolveBundledConptyDir(options?: {
           'app.asar.unpacked',
           'node_modules',
           'node-pty',
+          'build',
+          'Release',
+          'conpty'
+        )
+      : '',
+    resourcesPath
+      ? path.join(
+          resourcesPath,
+          'app.asar.unpacked',
+          'node_modules',
+          'node-pty',
           'prebuilds',
           archDir,
           'conpty'
@@ -125,6 +136,7 @@ export function resolveBundledConptyDir(options?: {
   try {
     const nodePtyEntry = require.resolve('node-pty');
     const nodePtyRoot = path.dirname(path.dirname(nodePtyEntry));
+    candidates.push(path.join(nodePtyRoot, 'build', 'Release', 'conpty'));
     candidates.push(path.join(nodePtyRoot, 'prebuilds', archDir, 'conpty'));
   } catch {
     // Ignore resolution failure

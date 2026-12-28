@@ -78,19 +78,34 @@ export function syncConptyToNodePty(customRepoRoot = repoRoot) {
   // node-pty entry resolves to <node-pty>/lib/index.js
   const nodePtyRoot = path.dirname(path.dirname(nodePtyEntry));
   const archDir = process.arch === 'arm64' ? 'win32-arm64' : 'win32-x64';
-  const targetDir = path.join(nodePtyRoot, 'prebuilds', archDir, 'conpty');
+  const prebuildTargetDir = path.join(nodePtyRoot, 'prebuilds', archDir, 'conpty');
+  const releaseDir = path.join(nodePtyRoot, 'build', 'Release');
+  const releaseTargetDir = path.join(releaseDir, 'conpty');
 
-  if (!fs.existsSync(targetDir)) {
+  const targets = [];
+  if (fs.existsSync(prebuildTargetDir)) {
+    targets.push(prebuildTargetDir);
+  }
+  if (fs.existsSync(path.join(releaseDir, 'conpty.node'))) {
+    targets.push(releaseTargetDir);
+  }
+
+  if (targets.length === 0) {
     return { ok: true, skipped: true, reason: `target-missing:${archDir}` };
   }
 
-  const result = syncConptyToDir(sourceDir, targetDir, { copyVersionJson: true });
-  if (result.synced.length > 0) {
-    console.log(
-      `[sync-conpty] Synced ConPTY ${result.version ?? 'bundled'} (${result.synced.join(', ')}) -> ${targetDir}`
-    );
+  const results = [];
+  for (const targetDir of targets) {
+    const result = syncConptyToDir(sourceDir, targetDir, { copyVersionJson: true });
+    if (result.synced.length > 0) {
+      console.log(
+        `[sync-conpty] Synced ConPTY ${result.version ?? 'bundled'} (${result.synced.join(', ')}) -> ${targetDir}`
+      );
+    }
+    results.push(result);
   }
-  return result;
+
+  return results[results.length - 1];
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

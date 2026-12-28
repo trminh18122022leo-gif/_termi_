@@ -395,9 +395,22 @@ export class TerminalInstanceManager {
           windowFocused: document.hasFocus(),
         });
         if (decision.decision === 'allow' && parsed.value.operation === 'write') {
-          void window.termi.app.writeClipboard(parsed.value.decodedText ?? '', {
-            requireFocused: true,
-          });
+          void window.termi.app
+            .writeClipboard(parsed.value.decodedText ?? '', {
+              requireFocused: true,
+              source: 'osc52',
+            })
+            .then((res) => {
+              if (!res.ok) {
+                this.securityEventListener?.(
+                  sessionId,
+                  `Blocked OSC 52 clipboard write (${res.reason ?? 'denied'}).`
+                );
+              }
+            })
+            .catch(() => {
+              this.securityEventListener?.(sessionId, 'Blocked OSC 52 clipboard write (error).');
+            });
         } else if (decision.decision === 'ask' && parsed.value.operation === 'read') {
           this.osc52ReadRequestListener?.(sessionId, parsed.value.selection);
         } else if (decision.reason === 'osc52-read-denied') {
@@ -820,7 +833,11 @@ export class TerminalInstanceManager {
         // Fallback to writeText
       }
     }
-    await navigator.clipboard.writeText(text);
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      await window.termi.app.writeClipboard(text, { source: 'user' });
+    }
   }
 
   public attach(
@@ -1379,7 +1396,7 @@ export class TerminalInstanceManager {
     if (!managed) return;
     let text = '';
     try {
-      const res = await window.termi.app.readClipboard();
+      const res = await window.termi.app.readClipboard({ source: 'user' });
       text = res.text;
     } catch {
       try {

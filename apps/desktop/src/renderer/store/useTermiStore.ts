@@ -2150,7 +2150,12 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
     set({ pendingOsc52Read: null });
     if (!pending) return;
     try {
-      const res = await window.termi.app.readClipboard();
+      const res = await window.termi.app.readClipboard({ source: 'osc52' });
+      if (res.ok === false) {
+        get().setStatusBanner(`Blocked OSC 52 clipboard read (${res.reason ?? 'denied'}).`);
+        terminalManager.focus(pending.sessionId);
+        return;
+      }
       terminalManager.sendOsc52ReadResponse(pending.sessionId, pending.selection, res.text ?? '');
       terminalManager.focus(pending.sessionId);
     } catch {

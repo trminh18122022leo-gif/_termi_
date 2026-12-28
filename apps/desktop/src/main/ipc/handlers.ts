@@ -7,7 +7,6 @@ import {
   AmbientMediaReadSchema,
   AppNotifyRequestSchema,
   BackgroundImageReadSchema,
-  ClipboardWriteSchema,
   DynamicSpecIndexRequestSchema,
   evaluateUpdateIntegrityPolicy,
   ExportBufferSchema,
@@ -57,6 +56,7 @@ import {
   setCliPathShim,
   setExplorerContextMenu,
 } from '../windows-shell/integration.js';
+import { handleClipboardReadIpc, handleClipboardWriteIpc } from './clipboard-policy.js';
 
 declare const __TERMI_SIGNED_BUILD__: boolean | undefined;
 declare const __TERMI_RELEASE_CHANNEL__: UpdateDistributionChannel | undefined;
@@ -153,21 +153,27 @@ export function registerIpcHandlers(deps: {
     return { ok: true };
   });
 
-  handle(IPC_CHANNELS.APP_CLIPBOARD_READ, () => ({
-    text: clipboard.readText().slice(0, 262_144),
-  }));
+  handle(IPC_CHANNELS.APP_CLIPBOARD_READ, (event, rawArg) =>
+    handleClipboardReadIpc(rawArg, {
+      readPolicy: deps.settingsStore.getSettings().terminal.osc52ReadPolicy ?? 'deny',
+      isWindowFocused: () => {
+        const entry = deps.windowManager.getEntryByWebContents(event.sender);
+        return Boolean(entry && !entry.win.isDestroyed() && entry.win.isFocused());
+      },
+      readText: () => clipboard.readText(),
+    })
+  );
 
-  handle(IPC_CHANNELS.APP_CLIPBOARD_WRITE, (event, rawArg) => {
-    const { text, requireFocused } = ClipboardWriteSchema.parse(rawArg);
-    if (requireFocused) {
-      const entry = deps.windowManager.getEntryByWebContents(event.sender);
-      if (!entry || entry.win.isDestroyed() || !entry.win.isFocused()) {
-        return { ok: false, reason: 'osc52-write-requires-focus' };
-      }
-    }
-    clipboard.writeText(text);
-    return { ok: true };
-  });
+  handle(IPC_CHANNELS.APP_CLIPBOARD_WRITE, (event, rawArg) =>
+    handleClipboardWriteIpc(rawArg, {
+      writePolicy: deps.settingsStore.getSettings().terminal.osc52WritePolicy ?? 'focused-only',
+      isWindowFocused: () => {
+        const entry = deps.windowManager.getEntryByWebContents(event.sender);
+        return Boolean(entry && !entry.win.isDestroyed() && entry.win.isFocused());
+      },
+      writeText: (text) => clipboard.writeText(text),
+    })
+  );
 
   handle(IPC_CHANNELS.APP_OPEN_LOCAL_PATH, async (_event, rawArg) => {
     const req = OpenLocalPathSchema.parse(rawArg);

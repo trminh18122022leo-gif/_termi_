@@ -198,8 +198,11 @@ export interface TermiPreloadApi {
   app: {
     getInfo(): Promise<AppInfoResponse>;
     openExternal(url: string): Promise<{ ok: boolean; reason?: string }>;
-    readClipboard(): Promise<{ text: string }>;
-    writeClipboard(text: string, opts?: { requireFocused?: boolean }): Promise<{ ok: boolean; reason?: string }>;
+    readClipboard(opts: { source: 'user' | 'osc52' }): Promise<{ text: string; ok?: boolean; reason?: string }>;
+    writeClipboard(
+      text: string,
+      opts: { requireFocused?: boolean; source: 'user' | 'osc52' }
+    ): Promise<{ ok: boolean; reason?: string }>;
     getDroppedFilePath(file: File): string;
     openLocalPath(req: {
       targetPath: string;
@@ -652,11 +655,16 @@ const api: TermiPreloadApi = {
   app: {
     getInfo: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_INFO),
     openExternal: (url) => ipcRenderer.invoke(IPC_CHANNELS.APP_OPEN_EXTERNAL, { url }),
-    readClipboard: () => ipcRenderer.invoke(IPC_CHANNELS.APP_CLIPBOARD_READ),
+    readClipboard: (opts) =>
+      ipcRenderer.invoke(
+        IPC_CHANNELS.APP_CLIPBOARD_READ,
+        opts && typeof opts === 'object' ? { source: opts.source } : undefined
+      ),
     writeClipboard: (text, opts) =>
       ipcRenderer.invoke(IPC_CHANNELS.APP_CLIPBOARD_WRITE, {
         text,
         ...(opts?.requireFocused !== undefined ? { requireFocused: opts.requireFocused } : {}),
+        ...(opts?.source !== undefined ? { source: opts.source } : {}),
       }),
     getDroppedFilePath: (file) => {
       try {

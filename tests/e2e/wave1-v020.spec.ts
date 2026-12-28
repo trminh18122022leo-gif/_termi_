@@ -98,6 +98,37 @@ test.describe('Termi Wave 1 (v0.2.0) — VT/Graphics, CWE-150 Shield & Global Se
     await page.selectOption('[data-testid="select-osc52-read"]', 'deny');
     await page.keyboard.press('Escape');
 
+    // Live Electron 45.8.2 IPC checks: required source (default deny), OSC 52 deny, user round-trip
+    const ipcCheck = await page.evaluate(async () => {
+      const api = window.termi.app as unknown as {
+        readClipboard: (opts?: unknown) => Promise<{ text: string; ok?: boolean; reason?: string }>;
+        writeClipboard: (text: string, opts?: unknown) => Promise<{ ok: boolean; reason?: string }>;
+      };
+      const missingRead = await api.readClipboard();
+      const missingWrite = await api.writeClipboard('should-block');
+      const osc52ReadDenied = await api.readClipboard({ source: 'osc52' });
+      const token = `TERMI_IPC_CLIP_${Date.now()}`;
+      const userWrite = await api.writeClipboard(token, { source: 'user' });
+      const userRead = await api.readClipboard({ source: 'user' });
+      return { missingRead, missingWrite, osc52ReadDenied, userWrite, userRead, token };
+    });
+    expect(ipcCheck.missingRead).toEqual({
+      text: '',
+      ok: false,
+      reason: 'clipboard-source-required',
+    });
+    expect(ipcCheck.missingWrite).toEqual({
+      ok: false,
+      reason: 'clipboard-source-required',
+    });
+    expect(ipcCheck.osc52ReadDenied).toEqual({
+      text: '',
+      ok: false,
+      reason: 'osc52-read-denied',
+    });
+    expect(ipcCheck.userWrite).toEqual({ ok: true });
+    expect(ipcCheck.userRead).toEqual({ text: ipcCheck.token, ok: true });
+
     // Command Palette fuzzy search + live theme preview restored on Esc
     const initialAppearance = await page.evaluate(() => document.documentElement.dataset.appearance);
     await page.keyboard.press('Control+k');

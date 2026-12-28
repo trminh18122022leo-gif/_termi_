@@ -170,6 +170,7 @@ export interface UiMessages {
     fontFamilyDesc: string;
     fontWeightLigatures: string;
     fontWeightLigaturesDesc: string;
+    lineHeight: string;
     cursorStyle: string;
     cursorBlink: string;
     cursorBlinkDesc: string;
@@ -179,6 +180,11 @@ export interface UiMessages {
     rendererWebgl: string;
     rendererWasm: string;
     rendererDom: string;
+    scrollbackBuffer: string;
+    scrollbackBufferDesc: string;
+    linesUnit: string;
+    lowMemoryTag: string;
+    defaultTag: string;
     copyOnSelect: string;
     copyOnSelectDesc: string;
     preWarmTray: string;
@@ -201,8 +207,16 @@ export interface UiMessages {
     restoreLayoutDesc: string;
     startupBehavior: string;
     rightClickAction: string;
+    rightClickActionDesc: string;
+    rightClickContextMenu: string;
+    rightClickQuickPaste: string;
     warnMultiLinePaste: string;
+    warnMultiLinePasteDesc: string;
     bellStyle: string;
+    bellStyleDesc: string;
+    bellVisual: string;
+    bellAudible: string;
+    bellNone: string;
     quakeTitle: string;
     windowsShellTitle: string;
     explorerContextMenu: string;
@@ -423,6 +437,13 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       rendererWebgl: 'Standard WebGL2 GPU (Recommended)',
       rendererWasm: 'WASM High-Throughput (Experimental / Beta)',
       rendererDom: 'Low-Memory DOM Fallback',
+      lineHeight: 'Line Height',
+      scrollbackBuffer: 'Scrollback Buffer',
+      scrollbackBufferDesc:
+        'Lower values reduce per-session renderer RAM without interrupting running shells.',
+      linesUnit: 'lines',
+      lowMemoryTag: 'Low Memory',
+      defaultTag: 'Default',
       copyOnSelect: 'Copy on Select',
       copyOnSelectDesc: 'Automatically copy highlighted terminal text to the clipboard.',
       preWarmTray: 'Keep Pre-Warmed in System Tray',
@@ -451,8 +472,18 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
         'Reopens saved tabs, split panes, profiles, and directories on launch (does not restore terminated processes).',
       startupBehavior: 'Startup Behavior',
       rightClickAction: 'Right-Click Behavior',
+      rightClickActionDesc:
+        'Show Windows Terminal–style context menu or quick-paste on right-click.',
+      rightClickContextMenu: 'Context Menu',
+      rightClickQuickPaste: 'Copy / Quick Paste',
       warnMultiLinePaste: 'Warn Before Multi-Line Paste',
+      warnMultiLinePasteDesc:
+        'Prompt with a preview before pasting multi-line clipboard text into a live shell.',
       bellStyle: 'Terminal Bell Style',
+      bellStyleDesc: 'Visual border flash, subtle audible chime, or silent.',
+      bellVisual: 'Visual Flash',
+      bellAudible: 'Audible Tone',
+      bellNone: 'None',
       quakeTitle: 'Quake Mode Dropdown Window',
       windowsShellTitle: 'Windows Shell Integration (Per-User HKCU · Opt-In & Reversible)',
       explorerContextMenu: 'Explorer Context Menu ("Open in Termi")',
@@ -677,6 +708,13 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       rendererWebgl: 'Standard WebGL2 GPU (Khuyên dùng)',
       rendererWasm: 'Lõi WASM hiệu năng cao (Thử nghiệm / Beta)',
       rendererDom: 'Chế độ DOM tiết kiệm RAM',
+      lineHeight: 'Chiều cao dòng',
+      scrollbackBuffer: 'Bộ đệm cuộn ngược',
+      scrollbackBufferDesc:
+        'Giá trị thấp hơn giúp giảm RAM cho từng phiên mà không làm gián đoạn shell đang chạy.',
+      linesUnit: 'dòng',
+      lowMemoryTag: 'Tiết kiệm RAM',
+      defaultTag: 'Mặc định',
       copyOnSelect: 'Tự sao chép khi bôi đen',
       copyOnSelectDesc: 'Tự động đưa văn bản bôi đen trong terminal vào bảng tạm.',
       preWarmTray: 'Giữ sẵn nền ở khay hệ thống (System Tray)',
@@ -705,8 +743,18 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
         'Mở lại các tab, khung chia, hồ sơ và thư mục khi khởi chạy (không khôi phục tiến trình đã tắt).',
       startupBehavior: 'Hành vi khi khởi chạy',
       rightClickAction: 'Hành vi chuột phải',
+      rightClickActionDesc:
+        'Hiển thị menu ngữ cảnh kiểu Windows Terminal hoặc dán nhanh khi nhấp chuột phải.',
+      rightClickContextMenu: 'Menu ngữ cảnh',
+      rightClickQuickPaste: 'Sao chép / Dán nhanh',
       warnMultiLinePaste: 'Cảnh báo trước khi dán nhiều dòng',
+      warnMultiLinePasteDesc:
+        'Hiển thị bản xem trước trước khi dán văn bản nhiều dòng từ bảng tạm vào shell đang chạy.',
       bellStyle: 'Kiểu chuông báo Terminal',
+      bellStyleDesc: 'Nháy viền trực quan, âm báo nhẹ hoặc tắt tiếng.',
+      bellVisual: 'Nháy viền',
+      bellAudible: 'Âm báo',
+      bellNone: 'Tắt',
       quakeTitle: 'Cửa sổ thả xuống Quake Mode',
       windowsShellTitle: 'Tích hợp Windows Shell (Chỉ HKCU người dùng · Tự chọn & Hoàn tác sạch)',
       explorerContextMenu: 'Menu chuột phải Explorer ("Open in Termi")',

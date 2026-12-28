@@ -1349,7 +1349,7 @@ export const SettingsModal: React.FC = () => {
                     <div className="termi-setting-row">
                       <div className="termi-setting-row-text">
                         <span className="termi-setting-label">
-                          Line Height ({settings.terminal.lineHeight.toFixed(2)})
+                          {t.settings.lineHeight} ({settings.terminal.lineHeight.toFixed(2)})
                         </span>
                       </div>
                       <input
@@ -1430,10 +1430,10 @@ export const SettingsModal: React.FC = () => {
                     <div className="termi-setting-row">
                       <div className="termi-setting-row-text">
                         <span className="termi-setting-label">
-                          Scrollback Buffer ({settings.terminal.scrollback.toLocaleString()} lines)
+                          {t.settings.scrollbackBuffer} ({settings.terminal.scrollback.toLocaleString()} {t.settings.linesUnit})
                         </span>
                         <span className="termi-setting-desc">
-                          Lower values reduce per-session renderer RAM without interrupting running shells.
+                          {t.settings.scrollbackBufferDesc}
                         </span>
                       </div>
                       <select
@@ -1446,11 +1446,11 @@ export const SettingsModal: React.FC = () => {
                           })
                         }
                       >
-                        <option value="1000">1,000 lines (Low Memory)</option>
-                        <option value="2500">2,500 lines</option>
-                        <option value="5000">5,000 lines (Default)</option>
-                        <option value="10000">10,000 lines</option>
-                        <option value="25000">25,000 lines</option>
+                        <option value="1000">{`1,000 ${t.settings.linesUnit} (${t.settings.lowMemoryTag})`}</option>
+                        <option value="2500">{`2,500 ${t.settings.linesUnit}`}</option>
+                        <option value="5000">{`5,000 ${t.settings.linesUnit} (${t.settings.defaultTag})`}</option>
+                        <option value="10000">{`10,000 ${t.settings.linesUnit}`}</option>
+                        <option value="25000">{`25,000 ${t.settings.linesUnit}`}</option>
                       </select>
                     </div>
 
@@ -1474,7 +1474,7 @@ export const SettingsModal: React.FC = () => {
                       <div className="termi-setting-row-text">
                         <span className="termi-setting-label">{t.settings.rightClickAction}</span>
                         <span className="termi-setting-desc">
-                          Show Windows Terminal–style context menu or quick-paste on right-click.
+                          {t.settings.rightClickActionDesc}
                         </span>
                       </div>
                       <select
@@ -1488,8 +1488,8 @@ export const SettingsModal: React.FC = () => {
                           })
                         }
                       >
-                        <option value="context-menu">Context Menu</option>
-                        <option value="paste">Copy / Quick Paste</option>
+                        <option value="context-menu">{t.settings.rightClickContextMenu}</option>
+                        <option value="paste">{t.settings.rightClickQuickPaste}</option>
                       </select>
                     </div>
 
@@ -1497,7 +1497,7 @@ export const SettingsModal: React.FC = () => {
                       <div className="termi-setting-row-text">
                         <span className="termi-setting-label">{t.settings.warnMultiLinePaste}</span>
                         <span className="termi-setting-desc">
-                          Prompt with a preview before pasting multi-line clipboard text into a live shell.
+                          {t.settings.warnMultiLinePasteDesc}
                         </span>
                       </div>
                       <Switch.Root
@@ -1515,7 +1515,7 @@ export const SettingsModal: React.FC = () => {
                       <div className="termi-setting-row-text">
                         <span className="termi-setting-label">{t.settings.bellStyle}</span>
                         <span className="termi-setting-desc">
-                          Visual border flash, subtle audible chime, or silent.
+                          {t.settings.bellStyleDesc}
                         </span>
                       </div>
                       <select
@@ -1527,9 +1527,9 @@ export const SettingsModal: React.FC = () => {
                           })
                         }
                       >
-                        <option value="visual">Visual Flash</option>
-                        <option value="audible">Audible Tone</option>
-                        <option value="none">None</option>
+                        <option value="visual">{t.settings.bellVisual}</option>
+                        <option value="audible">{t.settings.bellAudible}</option>
+                        <option value="none">{t.settings.bellNone}</option>
                       </select>
                     </div>
 

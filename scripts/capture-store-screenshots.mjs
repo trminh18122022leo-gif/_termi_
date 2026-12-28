@@ -69,8 +69,12 @@ async function main() {
     // 2. v020-02-appearance-ambient-apca-cvd.png
     await page.click('[data-testid="btn-settings"]');
     await page.waitForSelector('[data-testid="settings-modal"]');
-    await page.selectOption('[data-testid="select-cvd-sim"]', 'deuteranopia');
     await page.click('[data-testid="theme-card-catppuccin-mocha"]');
+    await page.selectOption('[data-testid="select-cvd-sim"]', 'deuteranopia');
+    await page.locator('[data-testid="studio-apca-badge"]').evaluate((el) => {
+      const section = el.closest('.termi-setting-group') ?? el;
+      section.scrollIntoView({ block: 'start', behavior: 'instant' });
+    });
     await page.waitForTimeout(300);
     await shot('v020-02-appearance-ambient-apca-cvd.png');
 

@@ -164,6 +164,7 @@ export class TerminalInstanceManager {
   private currentOsc52ReadPolicy: Osc52ReadPolicy = 'deny';
   private currentOsc52WritePolicy: Osc52WritePolicy = 'focused-only';
   private currentBlockDangerousQueries = true;
+  private hibernated = false;
 
   constructor() {
     if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
@@ -321,13 +322,17 @@ export class TerminalInstanceManager {
       fontWeight: (ov?.fontWeight ?? settings.terminal.fontWeight) as 'normal' | '500' | '600' | 'bold',
       lineHeight: ov?.lineHeight ?? settings.terminal.lineHeight,
       cursorStyle: ov?.cursorStyle ?? settings.terminal.cursorStyle,
-      cursorBlink: settings.reducedMotion ? false : (ov?.cursorBlink ?? settings.terminal.cursorBlink),
+      cursorBlink:
+        settings.reducedMotion || this.hibernated
+          ? false
+          : (ov?.cursorBlink ?? settings.terminal.cursorBlink),
       scrollback: settings.terminal.scrollback,
       theme: toXtermTheme(effectiveTheme, ov?.cursorColor),
       macOptionIsMeta: isMac,
       macOptionClickForcesSelection: isMac,
       rightClickSelectsWord: false,
-      smoothScrollDuration: settings.reducedMotion || settings.performanceMode ? 0 : 90,
+      smoothScrollDuration:
+        settings.reducedMotion || settings.performanceMode || this.hibernated ? 0 : 90,
       rescaleOverlappingGlyphs: true,
       // CWE-150: explicitly lock down dangerous XTWINOPS window title/icon readback & resize ops
       windowOptions: {
@@ -765,8 +770,24 @@ export class TerminalInstanceManager {
   }
 
   public setHibernated(hibernated: boolean): void {
+    this.hibernated = hibernated;
     for (const managed of this.instances.values()) {
       managed.wasmAdapter?.setHibernated(hibernated);
+      const settings = managed.lastSettings;
+      if (settings) {
+        const ov = managed.profileId ? settings.profileOverrides?.[managed.profileId] : undefined;
+        managed.terminal.options.cursorBlink =
+          hibernated || settings.reducedMotion
+            ? false
+            : (ov?.cursorBlink ?? settings.terminal.cursorBlink);
+        managed.terminal.options.smoothScrollDuration =
+          hibernated || settings.reducedMotion || settings.performanceMode ? 0 : 90;
+      } else {
+        managed.terminal.options.cursorBlink = hibernated ? false : managed.terminal.options.cursorBlink;
+        managed.terminal.options.smoothScrollDuration = hibernated
+          ? 0
+          : managed.terminal.options.smoothScrollDuration;
+      }
     }
   }
 
@@ -1504,9 +1525,13 @@ export class TerminalInstanceManager {
       t.options.fontWeight = (ov?.fontWeight ?? settings.terminal.fontWeight) as 'normal' | '500' | '600' | 'bold';
       t.options.lineHeight = ov?.lineHeight ?? settings.terminal.lineHeight;
       t.options.cursorStyle = ov?.cursorStyle ?? settings.terminal.cursorStyle;
-      t.options.cursorBlink = settings.reducedMotion ? false : (ov?.cursorBlink ?? settings.terminal.cursorBlink);
+      t.options.cursorBlink =
+        settings.reducedMotion || this.hibernated
+          ? false
+          : (ov?.cursorBlink ?? settings.terminal.cursorBlink);
       t.options.scrollback = settings.terminal.scrollback;
-      t.options.smoothScrollDuration = settings.reducedMotion || settings.performanceMode ? 0 : 90;
+      t.options.smoothScrollDuration =
+        settings.reducedMotion || settings.performanceMode || this.hibernated ? 0 : 90;
 
       if (t.element) {
         managed.lastTheme = effTheme;

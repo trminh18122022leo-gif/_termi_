@@ -178,6 +178,11 @@ export interface DiagnosticsMetricsResponse {
     conptyBinaryPath?: string | null;
     conptyVersion?: string | null;
   };
+  sftp: {
+    activeHandles: number;
+    activeProcesses: number;
+    totalOperations: number;
+  };
 }
 
 export interface IntelliSenseMetricsResponse {

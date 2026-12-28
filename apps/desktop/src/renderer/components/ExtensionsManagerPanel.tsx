@@ -7,6 +7,7 @@ import type {
   WasmPluginStatus,
 } from '@termi/ecosystem';
 import { useTermiStore } from '../store/useTermiStore.js';
+import { useI18n } from '../i18n/messages.js';
 
 const SAMPLE_DECLARATIVE_PACK = JSON.stringify(
   {
@@ -40,6 +41,7 @@ const SAMPLE_DECLARATIVE_PACK = JSON.stringify(
 );
 
 export const ExtensionsManagerPanel: React.FC = () => {
+  const t = useI18n();
   const tabs = useTermiStore((s) => s.tabs);
   const activeSession = useTermiStore((s) => s.getActiveSession());
   const commandBlocks = useTermiStore((s) =>
@@ -71,12 +73,11 @@ export const ExtensionsManagerPanel: React.FC = () => {
     <div className="termi-detail-stack" data-testid="settings-extensions-panel">
       <div className="termi-info-card">
         <strong style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <Shield size={14} /> Two-Tier Secure Extensibility (Zero JS Eval)
+          <Shield size={14} /> {t.extensions.securityTitle}
         </strong>
         <div className="termi-muted-sm">
-          Termi NEVER executes third-party JavaScript in Node/Main or Renderer contexts.
-          Tier 1 accepts declarative Zod v4 <code>.termi-pack.json</code> bundles only.
-          Tier 2 executes capability-gated WebAssembly (WASM) plugins inside isolated Worker threads with strict memory &amp; timeout caps.
+          {t.extensions.securityDescPrefix} <code>.termi-pack.json</code> {t.extensions.securityDescMid}
+          {t.extensions.securityDescSuffix ? ` ${t.extensions.securityDescSuffix}` : ''}
         </div>
       </div>
 
@@ -84,7 +85,7 @@ export const ExtensionsManagerPanel: React.FC = () => {
       <div className="termi-setting-group" data-testid="tier1-packs-section">
         <h4 className="termi-setting-group-title">
           <Package size={13} style={{ marginRight: 5 }} />
-          Tier 1 — Declarative Community Packs ({packs.length} installed)
+          {t.extensions.tier1Title} ({packs.length} {t.extensions.installedSuffix})
         </h4>
         <textarea
           className="termi-input"
@@ -106,10 +107,10 @@ export const ExtensionsManagerPanel: React.FC = () => {
             onClick={async () => {
               const res = await window.termi.ecosystem.extensions.previewPack(packInput);
               setPreview(res);
-              setPackMsg(res.ok ? null : `Validation rejected: ${res.errors.join('; ')}`);
+              setPackMsg(res.ok ? null : `${t.extensions.validationRejected} ${res.errors.join('; ')}`);
             }}
           >
-            Validate &amp; Compute SHA-256
+            {t.extensions.validateAndHash}
           </button>
           <button
             type="button"
@@ -119,15 +120,15 @@ export const ExtensionsManagerPanel: React.FC = () => {
             onClick={async () => {
               const res = await window.termi.ecosystem.extensions.installPack(packInput);
               if (res.ok && res.installed) {
-                setPackMsg(`Installed "${res.installed.pack.name}" (SHA-256: ${res.installed.sha256.slice(0, 16)}…).`);
+                setPackMsg(`${t.extensions.installedMsgPrefix} "${res.installed.pack.name}" (SHA-256: ${res.installed.sha256.slice(0, 16)}…).`);
                 setPreview(null);
                 void refresh();
               } else {
-                setPackMsg(`Install failed: ${res.errors.join('; ')}`);
+                setPackMsg(`${t.extensions.installFailed} ${res.errors.join('; ')}`);
               }
             }}
           >
-            Install Validated Pack
+            {t.extensions.installValidatedPack}
           </button>
         </div>
 
@@ -137,10 +138,10 @@ export const ExtensionsManagerPanel: React.FC = () => {
               {preview.pack.name} v{preview.pack.version} ({preview.pack.license})
             </strong>
             <div className="termi-muted-sm">
-              SHA-256: <code>{preview.sha256}</code> · {preview.byteLength} bytes
+              SHA-256: <code>{preview.sha256}</code> · {preview.byteLength} {t.extensions.bytesUnit}
             </div>
             <div className="termi-muted-sm">
-              Themes: {preview.counts?.themes ?? 0} · Workflows: {preview.counts?.workflows ?? 0} · CLI Specs: {preview.counts?.cliSpecs ?? 0} · Snippets: {preview.counts?.snippets ?? 0} · Skills: {preview.counts?.skills ?? 0}
+              {t.extensions.countThemes}: {preview.counts?.themes ?? 0} · {t.extensions.countWorkflows}: {preview.counts?.workflows ?? 0} · {t.extensions.countCliSpecs}: {preview.counts?.cliSpecs ?? 0} · {t.extensions.countSnippets}: {preview.counts?.snippets ?? 0} · {t.extensions.countSkills}: {preview.counts?.skills ?? 0}
             </div>
           </div>
         )}
@@ -160,7 +161,7 @@ export const ExtensionsManagerPanel: React.FC = () => {
             <button
               type="button"
               className="termi-icon-btn"
-              aria-label={`Uninstall ${item.pack.name}`}
+              aria-label={`${t.extensions.uninstallAriaPrefix} ${item.pack.name}`}
               onClick={async () => {
                 const res = await window.termi.ecosystem.extensions.uninstallPack(item.pack.id);
                 setPacks(res.packs);
@@ -175,19 +176,26 @@ export const ExtensionsManagerPanel: React.FC = () => {
       {/* Tier 2: Sandboxed WASM Plugins */}
       <div className="termi-setting-group" data-testid="tier2-wasm-section">
         <h4 className="termi-setting-group-title">
-          Tier 2 — Capability-Gated WASM Sandbox Plugins ({wasmPlugins.length})
+          {t.extensions.tier2Title} ({wasmPlugins.length})
         </h4>
-        {wasmPlugins.map((pl) => (
+        {wasmPlugins.map((pl) => {
+          const localized =
+            t.extensions.builtinPlugins[
+              pl.manifest.id as keyof typeof t.extensions.builtinPlugins
+            ];
+          const pluginName = localized?.name ?? pl.manifest.name;
+          const pluginDesc = localized?.description ?? pl.manifest.description;
+          return (
           <div key={pl.manifest.id} className="termi-info-card" style={{ gap: 6 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-              <strong>{pl.manifest.name} v{pl.manifest.version}</strong>
+              <strong>{pluginName} v{pl.manifest.version}</strong>
               <span className={`termi-badge ${pl.approved ? 'is-success' : 'is-warning'}`}>
-                {pl.approved ? 'Approved' : 'Approval Required'}
+                {pl.approved ? t.extensions.statusApproved : t.extensions.statusApprovalRequired}
               </span>
             </div>
-            <div className="termi-muted-sm">{pl.manifest.description}</div>
+            <div className="termi-muted-sm">{pluginDesc}</div>
             <div className="termi-muted-sm" style={{ fontFamily: 'var(--termi-font-mono)', fontSize: 10.5 }}>
-              Capabilities: [{pl.manifest.capabilities.join(', ')}] · MaxMem: {pl.manifest.maxMemoryPages * 64} KB · Timeout: {pl.manifest.timeoutMs} ms · Valid WASM: {pl.verifiedValidWasm ? 'YES' : 'NO'}
+              {t.extensions.capabilitiesLabel}: [{pl.manifest.capabilities.join(', ')}] · {t.extensions.maxMemLabel}: {pl.manifest.maxMemoryPages * 64} KB · {t.extensions.timeoutLabel}: {pl.manifest.timeoutMs} ms · {t.extensions.validWasmLabel}: {pl.verifiedValidWasm ? t.extensions.yes : t.extensions.no}
             </div>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {!pl.approved ? (
@@ -200,7 +208,7 @@ export const ExtensionsManagerPanel: React.FC = () => {
                     setWasmPlugins(res.plugins);
                   }}
                 >
-                  Approve Permissions
+                  {t.extensions.approvePermissions}
                 </button>
               ) : (
                 <>
@@ -219,7 +227,7 @@ export const ExtensionsManagerPanel: React.FC = () => {
                       setWasmResult(res);
                     }}
                   >
-                    <Play size={11} /> Test in Sandbox
+                    <Play size={11} /> {t.extensions.testInSandbox}
                   </button>
                   <button
                     type="button"
@@ -229,18 +237,19 @@ export const ExtensionsManagerPanel: React.FC = () => {
                       setWasmPlugins(res.plugins);
                     }}
                   >
-                    Revoke
+                    {t.extensions.revoke}
                   </button>
                 </>
               )}
             </div>
           </div>
-        ))}
+          );
+        })}
         {wasmResult && (
           <div className="termi-info-card" data-testid="wasm-sandbox-result">
             <strong style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <CheckCircle2 size={13} />
-              {wasmResult.ok ? wasmResult.summary : `Blocked: ${wasmResult.error}`}
+              {wasmResult.ok ? wasmResult.summary : `${t.extensions.blockedPrefix} ${wasmResult.error}`}
             </strong>
           </div>
         )}

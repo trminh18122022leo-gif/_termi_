@@ -32,9 +32,21 @@ function killProcessTree(pid: number): void {
  * - Audit record emission
  */
 export class SafeProcessRunner {
-  private readonly activeProcesses = new Map<string, { pid: number; abort: () => void }>();
+  private readonly activeProcesses = new Map<
+    string,
+    { pid: number; action: string; abort: () => void }
+  >();
 
   constructor(private readonly policy: ExecutionPolicyEngine) {}
+
+  public getActiveProcessCount(actionPrefix?: string): number {
+    if (!actionPrefix) return this.activeProcesses.size;
+    let count = 0;
+    for (const entry of this.activeProcesses.values()) {
+      if (entry.action.startsWith(actionPrefix)) count++;
+    }
+    return count;
+  }
 
   public cancel(requestId: string): boolean {
     const entry = this.activeProcesses.get(requestId);
@@ -207,7 +219,11 @@ export class SafeProcessRunner {
       };
 
       if (child.pid) {
-        this.activeProcesses.set(request.id, { pid: child.pid, abort: onAbort });
+        this.activeProcesses.set(request.id, {
+          pid: child.pid,
+          action: request.action,
+          abort: onAbort,
+        });
       }
 
       if (externalSignal) {

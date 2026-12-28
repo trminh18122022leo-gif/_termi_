@@ -696,6 +696,7 @@ export function registerIpcHandlers(deps: {
       totalCpuPercent: Number(totalCpuPercent.toFixed(2)),
       processes,
       pty: deps.ptyService.getDiagnostics(),
+      sftp: deps.ecosystem.sftp.getDiagnostics(),
     };
   });
 

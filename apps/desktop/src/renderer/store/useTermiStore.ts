@@ -313,7 +313,9 @@ function applyThemeCssVariables(
   root.style.setProperty('--termi-pane-padding', `${settings.terminal.padding ?? 8}px`);
   root.style.setProperty(
     '--termi-glass-blur',
-    settings.performanceMode ? '0px' : `${theme.surfacePreferences?.blurRadiusPx ?? 16}px`
+    settings.performanceMode || hibernation?.hibernated
+      ? '0px'
+      : `${theme.surfacePreferences?.blurRadiusPx ?? 16}px`
   );
   root.style.setProperty('--termi-font-mono', settings.terminal.fontFamily);
   root.style.setProperty(
@@ -663,6 +665,7 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
       previewThemeId: null,
     });
     applyThemeCssVariables(activeTheme, settings, hibernation);
+    terminalManager.setHibernated(hibernation.hibernated);
 
     set({
       appInfo,
@@ -1267,10 +1270,13 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
       });
 
       window.termi.settings.onSettingsSynced(({ settings: synced }) => {
-        set({ settings: synced });
+        const stPrev = get();
+        const hibernation = computeHibernationFromState(stPrev.powerState, synced);
+        set({ settings: synced, hibernation });
         const st = get();
         const nextTheme = resolveThemeFromState(st);
-        applyThemeCssVariables(nextTheme, synced);
+        applyThemeCssVariables(nextTheme, synced, hibernation);
+        terminalManager.setHibernated(hibernation.hibernated);
         terminalManager.applyThemeAndSettings(nextTheme, synced, st.themes);
         void st.refreshProfiles();
       });
@@ -2184,6 +2190,7 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
     }));
     const nextTheme = resolveThemeFromState(get());
     applyThemeCssVariables(nextTheme, settings, hibernation);
+    terminalManager.setHibernated(hibernation.hibernated);
     terminalManager.applyThemeAndSettings(nextTheme, settings, get().themes);
     syncScheduledAppearanceTimer(get);
     if (patch.profileOverrides !== undefined) {
@@ -2197,6 +2204,7 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
     set({ settings, hibernation, previewThemeId: null });
     const nextTheme = resolveThemeFromState(get());
     applyThemeCssVariables(nextTheme, settings, hibernation);
+    terminalManager.setHibernated(hibernation.hibernated);
     terminalManager.applyThemeAndSettings(nextTheme, settings, get().themes);
     syncScheduledAppearanceTimer(get);
     await get().refreshProfiles();

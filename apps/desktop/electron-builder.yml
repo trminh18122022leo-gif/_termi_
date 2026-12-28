@@ -15,6 +15,10 @@ files:
   - "package.json"
   - "!src/**"
   - "!scripts/**"
+  - "!**/node_modules/node-pty/third_party{,/**/*}"
+  - "!**/node_modules/node-pty/src{,/**/*}"
+  - "!**/node_modules/node-pty/deps{,/**/*}"
+  - "!**/node_modules/node-pty/scripts{,/**/*}"
 extraResources:
   - from: build-resources/termi-cli
     to: cli
@@ -35,6 +39,9 @@ extraMetadata:
 win:
   icon: build-resources/icon.ico
   verifyUpdateCodeSignature: true
+  files:
+    - "!**/node_modules/node-pty/prebuilds/darwin-*{,/**/*}"
+    - "!**/node_modules/node-pty/prebuilds/win32-arm64{,/**/*}"
   target:
     - target: nsis
       arch:

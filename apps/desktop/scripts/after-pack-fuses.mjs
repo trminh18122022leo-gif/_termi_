@@ -1,7 +1,12 @@
 import path from 'node:path';
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { flipFuses, FuseVersion, FuseV1Options } from '@electron/fuses';
 import { syncConptyToDir } from '../../../scripts/sync-conpty.mjs';
+import { verifyPackagedConpty } from '../../../scripts/verify-conpty.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const repoVersionJsonPath = path.resolve(__dirname, '../../../resources/conpty/VERSION.json');
 
 /**
  * electron-builder afterPack hook.
@@ -50,6 +55,18 @@ export default async function afterPack(context) {
         `[termi:conpty] Synced bundled ConPTY ${syncRes.version ?? ''} into packaged node-pty build/Release (${syncRes.synced.join(', ') || 'up-to-date'}).`
       );
     }
+    const verifyRes = verifyPackagedConpty({
+      appOutDir,
+      expectedVersionJsonPath: repoVersionJsonPath,
+    });
+    if (!verifyRes.ok) {
+      throw new Error(
+        `[termi:conpty] Packaged ConPTY integrity check FAILED:\n${verifyRes.errors.join('\n')}`
+      );
+    }
+    console.log(
+      `[termi:conpty] Verified ${verifyRes.checkedFiles.length} ConPTY binaries (v${verifyRes.packageVersion}) across resources & app.asar.unpacked.`
+    );
   }
 
   await flipFuses(executablePath, {

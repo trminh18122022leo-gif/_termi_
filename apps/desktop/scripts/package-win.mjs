@@ -55,6 +55,12 @@ const electronDistArgs =
     ? [`-c.electronDist=${localElectronDist}`]
     : [];
 
+if (process.platform === 'win32') {
+  console.log('[package-win] Syncing and verifying bundled ConPTY PE FileVersion & SHA-256 (pre-package gate)...');
+  runStep(process.execPath, [path.resolve(__dirname, '../../../scripts/sync-conpty.mjs')], env);
+  runStep(process.execPath, [path.resolve(__dirname, '../../../scripts/verify-conpty.mjs'), '--mode', 'workspace'], env);
+}
+
 if (mode === 'rc') {
   env.TERMI_SIGNED_BUILD = '0';
   env.TERMI_RELEASE_CHANNEL = 'unsigned-rc';

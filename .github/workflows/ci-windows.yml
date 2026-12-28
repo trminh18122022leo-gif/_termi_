@@ -1,0 +1,139 @@
+name: Termi Windows Merge-Blocking CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      verify_native_source_rebuild:
+        description: 'Rebuild node-pty from C++ source (requires MSVC Spectre-mitigated libs on runner)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-windows-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-merge-gate:
+    name: Windows x64 — Security, Lifecycle, Build, E2E, Fuses, ConPTY, SBOM & RAM Gate
+    runs-on: windows-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install dependencies (frozen lockfile)
+        run: corepack pnpm install --frozen-lockfile
+
+      - name: Optional — Rebuild node-pty from C++ source (MSVC Spectre libs)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.verify_native_source_rebuild == true }}
+        shell: pwsh
+        run: |
+          Write-Host "Rebuilding node-pty from source using @electron/rebuild + node-gyp@13 (requires MSVC Spectre-mitigated libs)."
+          $nodePtyPkg = Get-ChildItem -Path node_modules\.pnpm -Directory -Filter 'node-pty@*' | Select-Object -First 1
+          if (-not $nodePtyPkg) { throw "node-pty package directory not found in node_modules\.pnpm" }
+          $electronPkg = Get-Content -Raw apps\desktop\package.json | ConvertFrom-Json
+          $electronVersion = $electronPkg.devDependencies.electron
+          $env:npm_config_cache = Join-Path $env:RUNNER_TEMP 'termi-empty-gyp-cache'
+          if ($env:TERMI_VC_TOOLS_VERSION) { $env:VCToolsVersion = $env:TERMI_VC_TOOLS_VERSION }
+          corepack pnpm --filter @termi/desktop exec electron-rebuild -f -w node-pty -v $electronVersion
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify node-pty native module loads in Electron ConPTY runtime
+        shell: pwsh
+        run: |
+          $electronDir = Get-ChildItem -Path node_modules\.pnpm -Directory -Filter 'electron@*' | Select-Object -First 1
+          $electronExe = Join-Path $electronDir.FullName 'node_modules\electron\dist\electron.exe'
+          if (-not (Test-Path $electronExe)) { throw "electron.exe not found at $electronExe" }
+          $nodePtyDir = Get-ChildItem -Path node_modules\.pnpm -Directory -Filter 'node-pty@*' | Select-Object -First 1
+          $nodePtyPath = Join-Path $nodePtyDir.FullName 'node_modules\node-pty'
+          $env:ELECTRON_RUN_AS_NODE = '1'
+          $env:TERMI_NODE_PTY_PATH = $nodePtyPath
+          & $electronExe -e "const pty = require(process.env.TERMI_NODE_PTY_PATH); const p = pty.spawn('cmd.exe', ['/c', 'echo __TERMI_PTY_OK__'], { cols: 80, rows: 24, useConpty: true }); let out = ''; p.onData((d) => { out += d; }); p.onExit(({ exitCode }) => { if (exitCode !== 0 || !out.includes('__TERMI_PTY_OK__')) { console.error('node-pty smoke failed:', exitCode, out); process.exit(1); } console.log('node-pty ConPTY smoke OK on Electron', process.versions.electron, 'Node', process.versions.node, 'ABI', process.versions.modules); });"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Security audit — production dependencies (strict, zero ignores)
+        run: corepack pnpm audit --prod
+
+      - name: Security audit — full dependency graph (strict, zero ignores)
+        run: corepack pnpm audit
+
+      - name: Verify Electron lifecycle & EOL gate (fallback offline snapshot if API unreachable)
+        run: node scripts/verify-electron-lifecycle.mjs --offline-policy fallback --fail-within-days 14 --warn-within-days 45
+
+      - name: Build all 5 workspace packages
+        run: corepack pnpm build
+
+      - name: Typecheck all workspace packages
+        run: corepack pnpm typecheck
+
+      - name: Unit & negative-gate tests (Vitest)
+        run: corepack pnpm test
+
+      - name: Sync & verify workspace ConPTY binaries (PE FileVersion & SHA-256)
+        run: |
+          node scripts/sync-conpty.mjs
+          node scripts/verify-conpty.mjs --mode workspace
+
+      - name: Generate deterministic SBOM & enforce baseline diff / license / notices gate
+        run: |
+          node scripts/generate-sbom.mjs
+          node scripts/verify-sbom-and-licenses.mjs
+
+      - name: Live Electron E2E tests (Playwright)
+        run: corepack pnpm test:e2e
+
+      - name: Generate icons & package Windows x64 Unsigned RC (with Fuses + afterPack ConPTY gate)
+        run: |
+          node scripts/generate-icons.mjs
+          corepack pnpm package:win:rc
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - name: Verify packaged ConPTY, 6/6 Electron Security Fuses & clean app.asar
+        run: |
+          node scripts/verify-conpty.mjs --mode packaged --dir release/win-unpacked
+          corepack pnpm verify:fuses
+          node scripts/verify-packaged-asar.mjs
+
+      - name: Package Microsoft Store AppX/MSIX & verify bundled ConPTY inside .appx
+        run: |
+          corepack pnpm package:win:msix
+          node scripts/verify-conpty.mjs --mode appx --file release/Termi-0.2.0-win-x64-store.appx
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+          WIN_STORE_IDENTITY_NAME: ${{ vars.WIN_STORE_IDENTITY_NAME || 'Katarinabluu.Termi' }}
+          WIN_STORE_PUBLISHER: ${{ vars.WIN_STORE_PUBLISHER || 'CN=E1D47F77-4A83-491A-988E-77E0D945C830' }}
+          WIN_STORE_PUBLISHER_DISPLAY_NAME: ${{ vars.WIN_STORE_PUBLISHER_DISPLAY_NAME || 'Katarinabluu' }}
+
+      - name: RAM regression & 5-tab leak gate (Private Working Set + Total WS + PTY/Handle leaks)
+        run: |
+          node scripts/benchmark.mjs --mode ram-gate --out reports/ram-gate.json
+          node scripts/verify-ram-gate.mjs --report reports/ram-gate.json
+
+      - name: Upload CI verification reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: termi-windows-ci-reports
+          path: |
+            reports/ram-gate.json
+            reports/sbom.cdx.json
+          if-no-files-found: warn
+          retention-days: 14

@@ -11,7 +11,21 @@ const appRoot = path.resolve(process.cwd(), 'apps', 'desktop');
 const require = createRequire(path.join(appRoot, 'package.json'));
 const electronExePath = require('electron');
 const packagedExePath = path.resolve(process.cwd(), 'release', 'win-unpacked', 'Termi.exe');
-const outPath = path.resolve(process.cwd(), 'reports', 'benchmarks.json');
+const modeIdx = process.argv.indexOf('--mode');
+const benchMode = modeIdx >= 0 && process.argv[modeIdx + 1] ? process.argv[modeIdx + 1] : 'full';
+if (!['full', 'ram-gate'].includes(benchMode)) {
+  console.error(`[benchmark] Unsupported --mode "${benchMode}". Expected: full | ram-gate`);
+  process.exit(1);
+}
+const outIdx = process.argv.indexOf('--out');
+const outPath = path.resolve(
+  process.cwd(),
+  outIdx >= 0 && process.argv[outIdx + 1]
+    ? process.argv[outIdx + 1]
+    : benchMode === 'ram-gate'
+      ? 'reports/ram-gate.json'
+      : 'reports/benchmarks.json'
+);
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -90,15 +104,26 @@ while ($queue.Count -gt 0) {
     }
   }
 }
+$privateWsByPid = @{}
+if ($treeIds.Count -gt 0) {
+  $filter = ($treeIds | ForEach-Object { "IDProcess = $_" }) -join ' OR '
+  $perfRows = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter $filter -ErrorAction SilentlyContinue
+  foreach ($pr in $perfRows) {
+    $privateWsByPid[[int]$pr.IDProcess] = [double]$pr.WorkingSetPrivate
+  }
+}
 $rows = @()
 foreach ($id in $treeIds) {
   $gp = Get-Process -Id $id -ErrorAction SilentlyContinue
   if ($gp) {
+    $pws = if ($privateWsByPid.ContainsKey($id)) { $privateWsByPid[$id] } else { 0 }
     $rows += [pscustomobject]@{
       pid = $id
       name = $gp.ProcessName
       cpuSec = [double]$gp.TotalProcessorTime.TotalSeconds
       wsMb = [math]::Round(($gp.WorkingSet64 / 1MB), 1)
+      privateWsMb = [math]::Round(($pws / 1MB), 1)
+      privateCommitMb = [math]::Round(($gp.PrivateMemorySize64 / 1MB), 1)
       handleCount = [int]$gp.HandleCount
     }
   }
@@ -108,29 +133,84 @@ $rows | ConvertTo-Json -Compress
   const raw = execFileSync('powershell.exe', ['-NoProfile', '-Command', ps], {
     encoding: 'utf8',
     windowsHide: true,
-    timeout: 15000,
+    timeout: 20000,
   }).trim();
   if (!raw) return [];
   const parsed = JSON.parse(raw);
   return Array.isArray(parsed) ? parsed : [parsed];
 }
 
-function sampleProcessTreeHandlesWin32(rootPid) {
-  if (process.platform !== 'win32' || !Number.isInteger(rootPid) || rootPid <= 0) {
-    return { totalHandleCount: 0, processCount: 0, processes: [] };
+function classifyProcessRole(procName) {
+  const n = String(procName ?? '').toLowerCase();
+  if (n === 'termi' || n === 'electron') return 'termi';
+  if (n === 'openconsole' || n === 'conhost') return 'conpty';
+  return 'shell';
+}
+
+function summarizeMemoryBreakdown(rows) {
+  const round1 = (v) => Number(v.toFixed(1));
+  let termiWs = 0;
+  let termiPws = 0;
+  let termiCommit = 0;
+  let conptyWs = 0;
+  let conptyPws = 0;
+  let conptyCommit = 0;
+  let shellWs = 0;
+  let shellPws = 0;
+  let shellCommit = 0;
+  let totalHandles = 0;
+  for (const r of rows) {
+    const ws = Number(r.wsMb) || 0;
+    const pws = Number(r.privateWsMb) || 0;
+    const commit = Number(r.privateCommitMb) || 0;
+    totalHandles += Number(r.handleCount) || 0;
+    const role = classifyProcessRole(r.name);
+    if (role === 'termi') {
+      termiWs += ws;
+      termiPws += pws;
+      termiCommit += commit;
+    } else if (role === 'conpty') {
+      conptyWs += ws;
+      conptyPws += pws;
+      conptyCommit += commit;
+    } else {
+      shellWs += ws;
+      shellPws += pws;
+      shellCommit += commit;
+    }
   }
-  const rows = sampleProcessTreeWin32(rootPid);
-  const totalHandleCount = rows.reduce((sum, p) => sum + (Number(p.handleCount) || 0), 0);
   return {
-    totalHandleCount,
+    termiWorkingSetMb: round1(termiWs),
+    termiPrivateWorkingSetMb: round1(termiPws),
+    termiPrivateCommitMb: round1(termiCommit),
+    conptyWorkingSetMb: round1(conptyWs),
+    conptyPrivateWorkingSetMb: round1(conptyPws),
+    conptyPrivateCommitMb: round1(conptyCommit),
+    shellWorkingSetMb: round1(shellWs),
+    shellPrivateWorkingSetMb: round1(shellPws),
+    shellPrivateCommitMb: round1(shellCommit),
+    totalTreeWorkingSetMb: round1(termiWs + conptyWs + shellWs),
+    totalTreePrivateWorkingSetMb: round1(termiPws + conptyPws + shellPws),
+    totalTreePrivateCommitMb: round1(termiCommit + conptyCommit + shellCommit),
+    totalHandleCount: totalHandles,
     processCount: rows.length,
     processes: rows.map((p) => ({
       pid: p.pid,
       name: p.name,
+      role: classifyProcessRole(p.name),
+      workingSetMb: Number(p.wsMb) || 0,
+      privateWorkingSetMb: Number(p.privateWsMb) || 0,
+      privateCommitMb: Number(p.privateCommitMb) || 0,
       handleCount: Number(p.handleCount) || 0,
-      workingSetMb: p.wsMb,
     })),
   };
+}
+
+function sampleProcessTreeSnapshotWin32(rootPid) {
+  if (process.platform !== 'win32' || !Number.isInteger(rootPid) || rootPid <= 0) {
+    return summarizeMemoryBreakdown([]);
+  }
+  return summarizeMemoryBreakdown(sampleProcessTreeWin32(rootPid));
 }
 
 function applyWindowStateWin32(rootPid, action) {
@@ -255,13 +335,17 @@ async function runStandaloneEcoScenario(scenarioName, exePath) {
       return {
         pid: p.pid,
         name: p.name,
+        role: classifyProcessRole(p.name),
         deltaCpuSec: Number(d.toFixed(4)),
         singleCoreCpuPercent: Number(((d / elapsedSec) * 100).toFixed(3)),
         workingSetMb: p.wsMb,
+        privateWorkingSetMb: Number(p.privateWsMb) || 0,
+        privateCommitMb: Number(p.privateCommitMb) || 0,
         handleCount: Number(p.handleCount) || 0,
       };
     });
 
+    const memoryBreakdownMb = summarizeMemoryBreakdown(s1);
     const settledSingleCoreCpuPercent = Number(((totalDeltaCpuSec / elapsedSec) * 100).toFixed(3));
     const settledNormalizedCpuPercent = Number((settledSingleCoreCpuPercent / logicalCpus).toFixed(4));
 
@@ -285,6 +369,7 @@ async function runStandaloneEcoScenario(scenarioName, exePath) {
       settledSingleCoreCpuPercent,
       settledNormalizedCpuPercent,
       settledWorkingSetMb: Number(totalWsMb.toFixed(1)),
+      memoryBreakdownMb,
       totalHandleCount,
       processes: perProcess,
       leakedPidsAfterExit: [],
@@ -363,99 +448,107 @@ async function measureLaunch(label, userDataDir, opts = {}) {
       : null;
     return { diag, sessions, renderer, rendererJsHeapMb: jsHeap };
   });
+  const initialMemory = sampleProcessTreeSnapshotWin32(rootPid);
 
-  // Measure interactive input round-trip latency (5 samples of single-character echo)
-  const sessionId = metrics.sessions[0].sessionId;
-  const latencies = [];
-  for (let i = 0; i < 5; i++) {
-    const token = ['q', 'w', 'x', 'y', 'z'][i];
-    const rtt = await page.evaluate(
-      async ({ sid, ch }) => {
-        return new Promise((resolve, reject) => {
-          const t0 = performance.now();
-          let buf = '';
-          let lastPlain = '';
-          const timer = setTimeout(() => {
-            unsub();
-            reject(new Error(`RTT timeout for ${ch}; seen=${JSON.stringify(lastPlain.slice(-80))}`));
-          }, 5000);
-          const decoder = new TextDecoder();
-          const unsub = window.termi.pty.onData((evt) => {
-            if (evt.sessionId !== sid) return;
-            buf += evt.data instanceof Uint8Array ? decoder.decode(evt.data, { stream: true }) : evt.data;
-            const plain = buf.replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, '').replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '');
-            lastPlain = plain;
-            if (plain.includes(ch)) {
-              clearTimeout(timer);
+  let latencies = [];
+  let throughput = undefined;
+  let throughput5Mb = undefined;
+
+  if (!opts.skipInteractiveBench) {
+    // Measure interactive input round-trip latency (5 samples of single-character echo)
+    const sessionId = metrics.sessions[0].sessionId;
+    for (let i = 0; i < 5; i++) {
+      const token = ['q', 'w', 'x', 'y', 'z'][i];
+      const rtt = await page.evaluate(
+        async ({ sid, ch }) => {
+          return new Promise((resolve, reject) => {
+            const t0 = performance.now();
+            let buf = '';
+            let lastPlain = '';
+            const timer = setTimeout(() => {
               unsub();
-              resolve(performance.now() - t0);
-            }
+              reject(new Error(`RTT timeout for ${ch}; seen=${JSON.stringify(lastPlain.slice(-80))}`));
+            }, 5000);
+            const decoder = new TextDecoder();
+            const unsub = window.termi.pty.onData((evt) => {
+              if (evt.sessionId !== sid) return;
+              buf += evt.data instanceof Uint8Array ? decoder.decode(evt.data, { stream: true }) : evt.data;
+              const plain = buf.replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, '').replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '');
+              lastPlain = plain;
+              if (plain.includes(ch)) {
+                clearTimeout(timer);
+                unsub();
+                resolve(performance.now() - t0);
+              }
+            });
+            void window.termi.pty.write(sid, ch);
           });
-          void window.termi.pty.write(sid, ch);
-        });
-      },
-      { sid: sessionId, ch: token }
-    );
-    latencies.push(Number(rtt.toFixed(2)));
-    await page.waitForTimeout(80);
+        },
+        { sid: sessionId, ch: token }
+      );
+      latencies.push(Number(rtt.toFixed(2)));
+      await page.waitForTimeout(80);
+    }
+    await page.evaluate((sid) => window.termi.pty.write(sid, '\x03'), sessionId);
+    await page.waitForTimeout(250);
+
+    // Measure PTY burst throughput (~423KB output burst)
+    const runBurst = async (lineCount, markerToken) =>
+      page.evaluate(
+        async ({ sid, count, marker }) => {
+          return new Promise((resolve, reject) => {
+            let bytes = 0;
+            let buf = '';
+            const decoder = new TextDecoder();
+            const t0 = performance.now();
+            const timer = setTimeout(() => {
+              unsub();
+              reject(new Error(`Throughput timeout (${marker})`));
+            }, 45000);
+
+            const unsub = window.termi.pty.onData((evt) => {
+              if (evt.sessionId !== sid) return;
+              const chunkLen = evt.data instanceof Uint8Array ? evt.data.byteLength : evt.data.length;
+              bytes += chunkLen;
+              const text =
+                evt.data instanceof Uint8Array ? decoder.decode(evt.data, { stream: true }) : evt.data;
+              buf += text;
+              if (buf.length > 4096) buf = buf.slice(-4096);
+              if (buf.includes(marker)) {
+                const elapsedMs = performance.now() - t0;
+                clearTimeout(timer);
+                unsub();
+                resolve({
+                  bytes,
+                  elapsedMs: Number(elapsedMs.toFixed(1)),
+                  mbPerSec: Number(((bytes / (1024 * 1024)) / (elapsedMs / 1000)).toFixed(2)),
+                });
+              }
+            });
+
+            const prefix = marker.slice(0, 8);
+            const suffix = marker.slice(8);
+            const cmd = `node -e "const s='0123456789abcdef'.repeat(4)+'\\n'; for(let i=0;i<${count};i++) process.stdout.write(s); console.log('${prefix}'+'${suffix}');"\r`;
+            void window.termi.pty.write(sid, cmd);
+          });
+        },
+        { sid: sessionId, count: lineCount, marker: markerToken }
+      );
+
+    throughput = await runBurst(6400, '__TERMI_BENCH_END__');
+    await page.waitForTimeout(250);
+    // M7.2: 5 MB sustained log burst (80,000 lines * 65 bytes ≈ 5.2 MB)
+    throughput5Mb = opts.run5MbBurst ? await runBurst(80000, '__TERMI_5MB_DONE__') : undefined;
   }
-  await page.evaluate((sid) => window.termi.pty.write(sid, '\x03'), sessionId);
-  await page.waitForTimeout(250);
-
-  // Measure PTY burst throughput (~423KB output burst)
-  const runBurst = async (lineCount, markerToken) =>
-    page.evaluate(
-      async ({ sid, count, marker }) => {
-        return new Promise((resolve, reject) => {
-          let bytes = 0;
-          let buf = '';
-          const decoder = new TextDecoder();
-          const t0 = performance.now();
-          const timer = setTimeout(() => {
-            unsub();
-            reject(new Error(`Throughput timeout (${marker})`));
-          }, 45000);
-
-          const unsub = window.termi.pty.onData((evt) => {
-            if (evt.sessionId !== sid) return;
-            const chunkLen = evt.data instanceof Uint8Array ? evt.data.byteLength : evt.data.length;
-            bytes += chunkLen;
-            const text =
-              evt.data instanceof Uint8Array ? decoder.decode(evt.data, { stream: true }) : evt.data;
-            buf += text;
-            if (buf.length > 4096) buf = buf.slice(-4096);
-            if (buf.includes(marker)) {
-              const elapsedMs = performance.now() - t0;
-              clearTimeout(timer);
-              unsub();
-              resolve({
-                bytes,
-                elapsedMs: Number(elapsedMs.toFixed(1)),
-                mbPerSec: Number(((bytes / (1024 * 1024)) / (elapsedMs / 1000)).toFixed(2)),
-              });
-            }
-          });
-
-          const prefix = marker.slice(0, 8);
-          const suffix = marker.slice(8);
-          const cmd = `node -e "const s='0123456789abcdef'.repeat(4)+'\\n'; for(let i=0;i<${count};i++) process.stdout.write(s); console.log('${prefix}'+'${suffix}');"\r`;
-          void window.termi.pty.write(sid, cmd);
-        });
-      },
-      { sid: sessionId, count: lineCount, marker: markerToken }
-    );
-
-  const throughput = await runBurst(6400, '__TERMI_BENCH_END__');
-  await page.waitForTimeout(250);
-  // M7.2: 5 MB sustained log burst (80,000 lines * 65 bytes ≈ 5.2 MB)
-  const throughput5Mb = opts.run5MbBurst ? await runBurst(80000, '__TERMI_5MB_DONE__') : undefined;
 
   // Optional 5-tab RAM footprint & open/close PTY PID + OS HandleCount + SFTP handle leak check
   let tabCycleCheck = undefined;
   let fiveTabWorkingSetMb = undefined;
+  let fiveTabMemory = undefined;
+  let afterTabCycleMemory = undefined;
   if (opts.runTabCycleCheck) {
     const before = await page.evaluate(async () => window.termi.diagnostics.getMetrics());
-    const osHandlesBefore = sampleProcessTreeHandlesWin32(rootPid);
+    const osMemBefore = sampleProcessTreeSnapshotWin32(rootPid);
     const initialPids = new Set(before.pty.ownedPids);
     for (let i = 0; i < 4; i++) {
       await page.click('[data-testid="btn-new-tab"]');
@@ -463,7 +556,7 @@ async function measureLaunch(label, userDataDir, opts = {}) {
     }
     await page.waitForTimeout(500);
     const fiveTabDiag = await page.evaluate(async () => window.termi.diagnostics.getMetrics());
-    const osHandlesFiveTabs = sampleProcessTreeHandlesWin32(rootPid);
+    fiveTabMemory = sampleProcessTreeSnapshotWin32(rootPid);
     fiveTabWorkingSetMb = fiveTabDiag.totalWorkingSetMb;
     const spawnedDuringCycle = fiveTabDiag.pty.ownedPids.filter((pid) => !initialPids.has(pid));
     for (let i = 0; i < 4; i++) {
@@ -477,7 +570,7 @@ async function measureLaunch(label, userDataDir, opts = {}) {
     // Wait for OS handle teardown & GC settle after closing all 4 extra tabs
     await page.waitForTimeout(2500);
     const after = await page.evaluate(async () => window.termi.diagnostics.getMetrics());
-    const osHandlesAfter = sampleProcessTreeHandlesWin32(rootPid);
+    afterTabCycleMemory = sampleProcessTreeSnapshotWin32(rootPid);
     const leakedClosedPtyPids = getAlivePids(spawnedDuringCycle);
     tabCycleCheck = {
       cycles: 4,
@@ -486,13 +579,29 @@ async function measureLaunch(label, userDataDir, opts = {}) {
       fiveTabWorkingSetMb,
       afterWorkingSetMb: after.totalWorkingSetMb,
       deltaMb: Number((after.totalWorkingSetMb - before.totalWorkingSetMb).toFixed(1)),
+      termiWsBeforeMb: osMemBefore.termiWorkingSetMb,
+      termiWsFiveTabsMb: fiveTabMemory.termiWorkingSetMb,
+      termiWsAfterMb: afterTabCycleMemory.termiWorkingSetMb,
+      termiWsDeltaMb: Number((afterTabCycleMemory.termiWorkingSetMb - osMemBefore.termiWorkingSetMb).toFixed(1)),
+      termiPrivateWsBeforeMb: osMemBefore.termiPrivateWorkingSetMb,
+      termiPrivateWsFiveTabsMb: fiveTabMemory.termiPrivateWorkingSetMb,
+      termiPrivateWsAfterMb: afterTabCycleMemory.termiPrivateWorkingSetMb,
+      termiPrivateWsDeltaMb: Number(
+        (afterTabCycleMemory.termiPrivateWorkingSetMb - osMemBefore.termiPrivateWorkingSetMb).toFixed(1)
+      ),
+      termiPrivateCommitBeforeMb: osMemBefore.termiPrivateCommitMb,
+      termiPrivateCommitFiveTabsMb: fiveTabMemory.termiPrivateCommitMb,
+      termiPrivateCommitAfterMb: afterTabCycleMemory.termiPrivateCommitMb,
+      termiPrivateCommitDeltaMb: Number(
+        (afterTabCycleMemory.termiPrivateCommitMb - osMemBefore.termiPrivateCommitMb).toFixed(1)
+      ),
       activePtysAfter: after.pty.activeSessionCount,
       spawnedTabPids: spawnedDuringCycle,
       leakedClosedPtyPids,
-      osHandleCountBefore: osHandlesBefore.totalHandleCount,
-      osHandleCountFiveTabs: osHandlesFiveTabs.totalHandleCount,
-      osHandleCountAfter: osHandlesAfter.totalHandleCount,
-      osHandleDelta: osHandlesAfter.totalHandleCount - osHandlesBefore.totalHandleCount,
+      osHandleCountBefore: osMemBefore.totalHandleCount,
+      osHandleCountFiveTabs: fiveTabMemory.totalHandleCount,
+      osHandleCountAfter: afterTabCycleMemory.totalHandleCount,
+      osHandleDelta: afterTabCycleMemory.totalHandleCount - osMemBefore.totalHandleCount,
       sftpActiveHandlesBefore: before.sftp?.activeHandles ?? 0,
       sftpActiveHandlesAfter: after.sftp?.activeHandles ?? 0,
       sftpActiveProcessesAfter: after.sftp?.activeProcesses ?? 0,
@@ -501,12 +610,15 @@ async function measureLaunch(label, userDataDir, opts = {}) {
 
   await page.waitForTimeout(1000);
   const postBurstDiag = await page.evaluate(async () => window.termi.diagnostics.getMetrics());
+  const postBurstMemory = sampleProcessTreeSnapshotWin32(rootPid);
   let idleDiag = postBurstDiag;
+  let settledIdleMemory = undefined;
   let settledIdleCpuPercent = undefined;
   let settledIdleWorkingSetMb = undefined;
   if (opts.measureSettledIdle) {
     await page.waitForTimeout(8000);
     idleDiag = await page.evaluate(async () => window.termi.diagnostics.getMetrics());
+    settledIdleMemory = sampleProcessTreeSnapshotWin32(rootPid);
     settledIdleCpuPercent = idleDiag.totalCpuPercent;
     settledIdleWorkingSetMb = idleDiag.totalWorkingSetMb;
   }
@@ -523,8 +635,16 @@ async function measureLaunch(label, userDataDir, opts = {}) {
     windowReadyToShowMs: metrics.diag.startupTimings.windowReadyToShowMs,
     rendererEngine: metrics.renderer,
     initialWorkingSetMb: metrics.diag.totalWorkingSetMb,
+    initialPrivateMb: metrics.diag.totalPrivateMb ?? null,
     postBurstWorkingSetMb: postBurstDiag.totalWorkingSetMb,
     ...(settledIdleWorkingSetMb !== undefined ? { settledIdleWorkingSetMb } : {}),
+    memoryBreakdownMb: {
+      initial: initialMemory,
+      ...(fiveTabMemory ? { fiveTab: fiveTabMemory } : {}),
+      ...(afterTabCycleMemory ? { afterTabCycle: afterTabCycleMemory } : {}),
+      postBurst: postBurstMemory,
+      ...(settledIdleMemory ? { settledIdle: settledIdleMemory } : {}),
+    },
     appHeapBreakdownMb: {
       mainNodeHeapMb: mainHeapMb,
       rendererJsHeapMb: metrics.rendererJsHeapMb,
@@ -533,14 +653,18 @@ async function measureLaunch(label, userDataDir, opts = {}) {
     ...(settledIdleCpuPercent !== undefined ? { settledIdleCpuPercent } : {}),
     idleCpuPercent: idleDiag.totalCpuPercent,
     processes: idleDiag.processes,
-    inputEchoLatencyMs: {
-      samples: latencies,
-      medianMs: sortedLat[Math.floor(sortedLat.length / 2)],
-      p95Ms: sortedLat[Math.min(sortedLat.length - 1, Math.ceil(sortedLat.length * 0.95) - 1)],
-      minMs: sortedLat[0],
-      maxMs: sortedLat[sortedLat.length - 1],
-    },
-    ptyThroughput: throughput,
+    ...(sortedLat.length > 0
+      ? {
+          inputEchoLatencyMs: {
+            samples: latencies,
+            medianMs: sortedLat[Math.floor(sortedLat.length / 2)],
+            p95Ms: sortedLat[Math.min(sortedLat.length - 1, Math.ceil(sortedLat.length * 0.95) - 1)],
+            minMs: sortedLat[0],
+            maxMs: sortedLat[sortedLat.length - 1],
+          },
+        }
+      : {}),
+    ...(throughput ? { ptyThroughput: throughput } : {}),
     ...(throughput5Mb ? { ptyThroughput5Mb: throughput5Mb } : {}),
     backpressurePauseEvents: idleDiag.pty.backpressurePauseEvents,
     droppedOverflowBytes: idleDiag.pty.droppedOverflowBytes,
@@ -552,18 +676,50 @@ async function measureLaunch(label, userDataDir, opts = {}) {
 }
 
 async function main() {
-  if (!fs.existsSync(packagedExePath)) {
-    throw new Error(
-      `Packaged binary missing: ${packagedExePath}. Run "corepack pnpm package:win:rc" before benchmarking.`
-    );
-  }
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   const dirDefault = fs.mkdtempSync(path.join(os.tmpdir(), 'termi-bench-def-'));
   const dirWasm = fs.mkdtempSync(path.join(os.tmpdir(), 'termi-bench-wasm-'));
   const dirLowMem = fs.mkdtempSync(path.join(os.tmpdir(), 'termi-bench-low-'));
   try {
-    const packagedBinary = hashFileInfo(packagedExePath);
     const playwrightHarnessBinary = hashFileInfo(electronExePath);
+    const packagedBinary = fs.existsSync(packagedExePath) ? hashFileInfo(packagedExePath) : null;
+
+    if (benchMode === 'ram-gate') {
+      const cold = await measureLaunch('ram-gate-webgl', dirDefault, {
+        skipInteractiveBench: true,
+        runTabCycleCheck: true,
+      });
+      const report = {
+        mode: 'ram-gate',
+        measuredAt: new Date().toISOString(),
+        version: '0.2.0',
+        platform: process.platform,
+        arch: process.arch,
+        nodeVersion: process.version,
+        packagedBinary,
+        playwrightHarnessBinary,
+        cold,
+        thresholds: {
+          zeroLeakedPtyPidsAndSftpHandles:
+            cold.tabCycleCheck.leakedClosedPtyPids.length === 0 &&
+            cold.leakedPtyPidsAfterClose.length === 0 &&
+            cold.tabCycleCheck.sftpActiveHandlesAfter === 0 &&
+            cold.tabCycleCheck.sftpActiveProcessesAfter === 0,
+          workingSetRamUnder200Mb: cold.initialWorkingSetMb < 200,
+          termiPrivateWorkingSetUnder200Mb:
+            cold.memoryBreakdownMb.initial.termiPrivateWorkingSetMb < 200,
+        },
+      };
+      fs.writeFileSync(outPath, JSON.stringify(report, null, 2), 'utf8');
+      console.log(JSON.stringify(report, null, 2));
+      return;
+    }
+
+    if (!fs.existsSync(packagedExePath)) {
+      throw new Error(
+        `Packaged binary missing: ${packagedExePath}. Run "corepack pnpm package:win:rc" before benchmarking.`
+      );
+    }
     const ecoPausedOutsidePlaywright = await measureEcoPausedOutsidePlaywright(packagedExePath);
 
     const cold = await measureLaunch('default-webgl-cold', dirDefault, {
@@ -607,6 +763,7 @@ async function main() {
     };
 
     const report = {
+      mode: 'full',
       measuredAt: new Date().toISOString(),
       version: '0.2.0',
       platform: process.platform,

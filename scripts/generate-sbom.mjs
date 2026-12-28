@@ -216,7 +216,8 @@ const openConsoleSha = sha256File(openConsolePath);
 const nodePtyDir = findPnpmPkgDir('node-pty@', 'node-pty');
 if (!nodePtyDir) throw new Error('node-pty package directory not found in node_modules/.pnpm');
 const nodePtyReleaseDir = path.join(nodePtyDir, 'build', 'Release');
-const nodePtyPrebuildConptyDir = path.join(nodePtyDir, 'prebuilds', 'win32-x64', 'conpty');
+const nodePtyPrebuildDir = path.join(nodePtyDir, 'prebuilds', 'win32-x64');
+const nodePtyPrebuildConptyDir = path.join(nodePtyPrebuildDir, 'conpty');
 const nodePtyReleaseConptyDir = path.join(nodePtyReleaseDir, 'conpty');
 const nodePtyNativeFiles = [
   'conpty.node',
@@ -225,8 +226,13 @@ const nodePtyNativeFiles = [
   'winpty.dll',
   'winpty-agent.exe',
 ];
+const useNodePtyPrebuilds =
+  !fs.existsSync(path.join(nodePtyReleaseDir, 'conpty.node')) &&
+  fs.existsSync(path.join(nodePtyPrebuildDir, 'conpty.node'));
+const nodePtyNativeDir = useNodePtyPrebuilds ? nodePtyPrebuildDir : nodePtyReleaseDir;
+const nodePtyNativeSource = useNodePtyPrebuilds ? 'prebuilds/win32-x64' : 'build/Release';
 const nodePtyNativeHashes = nodePtyNativeFiles.map((f) => {
-  const fp = path.join(nodePtyReleaseDir, f);
+  const fp = path.join(nodePtyNativeDir, f);
   if (!fs.existsSync(fp)) throw new Error(`Missing native addon binary: ${fp}`);
   return { file: f, sha256: sha256File(fp), bytes: fs.statSync(fp).size };
 });
@@ -315,6 +321,7 @@ const vendoredAndEmbedded = [
       .map((h) => ({ alg: 'SHA-256', content: h.sha256 })),
     properties: [
       { name: 'termi:origin', value: 'native-addon' },
+      { name: 'termi:nativeSource', value: nodePtyNativeSource },
       { name: 'termi:includes', value: 'conpty.node,conpty_console_list.node,pty.node,winpty.dll,winpty-agent.exe' },
       { name: 'termi:winptyLicense', value: 'MIT (Copyright 2011-2016 Ryan Prichard)' },
       { name: 'termi:artifacts', value: JSON.stringify(nodePtyNativeHashes) },

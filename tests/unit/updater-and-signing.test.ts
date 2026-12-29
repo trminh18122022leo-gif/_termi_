@@ -279,36 +279,67 @@ describe('P7 — latest.yml Parser, SemVer, URL Origin & Authenticode Verificati
     ).toMatchObject({ ok: false, code: 'SIGNATURE_VERIFIER_ERROR' });
   });
 
-  it('runs real PowerShell Authenticode verification (no mock) on signed OpenConsole.exe and an unsigned temp .exe', async () => {
-    if (process.platform !== 'win32') return;
+  it(
+    'runs real PowerShell Authenticode verification (no mock) on signed OpenConsole.exe and an unsigned temp .exe',
+    async () => {
+      if (process.platform !== 'win32') return;
 
-    const openConsolePath = path.join(rootDir, 'resources', 'conpty', 'OpenConsole.exe');
-    const signedSig = await verifyWindowsAuthenticodeSignature(openConsolePath);
-    expect(signedSig.verifierError).toBeFalsy();
-    expect(signedSig.status).toBe('Valid');
-    expect(signedSig.signerSubject).toContain('CN=Microsoft Corporation');
-    expect(signedSig.signerThumbprint).toMatch(/^[0-9A-F]{40}$/i);
-    expect(evaluateAuthenticodeVerification(signedSig, 'CN=Microsoft Corporation').ok).toBe(true);
+      const openConsolePath = path.join(rootDir, 'resources', 'conpty', 'OpenConsole.exe');
+      const signedSig = await verifyWindowsAuthenticodeSignature(openConsolePath);
+      expect(signedSig.verifierError, `signedSig=${JSON.stringify(signedSig)}`).toBeFalsy();
+      expect(signedSig.status, `signedSig=${JSON.stringify(signedSig)}`).toBe('Valid');
+      expect(signedSig.signerSubject, `signedSig=${JSON.stringify(signedSig)}`).toContain(
+        'CN=Microsoft Corporation'
+      );
+      expect(signedSig.signerThumbprint, `signedSig=${JSON.stringify(signedSig)}`).toMatch(
+        /^[0-9A-F]{40}$/i
+      );
+      expect(evaluateAuthenticodeVerification(signedSig, 'CN=Microsoft Corporation').ok).toBe(true);
 
-    const tmpDir = makeTempDir('termi-unsigned-auth-');
-    const unsignedExe = path.join(tmpDir, 'unsigned-sample.exe');
-    // Build a real unsigned PE executable by zeroing IMAGE_DIRECTORY_ENTRY_SECURITY on a temp copy
-    const peBuf = Buffer.from(fs.readFileSync(openConsolePath));
-    const peOffset = peBuf.readUInt32LE(0x3c);
-    const optMagic = peBuf.readUInt16LE(peOffset + 24);
-    const secDirOffset = peOffset + 24 + (optMagic === 0x20b ? 144 : 128);
-    const certOffset = peBuf.readUInt32LE(secDirOffset);
-    peBuf.writeUInt32LE(0, secDirOffset);
-    peBuf.writeUInt32LE(0, secDirOffset + 4);
-    fs.writeFileSync(unsignedExe, certOffset > 0 ? peBuf.subarray(0, certOffset) : peBuf);
-    const unsignedSig = await verifyWindowsAuthenticodeSignature(unsignedExe);
-    expect(unsignedSig.verifierError).toBeFalsy();
-    expect(unsignedSig.status).toBe('NotSigned');
-    expect(evaluateAuthenticodeVerification(unsignedSig, 'CN=Microsoft Corporation')).toMatchObject({
-      ok: false,
-      code: 'SIGNATURE_INVALID',
-    });
-  });
+      // Regression guard: must succeed even when launched from PowerShell 7 (pwsh) with a polluted PSModulePath
+      const prevPsModulePath = process.env.PSModulePath;
+      try {
+        process.env.PSModulePath = [
+          'C:\\Program Files\\PowerShell\\7\\Modules',
+          prevPsModulePath ?? '',
+        ]
+          .filter(Boolean)
+          .join(path.delimiter);
+        const pwshEnvSig = await verifyWindowsAuthenticodeSignature(openConsolePath);
+        expect(pwshEnvSig.verifierError, `pwshEnvSig=${JSON.stringify(pwshEnvSig)}`).toBeFalsy();
+        expect(pwshEnvSig.status, `pwshEnvSig=${JSON.stringify(pwshEnvSig)}`).toBe('Valid');
+        expect(pwshEnvSig.signerSubject, `pwshEnvSig=${JSON.stringify(pwshEnvSig)}`).toContain(
+          'CN=Microsoft Corporation'
+        );
+      } finally {
+        if (prevPsModulePath === undefined) {
+          delete process.env.PSModulePath;
+        } else {
+          process.env.PSModulePath = prevPsModulePath;
+        }
+      }
+
+      const tmpDir = makeTempDir('termi-unsigned-auth-');
+      const unsignedExe = path.join(tmpDir, 'unsigned-sample.exe');
+      // Build a real unsigned PE executable by zeroing IMAGE_DIRECTORY_ENTRY_SECURITY on a temp copy
+      const peBuf = Buffer.from(fs.readFileSync(openConsolePath));
+      const peOffset = peBuf.readUInt32LE(0x3c);
+      const optMagic = peBuf.readUInt16LE(peOffset + 24);
+      const secDirOffset = peOffset + 24 + (optMagic === 0x20b ? 144 : 128);
+      const certOffset = peBuf.readUInt32LE(secDirOffset);
+      peBuf.writeUInt32LE(0, secDirOffset);
+      peBuf.writeUInt32LE(0, secDirOffset + 4);
+      fs.writeFileSync(unsignedExe, certOffset > 0 ? peBuf.subarray(0, certOffset) : peBuf);
+      const unsignedSig = await verifyWindowsAuthenticodeSignature(unsignedExe);
+      expect(unsignedSig.verifierError, `unsignedSig=${JSON.stringify(unsignedSig)}`).toBeFalsy();
+      expect(unsignedSig.status, `unsignedSig=${JSON.stringify(unsignedSig)}`).toBe('NotSigned');
+      expect(evaluateAuthenticodeVerification(unsignedSig, 'CN=Microsoft Corporation')).toMatchObject({
+        ok: false,
+        code: 'SIGNATURE_INVALID',
+      });
+    },
+    60_000
+  );
 });
 
 describe('P7 — UpdateService Channel Gating, Verification & Rollback Recovery', () => {

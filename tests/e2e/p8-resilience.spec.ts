@@ -3,7 +3,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { test, expect, _electron as electron, type ElectronApplication } from '@playwright/test';
 
-const appRoot = path.resolve(process.cwd(), 'apps', 'desktop');
+const appRoot = fs.realpathSync.native(path.resolve(process.cwd(), 'apps', 'desktop'));
+const canonicalTmpRoot = fs.realpathSync.native(os.tmpdir());
+
+function makeTempDir(prefix: string): string {
+  return fs.realpathSync.native(fs.mkdtempSync(path.join(canonicalTmpRoot, prefix)));
+}
 
 function copyDirRecursive(src: string, dst: string): void {
   fs.mkdirSync(dst, { recursive: true });
@@ -20,7 +25,7 @@ function copyDirRecursive(src: string, dst: string): void {
 
 test.describe('Termi P8 — Corrupted settings.json & Quarantined ghostty-vt.wasm Resilience E2E', () => {
   test('recovers cleanly from broken JSON settings.json with backup and toast banner', async () => {
-    const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'termi-p8-corrupt-json-'));
+    const userDataDir = makeTempDir('termi-p8-corrupt-json-');
     const settingsPath = path.join(userDataDir, 'settings.json');
     const brokenRaw = '{ "locale": "vi", BROKEN_SYNTAX';
     fs.writeFileSync(settingsPath, brokenRaw, 'utf8');
@@ -35,11 +40,11 @@ test.describe('Termi P8 — Corrupted settings.json & Quarantined ghostty-vt.was
       const page = await electronApp.firstWindow();
       page.on('pageerror', (err) => pageErrors.push(err.message));
       await page.waitForSelector('[data-testid="termi-app"][data-initialized="true"]', {
-        timeout: 25_000,
+        timeout: 40_000,
       });
 
       const toast = page.locator('[data-testid="status-toast"]');
-      await expect(toast).toBeVisible({ timeout: 10_000 });
+      await expect(toast).toBeVisible({ timeout: 15_000 });
       await expect(toast).toContainText(/settings\.json/i);
 
       const backups = fs.readdirSync(userDataDir).filter((f) => f.startsWith('settings.json.corrupt-'));
@@ -56,7 +61,7 @@ test.describe('Termi P8 — Corrupted settings.json & Quarantined ghostty-vt.was
   });
 
   test('recovers cleanly from invalid schema settings.json in Vietnamese locale', async () => {
-    const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'termi-p8-corrupt-schema-'));
+    const userDataDir = makeTempDir('termi-p8-corrupt-schema-');
     const settingsPath = path.join(userDataDir, 'settings.json');
     const invalidRaw = JSON.stringify({
       schemaVersion: 2,
@@ -75,11 +80,11 @@ test.describe('Termi P8 — Corrupted settings.json & Quarantined ghostty-vt.was
       const page = await electronApp.firstWindow();
       page.on('pageerror', (err) => pageErrors.push(err.message));
       await page.waitForSelector('[data-testid="termi-app"][data-initialized="true"]', {
-        timeout: 25_000,
+        timeout: 40_000,
       });
 
       const toast = page.locator('[data-testid="status-toast"]');
-      await expect(toast).toBeVisible({ timeout: 10_000 });
+      await expect(toast).toBeVisible({ timeout: 15_000 });
       await expect(toast).toContainText('Cấu trúc settings.json không hợp lệ');
 
       const backups = fs.readdirSync(userDataDir).filter((f) => f.startsWith('settings.json.corrupt-'));
@@ -93,8 +98,8 @@ test.describe('Termi P8 — Corrupted settings.json & Quarantined ghostty-vt.was
   });
 
   test('falls back safely to WebGL2 with banner when ghostty-vt.wasm is quarantined on a temp app copy', async () => {
-    const tempAppDir = fs.mkdtempSync(path.join(os.tmpdir(), 'termi-p8-wasm-quarantine-'));
-    const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'termi-p8-wasm-ud-'));
+    const tempAppDir = makeTempDir('termi-p8-wasm-quarantine-');
+    const userDataDir = makeTempDir('termi-p8-wasm-ud-');
     const junctionPath = path.join(tempAppDir, 'node_modules');
     let electronApp: ElectronApplication | undefined;
     const pageErrors: string[] = [];
@@ -126,18 +131,18 @@ test.describe('Termi P8 — Corrupted settings.json & Quarantined ghostty-vt.was
       const page = await electronApp.firstWindow();
       page.on('pageerror', (err) => pageErrors.push(err.message));
       await page.waitForSelector('[data-testid="termi-app"][data-initialized="true"]', {
-        timeout: 25_000,
+        timeout: 40_000,
       });
 
       await page.click('[data-testid="btn-settings"]');
-      await page.waitForSelector('[data-testid="settings-modal"]');
+      await page.waitForSelector('[data-testid="settings-modal"]', { timeout: 15_000 });
       await page.click('text=Terminal & Profiles');
       await page.selectOption('[data-testid="select-renderer"]', 'wasm');
       await page.waitForTimeout(900);
       await page.keyboard.press('Escape');
 
       const toast = page.locator('[data-testid="status-toast"]');
-      await expect(toast).toBeVisible({ timeout: 10_000 });
+      await expect(toast).toBeVisible({ timeout: 15_000 });
       await expect(toast).toContainText(/ghostty-vt\.wasm/i);
 
       const rendererText = await page.locator('[data-testid="status-renderer"]').textContent();

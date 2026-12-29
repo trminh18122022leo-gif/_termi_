@@ -80,8 +80,38 @@ export async function verifyWindowsAuthenticodeSignature(
     };
   }
   return new Promise<AuthenticodeSignatureInfo>((resolve) => {
+    const systemRoot = process.env.SystemRoot || 'C:\\Windows';
+    const ps5ExeCandidate = path.join(
+      systemRoot,
+      'System32',
+      'WindowsPowerShell',
+      'v1.0',
+      'powershell.exe'
+    );
+    const psExe = fs.existsSync(ps5ExeCandidate) ? ps5ExeCandidate : 'powershell.exe';
+    const ps5ModulesDir = path.join(
+      systemRoot,
+      'System32',
+      'WindowsPowerShell',
+      'v1.0',
+      'Modules'
+    );
+    const childEnv: NodeJS.ProcessEnv = {};
+    for (const [key, value] of Object.entries(process.env)) {
+      if (key.toLowerCase() === 'psmodulepath') continue;
+      childEnv[key] = value;
+    }
+    // Isolate Windows PowerShell 5.1 from PowerShell 7 (pwsh) PSModulePath so
+    // Microsoft.PowerShell.Security always autoloads cleanly (prevents CouldNotAutoloadMatchingModule).
+    childEnv.PSModulePath = ps5ModulesDir;
+    childEnv.TERMI_VERIFY_FILE_PATH = filePath;
+
+    const marker = 'TERMI_AUTH_JSON:';
     const psScript = [
       "$ErrorActionPreference = 'Stop'",
+      "$ProgressPreference = 'SilentlyContinue'",
+      '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+      '$OutputEncoding = [System.Text.Encoding]::UTF8',
       '$sig = Get-AuthenticodeSignature -LiteralPath $env:TERMI_VERIFY_FILE_PATH',
       '$out = [ordered]@{',
       '  status = [string]$sig.Status',
@@ -89,36 +119,50 @@ export async function verifyWindowsAuthenticodeSignature(
       "  signerSubject = if ($null -ne $sig.SignerCertificate) { [string]$sig.SignerCertificate.Subject } else { '' }",
       "  signerThumbprint = if ($null -ne $sig.SignerCertificate) { [string]$sig.SignerCertificate.Thumbprint } else { '' }",
       '}',
-      '$out | ConvertTo-Json -Compress',
+      `Write-Output ('${marker}' + ($out | ConvertTo-Json -Compress))`,
     ].join('\n');
     const encodedCommand = Buffer.from(psScript, 'utf16le').toString('base64');
 
     const child = spawn(
-      'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encodedCommand],
+      psExe,
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-OutputFormat',
+        'Text',
+        '-EncodedCommand',
+        encodedCommand,
+      ],
       {
         shell: false,
         windowsHide: true,
-        env: {
-          ...process.env,
-          TERMI_VERIFY_FILE_PATH: filePath,
-        },
+        env: childEnv,
         stdio: ['ignore', 'pipe', 'pipe'],
       }
     );
 
     let stdout = '';
     let stderr = '';
+    let settled = false;
+    const finish = (result: AuthenticodeSignatureInfo) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+
     const timer = setTimeout(() => {
       try {
         child.kill();
       } catch {
         // ignore
       }
-      resolve({
+      finish({
         status: 'Timeout',
         verifierError: true,
-        statusMessage: 'Authenticode verification timed out.',
+        statusMessage: 'Authenticode verification timed out after 30000ms.',
       });
     }, 30_000);
 
@@ -129,36 +173,54 @@ export async function verifyWindowsAuthenticodeSignature(
       stderr += chunk.toString('utf8');
     });
     child.on('error', (err) => {
-      clearTimeout(timer);
-      resolve({
+      finish({
         status: 'VerifierError',
         verifierError: true,
         statusMessage: err.message,
       });
     });
     child.on('close', (code) => {
-      clearTimeout(timer);
       if (code !== 0) {
-        resolve({
+        finish({
           status: 'VerifierError',
           verifierError: true,
-          statusMessage: stderr.trim() || `PowerShell exited with code ${code}`,
+          statusMessage: stderr.trim() || stdout.trim() || `PowerShell exited with code ${code}`,
+        });
+        return;
+      }
+      const cleaned = stdout.replace(/^\uFEFF/, '');
+      const lines = cleaned
+        .split(/\r?\n/)
+        .map((line) => line.replace(/^\uFEFF/, '').trim())
+        .filter(Boolean);
+      let jsonLine: string | null = null;
+      for (let i = lines.length - 1; i >= 0; i--) {
+        if (lines[i].startsWith(marker)) {
+          jsonLine = lines[i].slice(marker.length).trim();
+          break;
+        }
+      }
+      if (!jsonLine) {
+        finish({
+          status: 'VerifierError',
+          verifierError: true,
+          statusMessage: `Missing ${marker} output marker. stdout=${cleaned.trim().slice(0, 400)} stderr=${stderr.trim().slice(0, 400)}`,
         });
         return;
       }
       try {
-        const parsed = JSON.parse(stdout.trim()) as AuthenticodeSignatureInfo;
-        resolve({
+        const parsed = JSON.parse(jsonLine) as AuthenticodeSignatureInfo;
+        finish({
           status: String(parsed.status ?? 'VerifierError'),
           statusMessage: parsed.statusMessage ? String(parsed.statusMessage) : undefined,
           signerSubject: parsed.signerSubject ? String(parsed.signerSubject) : undefined,
           signerThumbprint: parsed.signerThumbprint ? String(parsed.signerThumbprint) : undefined,
         });
       } catch (err) {
-        resolve({
+        finish({
           status: 'VerifierError',
           verifierError: true,
-          statusMessage: `Failed to parse signature output: ${(err as Error).message}`,
+          statusMessage: `Failed to parse signature output: ${(err as Error).message}; raw=${jsonLine.slice(0, 300)}`,
         });
       }
     });

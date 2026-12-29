@@ -12,6 +12,7 @@ export interface SshSessionContext {
   user?: string;
   port?: string;
   identityFile?: string;
+  knownHostsFile?: string;
   tag: SshEnvTag;
   folder?: string;
   tmuxAttach?: boolean;
@@ -125,6 +126,7 @@ export function buildSshConnectArgs(profile: {
   user?: string;
   port?: string;
   identityFile?: string;
+  knownHostsFile?: string;
   tmuxAttach?: boolean;
 }): string[] {
   const hostCandidate = profile.host.trim();
@@ -160,14 +162,28 @@ export function buildSshConnectArgs(profile: {
     args.push('-i', idFile);
   }
 
+  if (profile.knownHostsFile && profile.knownHostsFile.trim()) {
+    const kh = profile.knownHostsFile.trim();
+    if (
+      /[\x00-\x1f\x7f]/.test(kh) ||
+      kh.startsWith('-') ||
+      kh.includes('..') ||
+      /^(?:nul|\/dev\/null)$/i.test(kh)
+    ) {
+      throw new Error(`Invalid SSH UserKnownHostsFile path.`);
+    }
+    args.push('-o', `UserKnownHostsFile=${kh}`);
+  }
+
   let destination = targetHost;
   if (profile.user && profile.user.trim()) {
     const user = profile.user.trim();
     if (!isSafeSshArg(user)) {
       throw new Error(`Unsafe SSH username: "${user}"`);
     }
-    // Only prepend user@ when connecting directly by hostName (alias entries in ~/.ssh/config already define User)
-    if (!hostCandidate || hostCandidate === '*' || hostNameCandidate === targetHost) {
+    // Prepend user@ for direct host/IP targets (omit only when using a separate ~/.ssh/config alias
+    // whose HostName differs from Host, since the alias block may already define User).
+    if (!hostCandidate || hostCandidate === '*' || !hostNameCandidate || hostNameCandidate === targetHost) {
       destination = `${user}@${targetHost}`;
     }
   }

@@ -128,6 +128,10 @@ export const WindowsShellSettingsSchema = z.object({
   cliPathShim: z.boolean().default(false),
 });
 
+export const UpdateSettingsSchema = z.object({
+  autoCheck: z.boolean().default(false),
+});
+
 export const TerminalSettingsSchema = z.object({
   fontFamily: z.string().min(1).max(160).default('Cascadia Code, JetBrains Mono, Consolas, monospace'),
   fontSize: z.number().min(10).max(28).default(13.5),
@@ -193,6 +197,9 @@ export const UserSettingsSchema = z.object({
   windowsShell: WindowsShellSettingsSchema.default({
     explorerContextMenu: false,
     cliPathShim: false,
+  }),
+  updates: UpdateSettingsSchema.default({
+    autoCheck: false,
   }),
   intellisense: IntelliSenseSettingsSchema.default({
     mode: 'smart',
@@ -302,6 +309,7 @@ export const PartialUserSettingsSchema = z.object({
   ambient: PartialAmbientSettingsSchema.optional(),
   quake: QuakeSettingsSchema.partial().optional(),
   windowsShell: WindowsShellSettingsSchema.partial().optional(),
+  updates: UpdateSettingsSchema.partial().optional(),
   intellisense: IntelliSenseSettingsSchema.partial().optional(),
   terminal: TerminalSettingsSchema.partial().optional(),
 });
@@ -317,6 +325,7 @@ export const SshSessionContextSchema = z.object({
   user: z.string().max(128).optional(),
   port: z.string().max(16).optional(),
   identityFile: z.string().max(512).optional(),
+  knownHostsFile: z.string().max(512).optional(),
   tag: SshEnvTagSchema.default('default'),
   folder: z.string().max(64).optional(),
   tmuxAttach: z.boolean().optional(),
@@ -602,6 +611,10 @@ export const IPC_CHANNELS = {
   WORKSPACE_SAVE_PRESET: 'termi:workspace:savePreset',
   WORKSPACE_DELETE_PRESET: 'termi:workspace:deletePreset',
   SECURITY_GET_STATUS: 'termi:security:getStatus',
+  UPDATER_GET_STATE: 'termi:updater:getState',
+  UPDATER_CHECK: 'termi:updater:check',
+  UPDATER_DOWNLOAD: 'termi:updater:download',
+  UPDATER_INSTALL: 'termi:updater:install',
   DIAGNOSTICS_GET_METRICS: 'termi:diagnostics:getMetrics',
   INTELLISENSE_QUERY: 'termi:intellisense:query',
   INTELLISENSE_CLEAR_HISTORY: 'termi:intellisense:clearHistory',
@@ -622,6 +635,7 @@ export const IPC_CHANNELS = {
   EVT_WINDOW_LIST_CHANGED: 'termi:evt:window:listChanged',
   EVT_POWER_STATE: 'termi:evt:app:powerState',
   EVT_SYSTEM_RESUME: 'termi:evt:app:systemResume',
+  EVT_UPDATER_STATE: 'termi:evt:updater:state',
 } as const;
 
 export const ImportedThemeOutputSchema = TermiThemeSchema;

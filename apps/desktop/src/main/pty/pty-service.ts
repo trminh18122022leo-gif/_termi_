@@ -176,6 +176,7 @@ export interface PtyDiagnostics {
   conptyRuntime: 'bundled-conpty-dll' | 'system-conpty' | 'unix-pty';
   conptyBinaryPath: string | null;
   conptyVersion: string | null;
+  conptyFallbackReason: string | null;
 }
 
 export class PtyService {
@@ -188,11 +189,13 @@ export class PtyService {
     process.platform === 'win32' ? 'system-conpty' : 'unix-pty';
   private conptyBinaryPath: string | null = null;
   private conptyVersion: string | null = null;
+  private conptyFallbackReason: string | null = null;
 
   constructor(
     private readonly platform: PlatformAdapter,
     private readonly shellScriptsDir: string,
-    private readonly callbacks: PtyServiceCallbacks
+    private readonly callbacks: PtyServiceCallbacks,
+    private readonly ptySpawnFn: typeof pty.spawn = pty.spawn
   ) {}
 
   public createSession(options: {
@@ -239,17 +242,19 @@ export class PtyService {
     let ptyProc: pty.IPty;
     if (process.platform === 'win32') {
       try {
-        ptyProc = pty.spawn(executable, spawnArgs, {
+        ptyProc = this.ptySpawnFn(executable, spawnArgs, {
           ...basePtyOpts,
           useConpty: true,
           useConptyDll: true,
         });
         this.conptyRuntime = 'bundled-conpty-dll';
+        this.conptyFallbackReason = null;
         const resolved = resolveBundledConptyDir();
         this.conptyBinaryPath = resolved?.dllPath ?? null;
         this.conptyVersion = resolved?.version ?? null;
-      } catch {
-        ptyProc = pty.spawn(executable, spawnArgs, {
+      } catch (err) {
+        this.conptyFallbackReason = err instanceof Error ? err.message : String(err);
+        ptyProc = this.ptySpawnFn(executable, spawnArgs, {
           ...basePtyOpts,
           useConpty: true,
         });
@@ -258,10 +263,11 @@ export class PtyService {
         this.conptyVersion = null;
       }
     } else {
-      ptyProc = pty.spawn(executable, spawnArgs, basePtyOpts);
+      ptyProc = this.ptySpawnFn(executable, spawnArgs, basePtyOpts);
       this.conptyRuntime = 'unix-pty';
       this.conptyBinaryPath = null;
       this.conptyVersion = null;
+      this.conptyFallbackReason = null;
     }
 
     const info: TerminalSessionInfo = {
@@ -641,6 +647,7 @@ export class PtyService {
       conptyRuntime: this.conptyRuntime,
       conptyBinaryPath: this.conptyBinaryPath,
       conptyVersion: this.conptyVersion,
+      conptyFallbackReason: this.conptyFallbackReason,
     };
   }
 

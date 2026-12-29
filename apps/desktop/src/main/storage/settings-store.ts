@@ -53,6 +53,13 @@ function readJsonSafe(filePath: string): unknown | null {
   }
 }
 
+export interface SettingsRecoveryNotice {
+  reason: 'invalid-json' | 'invalid-schema';
+  backupPath: string | null;
+  detectedAt: number;
+  detail: string;
+}
+
 export class SettingsStore {
   private readonly settingsPath: string;
   private readonly customThemesPath: string;
@@ -60,6 +67,7 @@ export class SettingsStore {
   private readonly presetsPath: string;
   private settings: UserSettings;
   private customThemes: TermiTheme[];
+  private recoveryNotice: SettingsRecoveryNotice | null = null;
 
   constructor(baseDir: string) {
     this.settingsPath = path.join(baseDir, 'settings.json');
@@ -70,10 +78,115 @@ export class SettingsStore {
     this.customThemes = this.loadCustomThemes();
   }
 
+  private backupCorruptSettingsFile(): string | null {
+    const backupPath = `${this.settingsPath}.corrupt-${Date.now()}.bak`;
+    try {
+      fs.copyFileSync(this.settingsPath, backupPath);
+      return backupPath;
+    } catch {
+      return null;
+    }
+  }
+
   private loadSettings(): UserSettings {
-    const raw = readJsonSafe(this.settingsPath);
-    if (!raw) return UserSettingsSchema.parse({ schemaVersion: 2 });
-    return migrateUserSettings(raw);
+    if (!fs.existsSync(this.settingsPath)) {
+      this.recoveryNotice = null;
+      return UserSettingsSchema.parse({ schemaVersion: 2 });
+    }
+
+    let rawText: string;
+    try {
+      rawText = fs.readFileSync(this.settingsPath, 'utf8');
+    } catch (err) {
+      const backupPath = this.backupCorruptSettingsFile();
+      const defaults = UserSettingsSchema.parse({ schemaVersion: 2 });
+      atomicWriteJson(this.settingsPath, defaults);
+      this.recoveryNotice = {
+        reason: 'invalid-json',
+        backupPath,
+        detectedAt: Date.now(),
+        detail: err instanceof Error ? err.message : 'Unable to read settings.json',
+      };
+      return defaults;
+    }
+
+    let parsedJson: unknown;
+    try {
+      parsedJson = JSON.parse(rawText);
+    } catch (err) {
+      const backupPath = this.backupCorruptSettingsFile();
+      const defaults = UserSettingsSchema.parse({ schemaVersion: 2 });
+      atomicWriteJson(this.settingsPath, defaults);
+      this.recoveryNotice = {
+        reason: 'invalid-json',
+        backupPath,
+        detectedAt: Date.now(),
+        detail: err instanceof Error ? err.message : 'Invalid JSON syntax',
+      };
+      return defaults;
+    }
+
+    if (!parsedJson || typeof parsedJson !== 'object' || Array.isArray(parsedJson)) {
+      const backupPath = this.backupCorruptSettingsFile();
+      const defaults = UserSettingsSchema.parse({ schemaVersion: 2 });
+      atomicWriteJson(this.settingsPath, defaults);
+      this.recoveryNotice = {
+        reason: 'invalid-schema',
+        backupPath,
+        detectedAt: Date.now(),
+        detail: 'Root settings value must be a JSON object.',
+      };
+      return defaults;
+    }
+
+    const obj = { ...(parsedJson as Record<string, unknown>) };
+    const preservedLocale =
+      obj.locale === 'vi' || obj.locale === 'en' ? obj.locale : undefined;
+    if (obj.schemaVersion === 1 || obj.schemaVersion === undefined) {
+      obj.schemaVersion = 2;
+      if (obj.ambient === undefined) {
+        obj.ambient = {
+          uiDensity: 'comfortable',
+          motionLevel: obj.reducedMotion ? 'off' : 'subtle',
+          tabLayout: 'horizontal',
+          zenMode: false,
+          contextTinting: true,
+          unfocusedPaneDim: 0.22,
+          cursorTrail: 'off',
+          pauseOnBattery: true,
+          pauseWhenUnfocused: true,
+          scheduledAppearance: { enabled: false, lightStartHour: 7, darkStartHour: 19 },
+          backdrop: { type: 'none', path: null, scrimOpacity: 0.78, blurPx: 0 },
+        };
+      }
+    }
+
+    const validated = UserSettingsSchema.safeParse(obj);
+    if (!validated.success) {
+      const backupPath = this.backupCorruptSettingsFile();
+      const defaults = UserSettingsSchema.parse({
+        schemaVersion: 2,
+        ...(preservedLocale ? { locale: preservedLocale } : {}),
+      });
+      atomicWriteJson(this.settingsPath, defaults);
+      this.recoveryNotice = {
+        reason: 'invalid-schema',
+        backupPath,
+        detectedAt: Date.now(),
+        detail: validated.error.issues
+          .map((i) => `${i.path.join('.') || 'root'}: ${i.message}`)
+          .slice(0, 3)
+          .join('; '),
+      };
+      return defaults;
+    }
+
+    this.recoveryNotice = null;
+    return validated.data;
+  }
+
+  public getRecoveryNotice(): SettingsRecoveryNotice | null {
+    return this.recoveryNotice;
   }
 
   private loadCustomThemes(): TermiTheme[] {

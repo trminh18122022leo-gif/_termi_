@@ -18,6 +18,10 @@ async function build() {
 
   const isSignedBuild = process.env.TERMI_SIGNED_BUILD === '1';
   const releaseChannel = process.env.TERMI_RELEASE_CHANNEL || (isSignedBuild ? 'signed-release' : 'unsigned-rc');
+  const signerPublisher = process.env.TERMI_SIGNER_PUBLISHER || '';
+  const signerThumbprint = process.env.TERMI_SIGNER_THUMBPRINT || '';
+  const updateOwner = process.env.TERMI_UPDATE_OWNER || 'trminh18122022leo-gif';
+  const updateRepo = process.env.TERMI_UPDATE_REPO || '_termi_';
 
   await Promise.all([
     esbuild.build({
@@ -32,6 +36,10 @@ async function build() {
       define: {
         __TERMI_SIGNED_BUILD__: JSON.stringify(isSignedBuild),
         __TERMI_RELEASE_CHANNEL__: JSON.stringify(releaseChannel),
+        __TERMI_SIGNER_PUBLISHER__: JSON.stringify(signerPublisher),
+        __TERMI_SIGNER_THUMBPRINT__: JSON.stringify(signerThumbprint),
+        __TERMI_UPDATE_OWNER__: JSON.stringify(updateOwner),
+        __TERMI_UPDATE_REPO__: JSON.stringify(updateRepo),
       },
       logLevel: 'info',
     }),

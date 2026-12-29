@@ -9,6 +9,7 @@ export interface SftpConnectionTarget {
   user?: string;
   port?: string;
   identityFile?: string;
+  knownHostsFile?: string;
 }
 
 export interface SftpRemoteEntry {
@@ -145,6 +146,18 @@ function buildSshBaseArgs(target: SftpConnectionTarget, portFlag: '-P' | '-p'): 
     }
     args.push('-i', idf);
   }
+  if (target.knownHostsFile?.trim()) {
+    const kh = target.knownHostsFile.trim();
+    if (
+      /[\x00-\x1f\x7f]/.test(kh) ||
+      kh.startsWith('-') ||
+      kh.includes('..') ||
+      /^(?:nul|\/dev\/null)$/i.test(kh)
+    ) {
+      return { ok: false, error: 'Invalid UserKnownHostsFile path.' };
+    }
+    args.push('-o', `UserKnownHostsFile=${kh}`);
+  }
   const user = target.user?.trim();
   if (user && !/^[A-Za-z0-9._-]+$/.test(user)) {
     return { ok: false, error: 'Invalid SSH/SFTP username.' };
@@ -160,14 +173,18 @@ export function parseSftpLsOutput(output: string, parentDir: string): SftpRemote
   for (const rawLine of output.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line || line.startsWith('sftp>') || line.startsWith('total ')) continue;
-    const match = /^([dlcbsp-][rwxstST-]{9})\s+\d+\s+\S+\s+\S+\s+(\d+)\s+[A-Za-z]{3}\s+\d+\s+[\d:]+\s+(.+)$/.exec(line);
+    const match =
+      /^([dlcbsp-][rwxstST*-]{9})\s+(?:\d+|\?)\s+\S+\s+\S+\s+(\d+)\s+[A-Za-z]{3}\s+\d+\s+[\d:]+\s+(.+)$/.exec(
+        line
+      );
     if (!match) continue;
     const permissions = match[1];
     const size = Number.parseInt(match[2], 10) || 0;
     const rawName = match[3].trim();
     const isSymlink = permissions.startsWith('l');
     const isDir = permissions.startsWith('d');
-    const name = isSymlink ? rawName.split(' -> ')[0].trim() : rawName;
+    const rawTarget = isSymlink ? rawName.split(' -> ')[0].trim() : rawName;
+    const name = rawTarget.includes('/') ? path.posix.basename(rawTarget) : rawTarget;
     if (!name || name === '.' || name === '..') continue;
     entries.push({
       name,

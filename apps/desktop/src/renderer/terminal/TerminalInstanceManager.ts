@@ -137,6 +137,7 @@ export class TerminalInstanceManager {
   private readonly instances = new Map<string, ManagedTerminal>();
   private readonly pendingOutput = new Map<string, Array<Uint8Array | string>>();
   private engineChangeListener: ((sessionId: string, engine: RendererEngine) => void) | null = null;
+  private engineFallbackListener: ((sessionId: string, reason: 'wasm-load-failed') => void) | null = null;
   private resizeListener: ((sessionId: string, cols: number, rows: number) => void) | null = null;
   private searchStatsListener: ((sessionId: string, stats: SearchMatchStats) => void) | null = null;
   private userInputListener: ((sessionId: string, data: string) => void) | null = null;
@@ -185,6 +186,7 @@ export class TerminalInstanceManager {
 
   public setListeners(listeners: {
     onEngineChange?: (sessionId: string, engine: RendererEngine) => void;
+    onEngineFallback?: (sessionId: string, reason: 'wasm-load-failed') => void;
     onResize?: (sessionId: string, cols: number, rows: number) => void;
     onSearchStats?: (sessionId: string, stats: SearchMatchStats) => void;
     onUserInput?: (sessionId: string, data: string) => void;
@@ -201,6 +203,7 @@ export class TerminalInstanceManager {
     onSecurityEvent?: (sessionId: string, message: string) => void;
   }): void {
     this.engineChangeListener = listeners.onEngineChange ?? null;
+    this.engineFallbackListener = listeners.onEngineFallback ?? null;
     this.resizeListener = listeners.onResize ?? null;
     this.searchStatsListener = listeners.onSearchStats ?? null;
     this.userInputListener = listeners.onUserInput ?? null;
@@ -1005,6 +1008,7 @@ export class TerminalInstanceManager {
         if (!managed.wasmRequested || !this.instances.has(managed.sessionId)) return;
         if (managed.wasmAdapter) return;
         if (!ok || !managed.lastTheme || !managed.lastSettings) {
+          this.engineFallbackListener?.(managed.sessionId, 'wasm-load-failed');
           this.configureRendererEngine(managed, 'webgl');
           return;
         }
@@ -1049,6 +1053,7 @@ export class TerminalInstanceManager {
           if (managed.terminal.element) {
             managed.terminal.element.style.display = '';
           }
+          this.engineFallbackListener?.(managed.sessionId, 'wasm-load-failed');
           this.configureRendererEngine(managed, 'webgl');
         }
       });

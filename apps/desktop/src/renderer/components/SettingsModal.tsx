@@ -40,6 +40,7 @@ import {
   type CvdSimulationMode,
   type ProfileOverride,
   type TermiActionId,
+  type UpdaterStateSnapshot,
 } from '@termi/shared';
 
 const SETTINGS_SEARCH_INDEX: Array<{
@@ -120,6 +121,7 @@ export const SettingsModal: React.FC = () => {
   const [recordingAction, setRecordingAction] = useState<TermiActionId | null>(null);
   const [winShellStatus, setWinShellStatus] = useState<WindowsShellStatusResponse | null>(null);
   const [winShellMessage, setWinShellMessage] = useState<string | null>(null);
+  const [updaterState, setUpdaterState] = useState<UpdaterStateSnapshot | null>(null);
   const [dynamicSpecStatus, setDynamicSpecStatus] = useState<{
     totalDynamicSpecs: number;
     localHelpCount: number;
@@ -169,6 +171,8 @@ export const SettingsModal: React.FC = () => {
     }
     if (open && settingsTab === 'security') {
       void window.termi.windowsShell.getStatus().then(setWinShellStatus);
+      void window.termi.updater.getState().then(setUpdaterState);
+      return window.termi.updater.onStateChanged(setUpdaterState);
     }
     if (open && settingsTab === 'profiles' && !selectedProfileId && profiles.length > 0) {
       setSelectedProfileId(profiles[0].id);
@@ -2518,7 +2522,7 @@ export const SettingsModal: React.FC = () => {
                     <h3 className="termi-setting-group-title">
                       {t.settings.updateIntegrityTitle}
                     </h3>
-                    <div className="termi-info-card" data-testid="update-integrity-card">
+                    <div className="termi-info-card" data-testid="update-integrity-card" style={{ gap: 8 }}>
                       <div>
                         <strong>{t.settings.updateChannelLabel}</strong>{' '}
                         {securityStatus?.updateIntegrity?.channel ?? t.settings.updateUnknown} ·{' '}
@@ -2528,14 +2532,94 @@ export const SettingsModal: React.FC = () => {
                           : t.settings.updateDisabled}
                       </div>
                       <div>
-                        {settings.locale === 'vi' &&
-                        !securityStatus?.updateIntegrity?.autoUpdateEnabled &&
-                        t.settings.updateReasonDisabledVi
-                          ? t.settings.updateReasonDisabledVi
+                        {securityStatus?.updateIntegrity?.channel
+                          ? t.settings.updateChannelReasons[securityStatus.updateIntegrity.channel]
                           : securityStatus?.updateIntegrity?.reason}
                       </div>
                       <div style={{ color: 'var(--termi-text-muted)', fontSize: 11.5 }}>
                         {t.settings.updateTrustedSource} {securityStatus?.updateIntegrity?.trustedReleaseHost}
+                      </div>
+                      {updaterState && (
+                        <div style={{ fontSize: 11.5 }} data-testid="updater-status-line">
+                          <strong>{t.settings.updateStatusLabel}</strong>{' '}
+                          {t.settings.updatePhases[updaterState.phase]}
+                          {updaterState.availableVersion ? ` (v${updaterState.availableVersion})` : ''}
+                          {updaterState.phase === 'downloading' && updaterState.progressPercent !== null
+                            ? ` — ${updaterState.progressPercent}%`
+                            : ''}
+                        </div>
+                      )}
+                      {updaterState?.verifiedSigner && (
+                        <div style={{ color: 'var(--termi-success)', fontSize: 11.5 }}>
+                          {t.settings.updateVerifiedSignerLabel} {updaterState.verifiedSigner}
+                        </div>
+                      )}
+                      {updaterState?.errorCode && updaterState.errorCode !== 'UPDATE_DISABLED_CHANNEL' && (
+                        <div
+                          style={{ color: 'var(--termi-error)', fontSize: 11.5 }}
+                          data-testid="updater-error-line"
+                        >
+                          {t.settings.updateErrors[updaterState.errorCode]}
+                        </div>
+                      )}
+                      <div className="termi-setting-row" style={{ padding: '4px 0 0 0', border: 'none' }}>
+                        <div className="termi-setting-row-text">
+                          <span className="termi-setting-label">{t.settings.updateAutoCheckLabel}</span>
+                          <span className="termi-setting-desc">{t.settings.updateAutoCheckDesc}</span>
+                        </div>
+                        <Switch.Root
+                          className="termi-switch"
+                          data-testid="switch-auto-check-updates"
+                          disabled={!securityStatus?.updateIntegrity?.autoUpdateEnabled}
+                          checked={Boolean(
+                            securityStatus?.updateIntegrity?.autoUpdateEnabled && settings.updates?.autoCheck
+                          )}
+                          onCheckedChange={(checked) =>
+                            void updateSettings({ updates: { autoCheck: checked } })
+                          }
+                        >
+                          <Switch.Thumb className="termi-switch-thumb" />
+                        </Switch.Root>
+                      </div>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="termi-btn-secondary"
+                          data-testid="btn-updater-check"
+                          disabled={
+                            !securityStatus?.updateIntegrity?.autoUpdateEnabled ||
+                            updaterState?.phase === 'checking' ||
+                            updaterState?.phase === 'downloading' ||
+                            updaterState?.phase === 'verifying'
+                          }
+                          onClick={() => void window.termi.updater.check().then(setUpdaterState)}
+                        >
+                          {t.settings.updateCheckBtn}
+                        </button>
+                        {updaterState?.phase === 'available' && (
+                          <button
+                            type="button"
+                            className="termi-btn-primary"
+                            data-testid="btn-updater-download"
+                            onClick={() => void window.termi.updater.download().then(setUpdaterState)}
+                          >
+                            {t.settings.updateDownloadBtn}
+                          </button>
+                        )}
+                        {updaterState?.phase === 'ready' && (
+                          <button
+                            type="button"
+                            className="termi-btn-primary"
+                            data-testid="btn-updater-install"
+                            onClick={() =>
+                              void window.termi.updater
+                                .install({ silent: false, waitForExit: false })
+                                .then(setUpdaterState)
+                            }
+                          >
+                            {t.settings.updateInstallBtn}
+                          </button>
+                        )}
                       </div>
                     </div>
                   </section>
@@ -2721,6 +2805,17 @@ export const SettingsModal: React.FC = () => {
                             {metrics.pty.conptyVersion ? ` v${metrics.pty.conptyVersion}` : ''}
                             {metrics.pty.conptyBinaryPath ? ` (${metrics.pty.conptyBinaryPath})` : ''}
                           </div>
+                          {metrics.pty.conptyFallbackReason && (
+                            <div
+                              data-testid="conpty-fallback-warning"
+                              style={{ color: 'var(--termi-warning, #eab308)', marginTop: 4 }}
+                            >
+                              {t.common.conptyFallbackBanner.replace(
+                                '{reason}',
+                                metrics.pty.conptyFallbackReason
+                              )}
+                            </div>
+                          )}
                         </div>
                       </>
                     )}

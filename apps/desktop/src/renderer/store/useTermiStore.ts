@@ -264,6 +264,48 @@ export interface TermiStoreState {
 const sshStateMachines = new Map<string, ResilientSessionStateMachine>();
 const sshReconnectTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
+function omitSessionKeys<T>(record: Record<string, T>, closedSet: Set<string>): Record<string, T> {
+  const next = { ...record };
+  for (const sid of closedSet) {
+    delete next[sid];
+  }
+  return next;
+}
+
+function pruneClosedSessionState(state: TermiStoreState, closedSessionIds: string[]) {
+  const closedSet = new Set(closedSessionIds);
+  for (const sid of closedSet) {
+    const timer = sshReconnectTimers.get(sid);
+    if (timer) {
+      clearTimeout(timer);
+      sshReconnectTimers.delete(sid);
+    }
+    sshStateMachines.delete(sid);
+  }
+  return {
+    sessions: omitSessionKeys(state.sessions, closedSet),
+    rendererEngines: omitSessionKeys(state.rendererEngines, closedSet),
+    commandMarks: omitSessionKeys(state.commandMarks, closedSet),
+    commandBlocks: omitSessionKeys(state.commandBlocks, closedSet),
+    paneBlockMode: omitSessionKeys(state.paneBlockMode, closedSet),
+    sessionActivity: omitSessionKeys(state.sessionActivity, closedSet),
+    agentSessions: omitSessionKeys(state.agentSessions, closedSet),
+    searchStats: omitSessionKeys(state.searchStats, closedSet),
+    sftpDrawerSessionId:
+      state.sftpDrawerSessionId && closedSet.has(state.sftpDrawerSessionId)
+        ? null
+        : state.sftpDrawerSessionId,
+    bellFlashSessionId:
+      state.bellFlashSessionId && closedSet.has(state.bellFlashSessionId)
+        ? null
+        : state.bellFlashSessionId,
+    searchOpenSessionId:
+      state.searchOpenSessionId && closedSet.has(state.searchOpenSessionId)
+        ? null
+        : state.searchOpenSessionId,
+  };
+}
+
 function applyThemeCssVariables(
   theme: TermiTheme,
   settings: UserSettings,
@@ -1478,17 +1520,17 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
     }
 
     const remainingTabs = state.tabs.filter((t) => t.id !== tabId);
-    const nextSessions = { ...state.sessions };
-    for (const leaf of leaves) {
-      delete nextSessions[leaf.sessionId];
-    }
+    const pruned = pruneClosedSessionState(
+      state,
+      leaves.map((l) => l.sessionId)
+    );
 
     if (remainingTabs.length === 0) {
       set({
         tabs: [],
         tabMruOrder: [],
         activeTabId: null,
-        sessions: nextSessions,
+        ...pruned,
         searchOpenSessionId: null,
         markMode: INITIAL_MARK_MODE,
       });
@@ -1506,7 +1548,7 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
       tabs: remainingTabs,
       tabMruOrder: nextMru,
       activeTabId: nextActiveTabId,
-      sessions: nextSessions,
+      ...pruned,
       searchOpenSessionId: null,
       markMode: INITIAL_MARK_MODE,
     });
@@ -1714,13 +1756,8 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
     const nextActivePaneId =
       tab.activePaneId === paneId ? remainingLeaves[0].id : tab.activePaneId;
 
-    const nextSessions = { ...state.sessions };
-    delete nextSessions[leaf.sessionId];
-
     set((s) => ({
-      sessions: nextSessions,
-      searchOpenSessionId:
-        s.searchOpenSessionId === leaf.sessionId ? null : s.searchOpenSessionId,
+      ...pruneClosedSessionState(s, [leaf.sessionId]),
       tabs: s.tabs.map((t) =>
         t.id === tabId
           ? {

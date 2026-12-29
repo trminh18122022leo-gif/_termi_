@@ -44,5 +44,8 @@ jobs:
       - name: Enforce SBOM baseline diff, license & notices gate
         run: node scripts/verify-sbom-and-licenses.mjs
 
+      - name: Sync workspace ConPTY binaries
+        run: node scripts/sync-conpty.mjs
+
       - name: Verify bundled ConPTY integrity
         run: node scripts/verify-conpty.mjs --mode workspace

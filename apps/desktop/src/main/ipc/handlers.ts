@@ -534,6 +534,7 @@ export function registerIpcHandlers(deps: {
 
   handle(IPC_CHANNELS.PTY_KILL, (_event, rawArg) => {
     const { sessionId } = PtyKillRequestSchema.parse(rawArg);
+    deps.intellisense.engine.cancelSession(sessionId);
     deps.windowManager.removeSessionOwner(sessionId);
     return { ok: deps.ptyService.killSession(sessionId) };
   });

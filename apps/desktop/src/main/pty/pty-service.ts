@@ -573,6 +573,10 @@ export class PtyService {
       clearTimeout(managed.flushTimer);
       managed.flushTimer = null;
     }
+    managed.queue.length = 0;
+    managed.queuedBytes = 0;
+    managed.reattachChunks.length = 0;
+    managed.reattachBytes = 0;
     const pid = managed.info.pid;
     try {
       managed.process.kill();

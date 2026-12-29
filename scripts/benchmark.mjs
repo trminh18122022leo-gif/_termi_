@@ -215,6 +215,7 @@ function summarizeMemoryBreakdown(rows) {
   return {
     termiWorkingSetMb: round1(termiWs),
     termiPrivateWorkingSetMb: round1(termiPws),
+    termiSharedWorkingSetMb: round1(Math.max(0, termiWs - termiPws)),
     termiPrivateCommitMb: round1(termiCommit),
     conptyWorkingSetMb: round1(conptyWs),
     conptyPrivateWorkingSetMb: round1(conptyPws),
@@ -580,77 +581,127 @@ async function measureLaunch(label, userDataDir, opts = {}) {
     throughput5Mb = opts.run5MbBurst ? await runBurst(80000, '__TERMI_5MB_DONE__') : undefined;
   }
 
-  // Optional 5-tab RAM footprint & open/close PTY PID + OS HandleCount + SFTP handle leak check
+  // 2-cycle steady-state 5-tab RAM footprint & open/close PTY PID + OS HandleCount + SFTP leak check
+  // Cycle 1 warms up Chromium/V8 allocators and GPU shader/glyph atlas caches.
+  // Cycle 2 measures steady-state linear leak (afterCycle2 - afterCycle1).
   let tabCycleCheck = undefined;
   let fiveTabWorkingSetMb = undefined;
   let fiveTabMemory = undefined;
   let afterTabCycleMemory = undefined;
   if (opts.runTabCycleCheck) {
+    const runSingleCycle = async (knownInitialPids) => {
+      for (let i = 0; i < 4; i++) {
+        await page.click('[data-testid="btn-new-tab"]');
+        await page.waitForTimeout(300);
+      }
+      const openDeadline = Date.now() + 25_000;
+      while (Date.now() < openDeadline) {
+        const cnt = await page.evaluate(async () => (await window.termi.pty.list()).sessions.length);
+        if (cnt >= 5) break;
+        await page.waitForTimeout(250);
+      }
+      await page.waitForTimeout(1000);
+      const peakDiag = await page.evaluate(async () => window.termi.diagnostics.getMetrics());
+      const peakMem = sampleProcessTreeSnapshotWin32(rootPid);
+      const spawnedPids = peakDiag.pty.ownedPids.filter((pid) => !knownInitialPids.has(pid));
+
+      for (let i = 0; i < 4; i++) {
+        const closeButtons = page.locator('.termi-tab-close');
+        const count = await closeButtons.count();
+        if (count > 1) {
+          await closeButtons.nth(count - 1).click();
+          await page.waitForTimeout(250);
+        }
+      }
+      const closeDeadline = Date.now() + 15_000;
+      while (Date.now() < closeDeadline) {
+        const cnt = await page.evaluate(async () => (await window.termi.pty.list()).sessions.length);
+        if (cnt <= 1) break;
+        await page.waitForTimeout(250);
+      }
+      // Wait for OS handle teardown & GC settle after closing all 4 extra tabs
+      await page.waitForTimeout(4000);
+      const afterDiag = await page.evaluate(async () => window.termi.diagnostics.getMetrics());
+      const afterMem = sampleProcessTreeSnapshotWin32(rootPid);
+      const leakedPids = await waitForPidsToExit(spawnedPids, 3000);
+      return { peakDiag, peakMem, spawnedPids, afterDiag, afterMem, leakedPids };
+    };
+
+    const round1 = (v) => Number(v.toFixed(1));
     const before = await page.evaluate(async () => window.termi.diagnostics.getMetrics());
     const osMemBefore = sampleProcessTreeSnapshotWin32(rootPid);
     const initialPids = new Set(before.pty.ownedPids);
-    for (let i = 0; i < 4; i++) {
-      await page.click('[data-testid="btn-new-tab"]');
-      await page.waitForTimeout(300);
-    }
-    const openDeadline = Date.now() + 25_000;
-    while (Date.now() < openDeadline) {
-      const cnt = await page.evaluate(async () => (await window.termi.pty.list()).sessions.length);
-      if (cnt >= 5) break;
-      await page.waitForTimeout(250);
-    }
-    await page.waitForTimeout(1000);
-    const fiveTabDiag = await page.evaluate(async () => window.termi.diagnostics.getMetrics());
-    fiveTabMemory = sampleProcessTreeSnapshotWin32(rootPid);
-    fiveTabWorkingSetMb = fiveTabDiag.totalWorkingSetMb;
-    const spawnedDuringCycle = fiveTabDiag.pty.ownedPids.filter((pid) => !initialPids.has(pid));
-    for (let i = 0; i < 4; i++) {
-      const closeButtons = page.locator('.termi-tab-close');
-      const count = await closeButtons.count();
-      if (count > 1) {
-        await closeButtons.nth(count - 1).click();
-        await page.waitForTimeout(250);
-      }
-    }
-    const closeDeadline = Date.now() + 15_000;
-    while (Date.now() < closeDeadline) {
-      const cnt = await page.evaluate(async () => (await window.termi.pty.list()).sessions.length);
-      if (cnt <= 1) break;
-      await page.waitForTimeout(250);
-    }
-    // Wait for OS handle teardown & GC settle after closing all 4 extra tabs
-    await page.waitForTimeout(4000);
-    const after = await page.evaluate(async () => window.termi.diagnostics.getMetrics());
-    afterTabCycleMemory = sampleProcessTreeSnapshotWin32(rootPid);
-    const leakedClosedPtyPids = await waitForPidsToExit(spawnedDuringCycle, 3000);
+
+    // Cycle 1: warmup
+    const cycle1 = await runSingleCycle(initialPids);
+    // Cycle 2: steady-state leak check
+    const cycle2 = await runSingleCycle(initialPids);
+
+    fiveTabMemory =
+      cycle2.peakMem.termiPrivateWorkingSetMb >= cycle1.peakMem.termiPrivateWorkingSetMb
+        ? cycle2.peakMem
+        : cycle1.peakMem;
+    fiveTabWorkingSetMb = Math.max(cycle1.peakDiag.totalWorkingSetMb, cycle2.peakDiag.totalWorkingSetMb);
+    afterTabCycleMemory = cycle2.afterMem;
+    const after = cycle2.afterDiag;
+    const allSpawnedPids = [...new Set([...cycle1.spawnedPids, ...cycle2.spawnedPids])];
+    const leakedClosedPtyPids = [...new Set([...cycle1.leakedPids, ...cycle2.leakedPids])];
+
     tabCycleCheck = {
-      cycles: 4,
-      totalTabsOpened: 5,
+      cycles: 2,
+      tabsPerCycle: 4,
+      totalTabsOpened: 9,
       beforeWorkingSetMb: before.totalWorkingSetMb,
       fiveTabWorkingSetMb,
       afterWorkingSetMb: after.totalWorkingSetMb,
-      deltaMb: Number((after.totalWorkingSetMb - before.totalWorkingSetMb).toFixed(1)),
+      deltaMb: round1(after.totalWorkingSetMb - before.totalWorkingSetMb),
       termiWsBeforeMb: osMemBefore.termiWorkingSetMb,
       termiWsFiveTabsMb: fiveTabMemory.termiWorkingSetMb,
+      termiWsAfterCycle1Mb: cycle1.afterMem.termiWorkingSetMb,
+      termiWsAfterCycle2Mb: cycle2.afterMem.termiWorkingSetMb,
+      termiWsSteadyStateLeakMb: round1(cycle2.afterMem.termiWorkingSetMb - cycle1.afterMem.termiWorkingSetMb),
       termiWsAfterMb: afterTabCycleMemory.termiWorkingSetMb,
-      termiWsDeltaMb: Number((afterTabCycleMemory.termiWorkingSetMb - osMemBefore.termiWorkingSetMb).toFixed(1)),
+      termiWsDeltaMb: round1(afterTabCycleMemory.termiWorkingSetMb - osMemBefore.termiWorkingSetMb),
       termiPrivateWsBeforeMb: osMemBefore.termiPrivateWorkingSetMb,
       termiPrivateWsFiveTabsMb: fiveTabMemory.termiPrivateWorkingSetMb,
+      termiPrivateWsPeakCycle1Mb: cycle1.peakMem.termiPrivateWorkingSetMb,
+      termiPrivateWsPeakCycle2Mb: cycle2.peakMem.termiPrivateWorkingSetMb,
+      termiPrivateWsPeakMb: Math.max(
+        cycle1.peakMem.termiPrivateWorkingSetMb,
+        cycle2.peakMem.termiPrivateWorkingSetMb
+      ),
+      termiPrivateWsAfterCycle1Mb: cycle1.afterMem.termiPrivateWorkingSetMb,
+      termiPrivateWsAfterCycle2Mb: cycle2.afterMem.termiPrivateWorkingSetMb,
+      termiPrivateWsSteadyStateLeakMb: round1(
+        cycle2.afterMem.termiPrivateWorkingSetMb - cycle1.afterMem.termiPrivateWorkingSetMb
+      ),
       termiPrivateWsAfterMb: afterTabCycleMemory.termiPrivateWorkingSetMb,
-      termiPrivateWsDeltaMb: Number(
-        (afterTabCycleMemory.termiPrivateWorkingSetMb - osMemBefore.termiPrivateWorkingSetMb).toFixed(1)
+      termiPrivateWsDeltaMb: round1(
+        afterTabCycleMemory.termiPrivateWorkingSetMb - osMemBefore.termiPrivateWorkingSetMb
       ),
       termiPrivateCommitBeforeMb: osMemBefore.termiPrivateCommitMb,
       termiPrivateCommitFiveTabsMb: fiveTabMemory.termiPrivateCommitMb,
-      termiPrivateCommitAfterMb: afterTabCycleMemory.termiPrivateCommitMb,
-      termiPrivateCommitDeltaMb: Number(
-        (afterTabCycleMemory.termiPrivateCommitMb - osMemBefore.termiPrivateCommitMb).toFixed(1)
+      termiPrivateCommitAfterCycle1Mb: cycle1.afterMem.termiPrivateCommitMb,
+      termiPrivateCommitAfterCycle2Mb: cycle2.afterMem.termiPrivateCommitMb,
+      termiPrivateCommitSteadyStateLeakMb: round1(
+        cycle2.afterMem.termiPrivateCommitMb - cycle1.afterMem.termiPrivateCommitMb
       ),
+      termiPrivateCommitAfterMb: afterTabCycleMemory.termiPrivateCommitMb,
+      termiPrivateCommitDeltaMb: round1(
+        afterTabCycleMemory.termiPrivateCommitMb - osMemBefore.termiPrivateCommitMb
+      ),
+      sharedWsInitialMb: osMemBefore.termiSharedWorkingSetMb,
+      sharedWsFiveTabMb: fiveTabMemory.termiSharedWorkingSetMb,
+      sharedWsAfterCycle1Mb: cycle1.afterMem.termiSharedWorkingSetMb,
+      sharedWsAfterCycle2Mb: cycle2.afterMem.termiSharedWorkingSetMb,
       activePtysAfter: after.pty.activeSessionCount,
-      spawnedTabPids: spawnedDuringCycle,
+      spawnedTabPids: allSpawnedPids,
       leakedClosedPtyPids,
       osHandleCountBefore: osMemBefore.totalHandleCount,
       osHandleCountFiveTabs: fiveTabMemory.totalHandleCount,
+      osHandleCountAfterCycle1: cycle1.afterMem.totalHandleCount,
+      osHandleCountAfterCycle2: cycle2.afterMem.totalHandleCount,
+      osHandleSteadyStateDelta: cycle2.afterMem.totalHandleCount - cycle1.afterMem.totalHandleCount,
       osHandleCountAfter: afterTabCycleMemory.totalHandleCount,
       osHandleDelta: afterTabCycleMemory.totalHandleCount - osMemBefore.totalHandleCount,
       sftpActiveHandlesBefore: before.sftp?.activeHandles ?? 0,

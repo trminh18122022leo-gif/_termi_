@@ -1,5 +1,7 @@
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -33,6 +35,7 @@ function makeRamReport(overrides = {}) {
         initial: {
           termiWorkingSetMb: 424.0,
           termiPrivateWorkingSetMb: 170.3,
+          termiSharedWorkingSetMb: 253.7,
           termiPrivateCommitMb: 357.0,
           conptyWorkingSetMb: 8.9,
           shellWorkingSetMb: 96.1,
@@ -41,16 +44,27 @@ function makeRamReport(overrides = {}) {
         fiveTab: {
           termiWorkingSetMb: 482.0,
           termiPrivateWorkingSetMb: 225.1,
+          termiSharedWorkingSetMb: 256.9,
           termiPrivateCommitMb: 541.3,
         },
       },
       tabCycleCheck: {
+        cycles: 2,
+        afterWorkingSetMb: 467.6,
         deltaMb: 43.6,
         termiPrivateWsFiveTabsMb: 225.1,
-        termiPrivateWsAfterMb: 210.2,
-        termiPrivateWsDeltaMb: 39.7,
+        termiPrivateWsPeakMb: 225.1,
+        termiPrivateWsAfterCycle1Mb: 205.0,
+        termiPrivateWsAfterCycle2Mb: 209.5,
+        termiPrivateWsSteadyStateLeakMb: 4.5,
+        termiPrivateWsAfterMb: 209.5,
+        termiPrivateWsDeltaMb: 39.2,
         termiPrivateCommitFiveTabsMb: 541.3,
+        sharedWsInitialMb: 253.7,
+        sharedWsFiveTabMb: 256.9,
+        sharedWsAfterCycle2Mb: 258.1,
         osHandleDelta: 51,
+        osHandleSteadyStateDelta: 4,
         leakedClosedPtyPids: [],
         sftpActiveHandlesAfter: 0,
         sftpActiveProcessesAfter: 0,
@@ -123,10 +137,28 @@ describe('P5 CI Gates — Electron Lifecycle, RAM Regression, Packaged ASAR & Wo
     expect(outdatedPatch.status).toBe('WARN');
   });
 
-  it('passes valid P5 RAM baseline and catches Private WS, Total WS, leak, and PTY PID regressions', () => {
+  it('passes valid 2-cycle baseline (even with SwiftShader shared WS) and fails on Private WS / steady-state leak / PTY leak', () => {
     const pass = evaluateRamGate(makeRamReport(), DEFAULT_RAM_GATE_LIMITS);
     expect(pass.ok).toBe(true);
-    expect(pass.warnings.length).toBeGreaterThan(0); // Long-term <= 200 MB Total WS warning
+    expect(pass.warnings.length).toBeGreaterThan(0);
+
+    // GPU-less VM simulation: SwiftShader/WARP inflates Total/Shared WS to 599.5 MB while Private WS & steady-state leak stay clean
+    const swiftShaderPass = evaluateRamGate(
+      makeRamReport({
+        fiveTabWorkingSetMb: 599.5,
+        tabCycleCheck: {
+          ...makeRamReport().cold.tabCycleCheck,
+          termiPrivateWsAfterCycle1Mb: 208.0,
+          termiPrivateWsAfterCycle2Mb: 210.9,
+          termiPrivateWsSteadyStateLeakMb: 2.9,
+          sharedWsFiveTabMb: 373.6,
+          deltaMb: 128.9,
+        },
+      }),
+      DEFAULT_RAM_GATE_LIMITS
+    );
+    expect(swiftShaderPass.ok).toBe(true);
+    expect(swiftShaderPass.metrics?.sharedWsFiveTabMb).toBe(373.6);
 
     const badPriv = evaluateRamGate(
       makeRamReport({
@@ -140,23 +172,62 @@ describe('P5 CI Gates — Electron Lifecycle, RAM Regression, Packaged ASAR & Wo
     expect(badPriv.ok).toBe(false);
     expect(badPriv.errors.join(' ')).toContain('Private Working Set (initial)');
 
-    const badTotal = evaluateRamGate(makeRamReport({ initialWorkingSetMb: 550 }), DEFAULT_RAM_GATE_LIMITS);
-    expect(badTotal.ok).toBe(false);
-    expect(badTotal.errors.join(' ')).toContain('Total Working Set (initial)');
-
-    const badLeak = evaluateRamGate(
+    const badPeak = evaluateRamGate(
       makeRamReport({
         tabCycleCheck: {
           ...makeRamReport().cold.tabCycleCheck,
-          termiPrivateWsDeltaMb: 85,
+          termiPrivateWsPeakMb: 295.0,
+        },
+      }),
+      DEFAULT_RAM_GATE_LIMITS
+    );
+    expect(badPeak.ok).toBe(false);
+    expect(badPeak.errors.join(' ')).toContain('Private Working Set (5 tabs)');
+
+    const badSteadyLeak = evaluateRamGate(
+      makeRamReport({
+        tabCycleCheck: {
+          ...makeRamReport().cold.tabCycleCheck,
+          termiPrivateWsAfterCycle1Mb: 200.0,
+          termiPrivateWsAfterCycle2Mb: 228.5,
+          termiPrivateWsSteadyStateLeakMb: 28.5,
           leakedClosedPtyPids: [99999],
         },
       }),
       DEFAULT_RAM_GATE_LIMITS
     );
-    expect(badLeak.ok).toBe(false);
-    expect(badLeak.errors.join(' ')).toContain('leak ceiling');
-    expect(badLeak.errors.join(' ')).toContain('99999');
+    expect(badSteadyLeak.ok).toBe(false);
+    expect(badSteadyLeak.errors.join(' ')).toContain('Steady-state Private WS leak');
+    expect(badSteadyLeak.errors.join(' ')).toContain('99999');
+
+    // Negative CLI check: verify-ram-gate.mjs exits 1 on steady-state leak > 20 MB
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'termi-ram-gate-neg-'));
+    try {
+      const badReportPath = path.join(tmpDir, 'bad-ram.json');
+      fs.writeFileSync(
+        badReportPath,
+        JSON.stringify(
+          makeRamReport({
+            tabCycleCheck: {
+              ...makeRamReport().cold.tabCycleCheck,
+              termiPrivateWsAfterCycle1Mb: 195.0,
+              termiPrivateWsAfterCycle2Mb: 222.0,
+              termiPrivateWsSteadyStateLeakMb: 27.0,
+            },
+          })
+        ),
+        'utf8'
+      );
+      const cli = spawnSync(
+        process.execPath,
+        [path.join(rootDir, 'scripts', 'verify-ram-gate.mjs'), '--report', badReportPath],
+        { cwd: rootDir, encoding: 'utf8' }
+      );
+      expect(cli.status).toBe(1);
+      expect(cli.stdout).toContain('exceeds CI ceiling +20 MB');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 
   it('detects banned dev-only/build-only packages inside packaged ASAR entries', () => {
@@ -217,6 +288,7 @@ describe('P5 CI Gates — Electron Lifecycle, RAM Regression, Packaged ASAR & Wo
     expect(weekly).toContain('--check-latest-patch');
     expect(weekly).toContain('corepack pnpm audit --prod');
     expect(weekly).toContain('corepack pnpm audit');
+    expect(weekly).toContain('node scripts/sync-conpty.mjs');
     expect(weekly).toContain('verify-sbom-and-licenses.mjs');
   });
 });

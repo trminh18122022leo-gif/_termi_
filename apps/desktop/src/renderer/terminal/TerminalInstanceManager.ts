@@ -1718,18 +1718,32 @@ export class TerminalInstanceManager {
       }
       managed.ligaturesAddon = null;
     }
+    managed.wasmRequested = false;
+    if (managed.wasmAdapter) {
+      try {
+        managed.wasmAdapter.dispose();
+      } catch {
+        // Ignore
+      }
+      managed.wasmAdapter = null;
+    }
     if (managed.webglAddon) {
       try {
         managed.webglAddon.dispose();
       } catch {
         // Ignore
       }
+      managed.webglAddon = null;
     }
     try {
       managed.terminal.dispose();
     } catch {
       // Ignore
     }
+    managed.disposables.length = 0;
+    managed.commandMarks = [];
+    managed.lastTheme = null;
+    managed.lastSettings = null;
     managed.hostRoot.remove();
     this.instances.delete(sessionId);
   }

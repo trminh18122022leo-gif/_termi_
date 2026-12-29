@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
@@ -545,6 +545,14 @@ export function verifyPackagedConpty({ appOutDir, expectedVersionJsonPath } = {}
   };
 }
 
+function resolveRealPath(targetPath) {
+  try {
+    return fs.realpathSync.native(targetPath);
+  } catch {
+    return path.resolve(targetPath);
+  }
+}
+
 export function verifyAppxConpty({ appxPath, expectedVersionJsonPath } = {}) {
   if (!appxPath || !fs.existsSync(appxPath)) {
     return {
@@ -556,29 +564,75 @@ export function verifyAppxConpty({ appxPath, expectedVersionJsonPath } = {}) {
       errors: [`[missing-appx] ${appxPath}: file not found`],
     };
   }
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'termi-appx-conpty-'));
+  const resolvedAppxPath = resolveRealPath(appxPath);
+  const rawTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'termi-appx-conpty-'));
+  const tmpDir = resolveRealPath(rawTmpDir);
   try {
-    const zipCopy = path.join(tmpDir, 'package.zip');
     const extractDir = path.join(tmpDir, 'extracted');
-    fs.copyFileSync(appxPath, zipCopy);
-    execFileSync(
+    fs.mkdirSync(extractDir, { recursive: true });
+    // Extract .appx directly with .NET ZipFile (no Expand-Archive, no 8.3 short path quirks, no makeappx.exe dependency)
+    const extractRes = spawnSync(
       'powershell.exe',
       [
+        '-NoLogo',
         '-NoProfile',
         '-NonInteractive',
         '-Command',
-        `Expand-Archive -LiteralPath '${zipCopy.replace(/'/g, "''")}' -DestinationPath '${extractDir.replace(/'/g, "''")}' -Force`,
+        "$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::ExtractToDirectory($env:TERMI_APPX_SRC, $env:TERMI_APPX_DST)",
       ],
-      { stdio: 'pipe' }
+      {
+        env: {
+          ...process.env,
+          TERMI_APPX_SRC: resolvedAppxPath,
+          TERMI_APPX_DST: extractDir,
+        },
+        encoding: 'utf8',
+        windowsHide: true,
+      }
     );
+    if (extractRes.error || extractRes.status !== 0) {
+      const details = [
+        `exit=${extractRes.status ?? 'null'}`,
+        extractRes.error ? `error=${extractRes.error.message}` : '',
+        extractRes.stdout?.trim() ? `stdout=${extractRes.stdout.trim()}` : '',
+        extractRes.stderr?.trim() ? `stderr=${extractRes.stderr.trim()}` : '',
+      ]
+        .filter(Boolean)
+        .join('; ');
+      return {
+        ok: false,
+        mode: 'appx',
+        appxPath: resolvedAppxPath,
+        packageVersion: null,
+        checkedFiles: [],
+        errors: [`[appx-extract-failed] ${details}`],
+      };
+    }
+
     const appDir = path.join(extractDir, 'app');
+    if (!fs.existsSync(appDir)) {
+      const topLevel = fs.existsSync(extractDir) ? fs.readdirSync(extractDir).sort() : [];
+      return {
+        ok: false,
+        mode: 'appx',
+        appxPath: resolvedAppxPath,
+        packageVersion: null,
+        checkedFiles: [],
+        errors: [
+          `[missing-app-out-dir] ${appDir}: directory not found (top-level extracted entries: ${
+            topLevel.length > 0 ? topLevel.join(', ') : '<empty>'
+          })`,
+        ],
+      };
+    }
+
     const res = verifyPackagedConpty({ appOutDir: appDir, expectedVersionJsonPath });
-    return { ...res, mode: 'appx', appxPath };
+    return { ...res, mode: 'appx', appxPath: resolvedAppxPath };
   } catch (err) {
     return {
       ok: false,
       mode: 'appx',
-      appxPath,
+      appxPath: resolvedAppxPath,
       packageVersion: null,
       checkedFiles: [],
       errors: [`[appx-extract-failed] ${err.message}`],

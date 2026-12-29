@@ -280,4 +280,101 @@ describe('P2 ConPTY PE FileVersion & SHA-256 Integrity Gate (scripts/verify-conp
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  it('verifies --mode appx (PASS on valid 1.25.261221001 .appx and FAIL on tampered/missing app dir without makeappx.exe)', () => {
+    const zipDirToAppx = (sourceDir: string, appxPath: string) => {
+      const zipRes = spawnSync(
+        'powershell.exe',
+        [
+          '-NoLogo',
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          "$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::CreateFromDirectory($env:TERMI_ZIP_SRC, $env:TERMI_ZIP_DST)",
+        ],
+        {
+          env: { ...process.env, TERMI_ZIP_SRC: sourceDir, TERMI_ZIP_DST: appxPath },
+          encoding: 'utf8',
+          windowsHide: true,
+        }
+      );
+      expect(zipRes.status, `${zipRes.stdout}\n${zipRes.stderr}`).toBe(0);
+    };
+
+    const minimalPathEnv = {
+      ...process.env,
+      PATH: `${path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')};${path.join(
+        process.env.SystemRoot ?? 'C:\\Windows',
+        'System32',
+        'WindowsPowerShell',
+        'v1.0'
+      )}`,
+    };
+
+    const runAppxVerifyMinimalPath = (appxFile: string) =>
+      spawnSync(process.execPath, [verifyScript, '--mode', 'appx', '--file', appxFile], {
+        cwd: repoRoot,
+        env: minimalPathEnv,
+        encoding: 'utf8',
+      });
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'termi-conpty-appx-test-'));
+    try {
+      // 1. PASS case
+      const okStage = path.join(tmp, 'ok-stage');
+      const okAppOut = createFakePackagedAppOut(okStage);
+      fs.renameSync(okAppOut, path.join(okStage, 'app'));
+      fs.writeFileSync(path.join(okStage, '[Content_Types].xml'), '<Types/>', 'utf8');
+      fs.writeFileSync(path.join(okStage, 'AppxManifest.xml'), '<Package/>', 'utf8');
+      const okAppx = path.join(tmp, 'ok.appx');
+      zipDirToAppx(okStage, okAppx);
+
+      const okRes = runAppxVerifyMinimalPath(okAppx);
+      expect(okRes.status, `${okRes.stdout}\n${okRes.stderr}`).toBe(0);
+      const okJson = JSON.parse(okRes.stdout) as { ok: boolean; checkedFiles: unknown[] };
+      expect(okJson.ok).toBe(true);
+      expect(okJson.checkedFiles).toHaveLength(6);
+
+      // 2. FAIL case: tampered ConPTY inside .appx
+      const badStage = path.join(tmp, 'bad-stage');
+      const badAppOut = createFakePackagedAppOut(badStage);
+      const badDll = path.join(
+        badAppOut,
+        'resources',
+        'app.asar.unpacked',
+        'node_modules',
+        'node-pty',
+        'build',
+        'Release',
+        'conpty',
+        'conpty.dll'
+      );
+      const mutated = Buffer.from(fs.readFileSync(badDll));
+      mutated[mutated.length - 1] ^= 0xff;
+      fs.writeFileSync(badDll, mutated);
+      fs.renameSync(badAppOut, path.join(badStage, 'app'));
+      fs.writeFileSync(path.join(badStage, '[Content_Types].xml'), '<Types/>', 'utf8');
+      const badAppx = path.join(tmp, 'bad.appx');
+      zipDirToAppx(badStage, badAppx);
+
+      const badRes = runAppxVerifyMinimalPath(badAppx);
+      expect(badRes.status).not.toBe(0);
+      expect(badRes.stdout).toContain('sha256-mismatch');
+
+      // 3. FAIL case: missing app/ directory reports actual top-level entries
+      const noAppStage = path.join(tmp, 'no-app-stage');
+      fs.mkdirSync(noAppStage, { recursive: true });
+      fs.writeFileSync(path.join(noAppStage, '[Content_Types].xml'), '<Types/>', 'utf8');
+      fs.writeFileSync(path.join(noAppStage, 'AppxManifest.xml'), '<Package/>', 'utf8');
+      const noAppAppx = path.join(tmp, 'no-app.appx');
+      zipDirToAppx(noAppStage, noAppAppx);
+
+      const noAppRes = runAppxVerifyMinimalPath(noAppAppx);
+      expect(noAppRes.status).not.toBe(0);
+      expect(noAppRes.stdout).toContain('missing-app-out-dir');
+      expect(noAppRes.stdout).toContain('[Content_Types].xml');
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });

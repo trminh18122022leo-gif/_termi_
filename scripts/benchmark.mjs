@@ -27,6 +27,15 @@ const outPath = path.resolve(
       : 'reports/benchmarks.json'
 );
 
+function makeRealTempDir(prefix) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  try {
+    return fs.realpathSync.native(dir);
+  } catch {
+    return path.resolve(dir);
+  }
+}
+
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -116,14 +125,24 @@ while ($queue.Count -gt 0) {
 }
 $privateWsByPid = @{}
 if ($treeIds.Count -gt 0) {
-  $filter = ($treeIds | ForEach-Object { "IDProcess = $_" }) -join ' OR '
-  $perfRows = @(Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter $filter -ErrorAction SilentlyContinue)
+  $perfRows = @(Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -ErrorAction SilentlyContinue | Where-Object { $seen.ContainsKey([int]$_.IDProcess) })
   if ($perfRows.Count -eq 0) {
     Start-Sleep -Milliseconds 250
-    $perfRows = @(Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter $filter -ErrorAction SilentlyContinue)
+    $perfRows = @(Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -ErrorAction SilentlyContinue | Where-Object { $seen.ContainsKey([int]$_.IDProcess) })
+  }
+  if ($perfRows.Count -lt $treeIds.Count) {
+    $rawRows = @(Get-CimInstance Win32_PerfRawData_PerfProc_Process -ErrorAction SilentlyContinue | Where-Object { $seen.ContainsKey([int]$_.IDProcess) })
+    foreach ($rr in $rawRows) {
+      $rid = [int]$rr.IDProcess
+      if (-not $privateWsByPid.ContainsKey($rid) -and $rr.WorkingSetPrivate) {
+        $privateWsByPid[$rid] = [double]$rr.WorkingSetPrivate
+      }
+    }
   }
   foreach ($pr in $perfRows) {
-    $privateWsByPid[[int]$pr.IDProcess] = [double]$pr.WorkingSetPrivate
+    if ($pr.WorkingSetPrivate) {
+      $privateWsByPid[[int]$pr.IDProcess] = [double]$pr.WorkingSetPrivate
+    }
   }
 }
 $rows = @()
@@ -279,7 +298,7 @@ if ('${action}' -eq 'minimize') {
 }
 
 async function runStandaloneEcoScenario(scenarioName, exePath) {
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), `termi-bench-eco-${scenarioName}-`));
+  const userDataDir = makeRealTempDir(`termi-bench-eco-${scenarioName}-`);
   // Configure real Eco · Paused settings via settings.json (zero hidden CLI flags!)
   fs.writeFileSync(
     path.join(userDataDir, 'settings.json'),
@@ -450,6 +469,12 @@ async function measureLaunch(label, userDataDir, opts = {}) {
   await page.waitForSelector('[data-testid="termi-app"][data-initialized="true"]', {
     timeout: 45_000,
   });
+  const initPtyDeadline = Date.now() + 15_000;
+  while (Date.now() < initPtyDeadline) {
+    const cnt = await page.evaluate(async () => (await window.termi.pty.list()).sessions.length);
+    if (cnt >= 1) break;
+    await page.waitForTimeout(250);
+  }
   const readyMs = Math.round(performance.now() - start);
   await page.waitForTimeout(1400);
 
@@ -568,13 +593,13 @@ async function measureLaunch(label, userDataDir, opts = {}) {
       await page.click('[data-testid="btn-new-tab"]');
       await page.waitForTimeout(300);
     }
-    const openDeadline = Date.now() + 15_000;
+    const openDeadline = Date.now() + 25_000;
     while (Date.now() < openDeadline) {
       const cnt = await page.evaluate(async () => (await window.termi.pty.list()).sessions.length);
       if (cnt >= 5) break;
       await page.waitForTimeout(250);
     }
-    await page.waitForTimeout(500);
+    await page.waitForTimeout(1000);
     const fiveTabDiag = await page.evaluate(async () => window.termi.diagnostics.getMetrics());
     fiveTabMemory = sampleProcessTreeSnapshotWin32(rootPid);
     fiveTabWorkingSetMb = fiveTabDiag.totalWorkingSetMb;
@@ -587,14 +612,14 @@ async function measureLaunch(label, userDataDir, opts = {}) {
         await page.waitForTimeout(250);
       }
     }
-    const closeDeadline = Date.now() + 10_000;
+    const closeDeadline = Date.now() + 15_000;
     while (Date.now() < closeDeadline) {
       const cnt = await page.evaluate(async () => (await window.termi.pty.list()).sessions.length);
       if (cnt <= 1) break;
       await page.waitForTimeout(250);
     }
     // Wait for OS handle teardown & GC settle after closing all 4 extra tabs
-    await page.waitForTimeout(3500);
+    await page.waitForTimeout(4000);
     const after = await page.evaluate(async () => window.termi.diagnostics.getMetrics());
     afterTabCycleMemory = sampleProcessTreeSnapshotWin32(rootPid);
     const leakedClosedPtyPids = await waitForPidsToExit(spawnedDuringCycle, 3000);
@@ -703,9 +728,9 @@ async function measureLaunch(label, userDataDir, opts = {}) {
 
 async function main() {
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
-  const dirDefault = fs.mkdtempSync(path.join(os.tmpdir(), 'termi-bench-def-'));
-  const dirWasm = fs.mkdtempSync(path.join(os.tmpdir(), 'termi-bench-wasm-'));
-  const dirLowMem = fs.mkdtempSync(path.join(os.tmpdir(), 'termi-bench-low-'));
+  const dirDefault = makeRealTempDir('termi-bench-def-');
+  const dirWasm = makeRealTempDir('termi-bench-wasm-');
+  const dirLowMem = makeRealTempDir('termi-bench-low-');
   try {
     const playwrightHarnessBinary = hashFileInfo(electronExePath);
     const packagedBinary = fs.existsSync(packagedExePath) ? hashFileInfo(packagedExePath) : null;

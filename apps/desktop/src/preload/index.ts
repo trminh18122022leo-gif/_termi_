@@ -178,6 +178,7 @@ export interface DiagnosticsMetricsResponse {
     conptyRuntime?: string;
     conptyBinaryPath?: string | null;
     conptyVersion?: string | null;
+    conptyFallbackReason?: string | null;
   };
   sftp: {
     activeHandles: number;
@@ -320,7 +321,15 @@ export interface TermiPreloadApi {
     onMeta(cb: (payload: PtyMetaPayload) => void): () => void;
   };
   settings: {
-    get(): Promise<{ settings: UserSettings }>;
+    get(): Promise<{
+      settings: UserSettings;
+      recovery?: {
+        reason: 'invalid-json' | 'invalid-schema';
+        backupPath: string | null;
+        detectedAt: number;
+        detail: string;
+      } | null;
+    }>;
     update(patch: PartialUserSettings): Promise<{ settings: UserSettings }>;
     reset(): Promise<{ settings: UserSettings }>;
     getRawJson(): Promise<{ rawJson: string }>;

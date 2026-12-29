@@ -38,6 +38,7 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
+          if (id.includes('vite/preload-helper')) return 'vendor-react';
           if (id.includes('node_modules')) {
             if (id.includes('ghostty-web')) return 'vendor-ghostty-wasm';
             if (id.includes('@xterm/addon-image')) return 'vendor-xterm-image';

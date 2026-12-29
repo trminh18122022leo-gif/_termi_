@@ -15,6 +15,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "test:real-env": "vitest run --config vitest.real-env.config.ts",
     "bench": "node scripts/benchmark.mjs",
     "bench:intellisense": "node scripts/benchmark-intellisense.mjs",
     "package:dir": "corepack pnpm --filter @termi/desktop package:dir",

@@ -38,6 +38,7 @@ import type {
   SecurityStatusResponse,
   WindowSummaryItem,
 } from '../../preload/index.js';
+import { UI_MESSAGES } from '../i18n/messages.js';
 import {
   collectLeafPanes,
   createLeafPane,
@@ -727,6 +728,16 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
       settings,
     });
 
+    if (settingsRes.recovery) {
+      const msgs = UI_MESSAGES[settings.locale ?? 'en'].common;
+      const backupLabel = settingsRes.recovery.backupPath ?? 'backup';
+      const template =
+        settingsRes.recovery.reason === 'invalid-json'
+          ? msgs.settingsRecoveredInvalidJson
+          : msgs.settingsRecoveredInvalidSchema;
+      get().setStatusBanner(template.replace('{backup}', backupLabel));
+    }
+
     if (!ipcWired) {
       ipcWired = true;
 
@@ -735,6 +746,12 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
           set((s) => ({
             rendererEngines: { ...s.rendererEngines, [sessionId]: engine },
           }));
+        },
+        onEngineFallback: (_sessionId, reason) => {
+          if (reason === 'wasm-load-failed') {
+            const locale = get().settings.locale ?? 'en';
+            get().setStatusBanner(UI_MESSAGES[locale].common.wasmFallbackBanner);
+          }
         },
         onResize: (sessionId, cols, rows) => {
           set((s) => {
@@ -1450,6 +1467,20 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
 
     set({ initialized: true });
     await get().createTab();
+    try {
+      const diag = await window.termi.diagnostics.getMetrics();
+      if (diag.pty.conptyFallbackReason) {
+        const locale = get().settings.locale ?? 'en';
+        get().setStatusBanner(
+          UI_MESSAGES[locale].common.conptyFallbackBanner.replace(
+            '{reason}',
+            diag.pty.conptyFallbackReason
+          )
+        );
+      }
+    } catch {
+      // Non-fatal diagnostics check
+    }
   },
 
   createTab: async (options) => {

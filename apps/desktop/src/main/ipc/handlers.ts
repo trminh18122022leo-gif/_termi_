@@ -567,6 +567,7 @@ export function registerIpcHandlers(deps: {
   // --- Settings & Raw JSON Editor ---
   handle(IPC_CHANNELS.SETTINGS_GET, () => ({
     settings: deps.settingsStore.getSettings(),
+    recovery: deps.settingsStore.getRecoveryNotice(),
   }));
 
   handle(IPC_CHANNELS.SETTINGS_UPDATE, (event, rawArg) => {

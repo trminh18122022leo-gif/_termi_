@@ -550,6 +550,12 @@ export interface UiMessages {
     placeholder: string;
     noMatches: string;
   };
+  common: {
+    settingsRecoveredInvalidJson: string;
+    settingsRecoveredInvalidSchema: string;
+    wasmFallbackBanner: string;
+    conptyFallbackBanner: string;
+  };
 }
 
 export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
@@ -1147,6 +1153,16 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       placeholder: 'Type a command, action, shell profile, or theme...',
       noMatches: 'No matching commands.',
     },
+    common: {
+      settingsRecoveredInvalidJson:
+        'Corrupted settings.json detected (invalid JSON syntax). Backed up to {backup} and restored safe defaults.',
+      settingsRecoveredInvalidSchema:
+        'Invalid settings.json schema detected. Backed up to {backup} and restored safe defaults.',
+      wasmFallbackBanner:
+        'WASM VT engine (ghostty-vt.wasm) could not be loaded; fell back safely to WebGL2.',
+      conptyFallbackBanner:
+        'Bundled ConPTY could not be initialized ({reason}); fell back safely to Windows system ConPTY.',
+    },
   },
   vi: {
     nav: {
@@ -1743,6 +1759,16 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       title: 'Bảng lệnh nhanh',
       placeholder: 'Nhập lệnh, thao tác, hồ sơ shell hoặc chủ đề...',
       noMatches: 'Không tìm thấy lệnh phù hợp.',
+    },
+    common: {
+      settingsRecoveredInvalidJson:
+        'Phát hiện settings.json bị lỗi cú pháp JSON. Đã sao lưu vào {backup} và khôi phục mặc định an toàn.',
+      settingsRecoveredInvalidSchema:
+        'Cấu trúc settings.json không hợp lệ. Đã sao lưu vào {backup} và khôi phục mặc định an toàn.',
+      wasmFallbackBanner:
+        'Không thể tải lõi WASM VT (ghostty-vt.wasm); đã tự động chuyển về WebGL2 an toàn.',
+      conptyFallbackBanner:
+        'Không thể khởi tạo ConPTY đi kèm ({reason}); đã tự động chuyển về ConPTY hệ thống Windows an toàn.',
     },
   },
 };

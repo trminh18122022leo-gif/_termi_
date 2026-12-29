@@ -2805,6 +2805,17 @@ export const SettingsModal: React.FC = () => {
                             {metrics.pty.conptyVersion ? ` v${metrics.pty.conptyVersion}` : ''}
                             {metrics.pty.conptyBinaryPath ? ` (${metrics.pty.conptyBinaryPath})` : ''}
                           </div>
+                          {metrics.pty.conptyFallbackReason && (
+                            <div
+                              data-testid="conpty-fallback-warning"
+                              style={{ color: 'var(--termi-warning, #eab308)', marginTop: 4 }}
+                            >
+                              {t.common.conptyFallbackBanner.replace(
+                                '{reason}',
+                                metrics.pty.conptyFallbackReason
+                              )}
+                            </div>
+                          )}
                         </div>
                       </>
                     )}

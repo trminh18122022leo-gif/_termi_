@@ -288,6 +288,7 @@ export function registerEcosystemIpcHandlers(deps: {
     user: z.string().max(64).optional(),
     port: z.string().max(8).optional(),
     identityFile: z.string().max(512).optional(),
+    knownHostsFile: z.string().max(512).optional(),
   });
 
   handle('termi:eco:sftp:list', (_e, arg) => {

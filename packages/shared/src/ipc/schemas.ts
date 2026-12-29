@@ -325,6 +325,7 @@ export const SshSessionContextSchema = z.object({
   user: z.string().max(128).optional(),
   port: z.string().max(16).optional(),
   identityFile: z.string().max(512).optional(),
+  knownHostsFile: z.string().max(512).optional(),
   tag: SshEnvTagSchema.default('default'),
   folder: z.string().max(64).optional(),
   tmuxAttach: z.boolean().optional(),

@@ -49,11 +49,11 @@ async function main() {
       console.log(`[Shot] ${name} — ${info.width}×${info.height} (${info.bytes} bytes)`);
     };
 
-    // 1. v020-01-graphite-command-blocks.png
+    // 1. v021-01-graphite-command-blocks.png
     await page.click('[data-testid="btn-toggle-block-mode"]');
     await page.waitForSelector('[data-testid="command-blocks-panel"]');
     await page.locator('.xterm-screen').first().click();
-    await page.keyboard.type('echo "Termi v0.2.0 - Intelligent Command-Line IDE"', { delay: 8 });
+    await page.keyboard.type('echo "Termi v0.2.1 - Intelligent Command-Line IDE"', { delay: 8 });
     await page.keyboard.press('Enter');
     await page.waitForTimeout(800);
     await page.keyboard.type('git --version', { delay: 8 });
@@ -61,40 +61,42 @@ async function main() {
     await page.waitForTimeout(900);
     await page.keyboard.type('git st', { delay: 25 });
     await page.waitForTimeout(600);
-    await shot('v020-01-graphite-command-blocks.png');
+    await shot('v021-01-graphite-command-blocks.png');
     await page.keyboard.press('Escape');
     await page.keyboard.press('Control+u');
     await page.click('[data-testid="btn-toggle-block-mode"]');
 
-    // 2. v020-02-appearance-ambient-apca-cvd.png
+    // 2. v021-02-appearance-ambient-apca-cvd.png (NO scrolling — proves WCAG/APCA/CVD is above the fold!)
     await page.click('[data-testid="btn-settings"]');
     await page.waitForSelector('[data-testid="settings-modal"]');
-    await page.click('[data-testid="theme-card-catppuccin-mocha"]');
     await page.selectOption('[data-testid="select-cvd-sim"]', 'deuteranopia');
-    await page.locator('[data-testid="studio-apca-badge"]').evaluate((el) => {
-      const section = el.closest('.termi-setting-group') ?? el;
-      section.scrollIntoView({ block: 'start', behavior: 'instant' });
-    });
-    await page.waitForTimeout(300);
-    await shot('v020-02-appearance-ambient-apca-cvd.png');
+    await page.waitForTimeout(250);
+    const panelScrollTop = await page.evaluate(
+      () => document.querySelector('.termi-settings-panel')?.scrollTop ?? -1
+    );
+    if (panelScrollTop !== 0) {
+      throw new Error(`Expected settings panel scrollTop === 0 for above-the-fold WCAG card, got ${panelScrollTop}`);
+    }
+    await shot('v021-02-appearance-ambient-apca-cvd.png');
 
-    // Switch back to Graphite Glass and Vertical Tabs for screenshot 3
-    await page.click('[data-testid="theme-card-graphite-glass"]');
+    // Switch to Vertical Tabs for screenshot 3
     await page.selectOption('[data-testid="select-tab-layout"]', 'vertical');
     await page.keyboard.press('Escape');
     await page.waitForTimeout(250);
 
-    // 3. v020-03-ai-cockpit-vertical-tabs.png
+    // 3. v021-03-ai-cockpit-vertical-tabs.png
     await page.click('[data-testid="nav-ai-hub"]');
     await page.waitForSelector('[data-testid="view-ai-hub"]');
     await page.waitForTimeout(400);
     await page.click('[data-testid="btn-toggle-ai-git-diff"]');
     await page.waitForTimeout(500);
-    await shot('v020-03-ai-cockpit-vertical-tabs.png');
+    await shot('v021-03-ai-cockpit-vertical-tabs.png');
 
-    // 4. v020-04-plugins-packs-devtools.png
+    // 4. v021-04-plugins-packs-devtools.png (in Vietnamese locale to showcase full localization)
     await page.click('[data-testid="btn-settings"]');
     await page.waitForSelector('[data-testid="settings-modal"]');
+    await page.selectOption('[data-testid="select-locale"]', 'vi');
+    await page.waitForTimeout(200);
     await page.click('[data-testid="settings-nav-extensions"]');
     await page.waitForSelector('[data-testid="settings-extensions-panel"]');
     await page.click('[data-testid="btn-preview-community-pack"]');
@@ -103,17 +105,13 @@ async function main() {
     await page.click('[data-testid="btn-run-wasm-termi.wasm.status-telemetry"]');
     await page.waitForSelector('[data-testid="wasm-sandbox-result"]');
     await page.waitForTimeout(300);
-    await shot('v020-04-plugins-packs-devtools.png');
+    await shot('v021-04-plugins-packs-devtools.png');
 
-    // 5. v020-05-vietnamese-ui.png
+    // 5. v021-05-vietnamese-ui.png (Terminal & Startup tab showing Vietnamese Scrollback Buffer & Right-Click Behavior)
     const navButtons = page.locator('[data-testid="settings-modal"] nav button');
-    await navButtons.nth(0).click();
-    await page.waitForSelector('[data-testid="select-locale"]');
-    await page.selectOption('[data-testid="select-locale"]', 'vi');
-    await page.waitForTimeout(200);
     await navButtons.nth(1).click();
-    await page.waitForTimeout(350);
-    await shot('v020-05-vietnamese-ui.png');
+    await page.waitForTimeout(300);
+    await shot('v021-05-vietnamese-ui.png');
 
     if (pageErrors.length > 0) {
       throw new Error(`Renderer page errors during screenshot capture: ${pageErrors.join(' | ')}`);

@@ -1,21 +1,25 @@
 {
-    "packageId":  "Microsoft.Windows.Console.ConPTY",
-    "packageVersion":  "1.25.261218001",
-    "license":  "MIT",
-    "arch":  "x64",
-    "sourceUrl":  "https://api.nuget.org/v3-flatcontainer/microsoft.windows.console.conpty/1.25.261218001/microsoft.windows.console.conpty.1.25.261218001.nupkg",
-    "files":  {
-                  "conpty.dll":  {
-                                     "fileVersion":  "1.25.2612.18001",
-                                     "productVersion":  "1.25.261218001",
-                                     "bytes":  117048,
-                                     "sha256":  "0942fb3251d93a0da10fdb14a67addd841ed884fa2e3198edebcf11a226d6a12"
-                                 },
-                  "OpenConsole.exe":  {
-                                          "fileVersion":  "1.25.2612.18001",
-                                          "productVersion":  "1.25.261218001",
-                                          "bytes":  1084256,
-                                          "sha256":  "df8593637a0609b291633c5652bdf887b3d7375c2e68194f56a6593525744980"
-                                      }
-              }
+  "packageId": "Microsoft.Windows.Console.ConPTY",
+  "packageVersion": "1.25.261221001",
+  "releaseTag": "v1.25.3551.0",
+  "releaseUrl": "https://github.com/microsoft/terminal/releases/tag/v1.25.3551.0",
+  "releasePublishedAt": "2026-12-22T18:00:18Z",
+  "license": "MIT",
+  "arch": "x64",
+  "sourceUrl": "https://github.com/microsoft/terminal/releases/download/v1.25.3551.0/Microsoft.Windows.Console.ConPTY.1.25.261221001.nupkg",
+  "packageSha256": "96fed34fb8bc8b48eca8b092ca5a11ea39235938ad92827490a108877dcff237",
+  "files": {
+    "conpty.dll": {
+      "fileVersion": "1.25.2612.21001",
+      "productVersion": "1.25.261221001",
+      "bytes": 119608,
+      "sha256": "e8df1f6736d612ce87e98f297df525886cd2e084c63957fef9788c514e3b4eed"
+    },
+    "OpenConsole.exe": {
+      "fileVersion": "1.25.2612.21001",
+      "productVersion": "1.25.261221001",
+      "bytes": 1090872,
+      "sha256": "2e5cc8d417a065b55815b5ad8e9ade134a7fe6f964025f4ca7a81f32fd67d952"
+    }
+  }
 }

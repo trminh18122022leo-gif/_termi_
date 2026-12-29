@@ -105,7 +105,7 @@ test.describe('Termi Windows Terminal Parity (M1–M6) Live Electron E2E', () =>
     // Multi-Line Paste Warning Dialog triggered when pasting multi-line text
     await activePane.locator('.xterm-screen').click();
     await page.evaluate(async () => {
-      await window.termi.app.writeClipboard('echo line1\necho line2');
+      await window.termi.app.writeClipboard('echo line1\necho line2', { source: 'user' });
     });
     await page.keyboard.press('Control+Shift+V');
     await expect(page.locator('[data-testid="multiline-paste-modal"]')).toBeVisible();

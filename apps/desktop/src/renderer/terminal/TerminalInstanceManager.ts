@@ -164,6 +164,7 @@ export class TerminalInstanceManager {
   private currentOsc52ReadPolicy: Osc52ReadPolicy = 'deny';
   private currentOsc52WritePolicy: Osc52WritePolicy = 'focused-only';
   private currentBlockDangerousQueries = true;
+  private hibernated = false;
 
   constructor() {
     if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
@@ -321,13 +322,17 @@ export class TerminalInstanceManager {
       fontWeight: (ov?.fontWeight ?? settings.terminal.fontWeight) as 'normal' | '500' | '600' | 'bold',
       lineHeight: ov?.lineHeight ?? settings.terminal.lineHeight,
       cursorStyle: ov?.cursorStyle ?? settings.terminal.cursorStyle,
-      cursorBlink: settings.reducedMotion ? false : (ov?.cursorBlink ?? settings.terminal.cursorBlink),
+      cursorBlink:
+        settings.reducedMotion || this.hibernated
+          ? false
+          : (ov?.cursorBlink ?? settings.terminal.cursorBlink),
       scrollback: settings.terminal.scrollback,
       theme: toXtermTheme(effectiveTheme, ov?.cursorColor),
       macOptionIsMeta: isMac,
       macOptionClickForcesSelection: isMac,
       rightClickSelectsWord: false,
-      smoothScrollDuration: settings.reducedMotion || settings.performanceMode ? 0 : 90,
+      smoothScrollDuration:
+        settings.reducedMotion || settings.performanceMode || this.hibernated ? 0 : 90,
       rescaleOverlappingGlyphs: true,
       // CWE-150: explicitly lock down dangerous XTWINOPS window title/icon readback & resize ops
       windowOptions: {
@@ -395,9 +400,22 @@ export class TerminalInstanceManager {
           windowFocused: document.hasFocus(),
         });
         if (decision.decision === 'allow' && parsed.value.operation === 'write') {
-          void window.termi.app.writeClipboard(parsed.value.decodedText ?? '', {
-            requireFocused: true,
-          });
+          void window.termi.app
+            .writeClipboard(parsed.value.decodedText ?? '', {
+              requireFocused: true,
+              source: 'osc52',
+            })
+            .then((res) => {
+              if (!res.ok) {
+                this.securityEventListener?.(
+                  sessionId,
+                  `Blocked OSC 52 clipboard write (${res.reason ?? 'denied'}).`
+                );
+              }
+            })
+            .catch(() => {
+              this.securityEventListener?.(sessionId, 'Blocked OSC 52 clipboard write (error).');
+            });
         } else if (decision.decision === 'ask' && parsed.value.operation === 'read') {
           this.osc52ReadRequestListener?.(sessionId, parsed.value.selection);
         } else if (decision.reason === 'osc52-read-denied') {
@@ -752,8 +770,24 @@ export class TerminalInstanceManager {
   }
 
   public setHibernated(hibernated: boolean): void {
+    this.hibernated = hibernated;
     for (const managed of this.instances.values()) {
       managed.wasmAdapter?.setHibernated(hibernated);
+      const settings = managed.lastSettings;
+      if (settings) {
+        const ov = managed.profileId ? settings.profileOverrides?.[managed.profileId] : undefined;
+        managed.terminal.options.cursorBlink =
+          hibernated || settings.reducedMotion
+            ? false
+            : (ov?.cursorBlink ?? settings.terminal.cursorBlink);
+        managed.terminal.options.smoothScrollDuration =
+          hibernated || settings.reducedMotion || settings.performanceMode ? 0 : 90;
+      } else {
+        managed.terminal.options.cursorBlink = hibernated ? false : managed.terminal.options.cursorBlink;
+        managed.terminal.options.smoothScrollDuration = hibernated
+          ? 0
+          : managed.terminal.options.smoothScrollDuration;
+      }
     }
   }
 
@@ -820,7 +854,11 @@ export class TerminalInstanceManager {
         // Fallback to writeText
       }
     }
-    await navigator.clipboard.writeText(text);
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      await window.termi.app.writeClipboard(text, { source: 'user' });
+    }
   }
 
   public attach(
@@ -1379,7 +1417,7 @@ export class TerminalInstanceManager {
     if (!managed) return;
     let text = '';
     try {
-      const res = await window.termi.app.readClipboard();
+      const res = await window.termi.app.readClipboard({ source: 'user' });
       text = res.text;
     } catch {
       try {
@@ -1487,9 +1525,13 @@ export class TerminalInstanceManager {
       t.options.fontWeight = (ov?.fontWeight ?? settings.terminal.fontWeight) as 'normal' | '500' | '600' | 'bold';
       t.options.lineHeight = ov?.lineHeight ?? settings.terminal.lineHeight;
       t.options.cursorStyle = ov?.cursorStyle ?? settings.terminal.cursorStyle;
-      t.options.cursorBlink = settings.reducedMotion ? false : (ov?.cursorBlink ?? settings.terminal.cursorBlink);
+      t.options.cursorBlink =
+        settings.reducedMotion || this.hibernated
+          ? false
+          : (ov?.cursorBlink ?? settings.terminal.cursorBlink);
       t.options.scrollback = settings.terminal.scrollback;
-      t.options.smoothScrollDuration = settings.reducedMotion || settings.performanceMode ? 0 : 90;
+      t.options.smoothScrollDuration =
+        settings.reducedMotion || settings.performanceMode || this.hibernated ? 0 : 90;
 
       if (t.element) {
         managed.lastTheme = effTheme;
@@ -1676,18 +1718,32 @@ export class TerminalInstanceManager {
       }
       managed.ligaturesAddon = null;
     }
+    managed.wasmRequested = false;
+    if (managed.wasmAdapter) {
+      try {
+        managed.wasmAdapter.dispose();
+      } catch {
+        // Ignore
+      }
+      managed.wasmAdapter = null;
+    }
     if (managed.webglAddon) {
       try {
         managed.webglAddon.dispose();
       } catch {
         // Ignore
       }
+      managed.webglAddon = null;
     }
     try {
       managed.terminal.dispose();
     } catch {
       // Ignore
     }
+    managed.disposables.length = 0;
+    managed.commandMarks = [];
+    managed.lastTheme = null;
+    managed.lastSettings = null;
     managed.hostRoot.remove();
     this.instances.delete(sessionId);
   }

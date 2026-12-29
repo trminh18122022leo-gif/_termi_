@@ -358,9 +358,14 @@ export const OpenExternalUrlSchema = z.object({
   url: z.string().min(1).max(2048),
 });
 
+export const ClipboardReadSchema = z.object({
+  source: z.enum(['user', 'osc52']),
+});
+
 export const ClipboardWriteSchema = z.object({
   text: z.string().max(1_000_000),
   requireFocused: z.boolean().optional(),
+  source: z.enum(['user', 'osc52']),
 });
 
 export const OpenLocalPathSchema = z.object({

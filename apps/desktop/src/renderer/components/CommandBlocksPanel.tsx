@@ -158,7 +158,7 @@ export const CommandBlocksPanel: React.FC<CommandBlocksPanelProps> = ({ sessionI
                       title="Copy command"
                       onClick={(e) => {
                         e.stopPropagation();
-                        void window.termi.app.writeClipboard(block.command || '');
+                        void window.termi.app.writeClipboard(block.command || '', { source: 'user' });
                         setStatusBanner('Command copied.');
                       }}
                     >
@@ -170,7 +170,7 @@ export const CommandBlocksPanel: React.FC<CommandBlocksPanelProps> = ({ sessionI
                       title="Copy clean output only"
                       onClick={(e) => {
                         e.stopPropagation();
-                        void window.termi.app.writeClipboard(block.outputPreview || '');
+                        void window.termi.app.writeClipboard(block.outputPreview || '', { source: 'user' });
                         setStatusBanner('Clean output copied.');
                       }}
                     >

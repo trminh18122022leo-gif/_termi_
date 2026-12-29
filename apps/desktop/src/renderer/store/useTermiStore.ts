@@ -264,6 +264,48 @@ export interface TermiStoreState {
 const sshStateMachines = new Map<string, ResilientSessionStateMachine>();
 const sshReconnectTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
+function omitSessionKeys<T>(record: Record<string, T>, closedSet: Set<string>): Record<string, T> {
+  const next = { ...record };
+  for (const sid of closedSet) {
+    delete next[sid];
+  }
+  return next;
+}
+
+function pruneClosedSessionState(state: TermiStoreState, closedSessionIds: string[]) {
+  const closedSet = new Set(closedSessionIds);
+  for (const sid of closedSet) {
+    const timer = sshReconnectTimers.get(sid);
+    if (timer) {
+      clearTimeout(timer);
+      sshReconnectTimers.delete(sid);
+    }
+    sshStateMachines.delete(sid);
+  }
+  return {
+    sessions: omitSessionKeys(state.sessions, closedSet),
+    rendererEngines: omitSessionKeys(state.rendererEngines, closedSet),
+    commandMarks: omitSessionKeys(state.commandMarks, closedSet),
+    commandBlocks: omitSessionKeys(state.commandBlocks, closedSet),
+    paneBlockMode: omitSessionKeys(state.paneBlockMode, closedSet),
+    sessionActivity: omitSessionKeys(state.sessionActivity, closedSet),
+    agentSessions: omitSessionKeys(state.agentSessions, closedSet),
+    searchStats: omitSessionKeys(state.searchStats, closedSet),
+    sftpDrawerSessionId:
+      state.sftpDrawerSessionId && closedSet.has(state.sftpDrawerSessionId)
+        ? null
+        : state.sftpDrawerSessionId,
+    bellFlashSessionId:
+      state.bellFlashSessionId && closedSet.has(state.bellFlashSessionId)
+        ? null
+        : state.bellFlashSessionId,
+    searchOpenSessionId:
+      state.searchOpenSessionId && closedSet.has(state.searchOpenSessionId)
+        ? null
+        : state.searchOpenSessionId,
+  };
+}
+
 function applyThemeCssVariables(
   theme: TermiTheme,
   settings: UserSettings,
@@ -313,7 +355,9 @@ function applyThemeCssVariables(
   root.style.setProperty('--termi-pane-padding', `${settings.terminal.padding ?? 8}px`);
   root.style.setProperty(
     '--termi-glass-blur',
-    settings.performanceMode ? '0px' : `${theme.surfacePreferences?.blurRadiusPx ?? 16}px`
+    settings.performanceMode || hibernation?.hibernated
+      ? '0px'
+      : `${theme.surfacePreferences?.blurRadiusPx ?? 16}px`
   );
   root.style.setProperty('--termi-font-mono', settings.terminal.fontFamily);
   root.style.setProperty(
@@ -663,6 +707,7 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
       previewThemeId: null,
     });
     applyThemeCssVariables(activeTheme, settings, hibernation);
+    terminalManager.setHibernated(hibernation.hibernated);
 
     set({
       appInfo,
@@ -1267,10 +1312,13 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
       });
 
       window.termi.settings.onSettingsSynced(({ settings: synced }) => {
-        set({ settings: synced });
+        const stPrev = get();
+        const hibernation = computeHibernationFromState(stPrev.powerState, synced);
+        set({ settings: synced, hibernation });
         const st = get();
         const nextTheme = resolveThemeFromState(st);
-        applyThemeCssVariables(nextTheme, synced);
+        applyThemeCssVariables(nextTheme, synced, hibernation);
+        terminalManager.setHibernated(hibernation.hibernated);
         terminalManager.applyThemeAndSettings(nextTheme, synced, st.themes);
         void st.refreshProfiles();
       });
@@ -1472,17 +1520,17 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
     }
 
     const remainingTabs = state.tabs.filter((t) => t.id !== tabId);
-    const nextSessions = { ...state.sessions };
-    for (const leaf of leaves) {
-      delete nextSessions[leaf.sessionId];
-    }
+    const pruned = pruneClosedSessionState(
+      state,
+      leaves.map((l) => l.sessionId)
+    );
 
     if (remainingTabs.length === 0) {
       set({
         tabs: [],
         tabMruOrder: [],
         activeTabId: null,
-        sessions: nextSessions,
+        ...pruned,
         searchOpenSessionId: null,
         markMode: INITIAL_MARK_MODE,
       });
@@ -1500,7 +1548,7 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
       tabs: remainingTabs,
       tabMruOrder: nextMru,
       activeTabId: nextActiveTabId,
-      sessions: nextSessions,
+      ...pruned,
       searchOpenSessionId: null,
       markMode: INITIAL_MARK_MODE,
     });
@@ -1708,13 +1756,8 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
     const nextActivePaneId =
       tab.activePaneId === paneId ? remainingLeaves[0].id : tab.activePaneId;
 
-    const nextSessions = { ...state.sessions };
-    delete nextSessions[leaf.sessionId];
-
     set((s) => ({
-      sessions: nextSessions,
-      searchOpenSessionId:
-        s.searchOpenSessionId === leaf.sessionId ? null : s.searchOpenSessionId,
+      ...pruneClosedSessionState(s, [leaf.sessionId]),
       tabs: s.tabs.map((t) =>
         t.id === tabId
           ? {
@@ -2150,7 +2193,12 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
     set({ pendingOsc52Read: null });
     if (!pending) return;
     try {
-      const res = await window.termi.app.readClipboard();
+      const res = await window.termi.app.readClipboard({ source: 'osc52' });
+      if (res.ok === false) {
+        get().setStatusBanner(`Blocked OSC 52 clipboard read (${res.reason ?? 'denied'}).`);
+        terminalManager.focus(pending.sessionId);
+        return;
+      }
       terminalManager.sendOsc52ReadResponse(pending.sessionId, pending.selection, res.text ?? '');
       terminalManager.focus(pending.sessionId);
     } catch {
@@ -2179,6 +2227,7 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
     }));
     const nextTheme = resolveThemeFromState(get());
     applyThemeCssVariables(nextTheme, settings, hibernation);
+    terminalManager.setHibernated(hibernation.hibernated);
     terminalManager.applyThemeAndSettings(nextTheme, settings, get().themes);
     syncScheduledAppearanceTimer(get);
     if (patch.profileOverrides !== undefined) {
@@ -2192,6 +2241,7 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
     set({ settings, hibernation, previewThemeId: null });
     const nextTheme = resolveThemeFromState(get());
     applyThemeCssVariables(nextTheme, settings, hibernation);
+    terminalManager.setHibernated(hibernation.hibernated);
     terminalManager.applyThemeAndSettings(nextTheme, settings, get().themes);
     syncScheduledAppearanceTimer(get);
     await get().refreshProfiles();

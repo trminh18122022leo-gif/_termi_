@@ -105,6 +105,7 @@ export interface UiMessages {
   settings: {
     title: string;
     close: string;
+    navAriaLabel: string;
     tabAppearance: string;
     tabTerminal: string;
     tabProfiles: string;
@@ -112,40 +113,119 @@ export interface UiMessages {
     tabIntellisense: string;
     tabSecurity: string;
     tabDiagnostics: string;
+    tabExtensions: string;
+    searchTabLabels: {
+      appearance: string;
+      terminal: string;
+      profiles: string;
+      keybindings: string;
+      intellisense: string;
+      security: string;
+      extensions: string;
+      diagnostics: string;
+    };
+    searchIndex: {
+      theme: string;
+      language: string;
+      backdrop: string;
+      focus: string;
+      font: string;
+      renderer: string;
+      scrollback: string;
+      sixel: string;
+      kitty: string;
+      tray: string;
+      paste: string;
+      quake: string;
+      restore: string;
+      profiles: string;
+      keybindings: string;
+      intellisense: string;
+      dynamicSpecs: string;
+      osc52: string;
+      vtQueries: string;
+      explorer: string;
+      cliShim: string;
+      defaultTerm: string;
+      extensions: string;
+      diagnostics: string;
+    };
     languageSection: string;
     languageLabel: string;
     languageDesc: string;
     themesTitle: string;
     followSystem: string;
     followSystemDesc: string;
+    filterAll: string;
+    filterDark: string;
+    filterLight: string;
+    comparingPrevTheme: string;
+    holdAltCompare: string;
+    deleteCustomTheme: string;
     customStudioTitle: string;
     customStudioDesc: string;
+    customThemeNameAria: string;
+    customThemeAppearanceAria: string;
+    appearanceDark: string;
+    appearanceLight: string;
+    colorBg: string;
+    colorFg: string;
+    colorAccent: string;
     generateApply: string;
     autoThemeWallpaper: string;
     cvdSimulator: string;
+    cvdNone: string;
+    cvdProtanopia: string;
+    cvdDeuteranopia: string;
+    cvdTritanopia: string;
+    cvdGrayscale: string;
     adaptiveAmbientTitle: string;
     scheduledSwitch: string;
     scheduledSwitchDesc: string;
+    lightStartHourTitle: string;
+    darkStartHourTitle: string;
     uiDensity: string;
+    densityCompact: string;
+    densityComfortable: string;
+    densitySpacious: string;
     tabLayout: string;
     tabLayoutDesc: string;
+    tabLayoutHorizontal: string;
+    tabLayoutVertical: string;
     motionLevel: string;
+    motionFull: string;
+    motionSubtle: string;
+    motionOff: string;
     zenMode: string;
     zenModeDesc: string;
     contextTinting: string;
     contextTintingDesc: string;
     unfocusedDim: string;
     tier3Title: string;
+    tier3PausedPrefix: string;
+    tier3Ready: string;
     cursorTrail: string;
     cursorTrailDesc: string;
+    trailOff: string;
+    trailWarp: string;
+    trailSweep: string;
+    trailTail: string;
+    trailRipple: string;
     ambientBackdrop: string;
     ambientBackdropDesc: string;
+    chooseMedia: string;
+    clear: string;
     contrastScrim: string;
+    contrastScrimDesc: string;
     pauseOnBattery: string;
     pauseWhenUnfocused: string;
     modesTitle: string;
     backdropMaterial: string;
     backdropMaterialDesc: string;
+    backdropNone: string;
+    backdropMica: string;
+    backdropAcrylic: string;
+    backdropTabbed: string;
     retroEffect: string;
     retroEffectDesc: string;
     cleanMode: string;
@@ -159,19 +239,38 @@ export interface UiMessages {
     surfaceOpacity: string;
     surfaceOpacityDesc: string;
     importExportTitle: string;
+    importPlaceholder: string;
     validateImport: string;
+    exportThemePack: string;
+    copiedThemePack: string;
+    rollbackPack: string;
     exportTermiJson: string;
     copiedTermiJson: string;
     exportWtJson: string;
     copiedWtJson: string;
     resetPrefs: string;
+    importOkWithWarnings: string;
+    importOkClean: string;
+    importFailed: string;
+    packImportedMsg: string;
+    generatedThemeOk: string;
+    extractedPaletteOk: string;
+    failedLoadImage: string;
     typographyTitle: string;
     fontFamily: string;
     fontFamilyDesc: string;
+    fontSizeLabel: string;
     fontWeightLigatures: string;
     fontWeightLigaturesDesc: string;
+    weightRegular: string;
+    weightMedium: string;
+    weightSemiBold: string;
+    weightBold: string;
     lineHeight: string;
     cursorStyle: string;
+    cursorBar: string;
+    cursorBlock: string;
+    cursorUnderline: string;
     cursorBlink: string;
     cursorBlinkDesc: string;
     renderingEngine: string;
@@ -196,16 +295,58 @@ export interface UiMessages {
     dynamicSpecsTitle: string;
     dynamicSpecsDesc: string;
     indexLocalClis: string;
+    indexingLocalTools: string;
+    indexedToolsMsg: string;
     communitySpecSyncTitle: string;
     communitySpecSyncDesc: string;
+    syncUrlPlaceholder: string;
+    syncShaPlaceholder: string;
     syncSpecBundle: string;
+    verifyingBundleMsg: string;
+    syncedBundleMsg: string;
+    syncRejectedMsg: string;
+    intellisenseModeTitle: string;
+    completionEngineMode: string;
+    completionEngineModeDesc: string;
+    isModeSmart: string;
+    isModeBasic: string;
+    isModeOff: string;
+    aiEnhancedNoticeLabel: string;
+    aiEnhancedNoticeDesc: string;
+    uiSuggestionControlsTitle: string;
+    completionPopup: string;
+    completionPopupDesc: string;
+    inlineGhostText: string;
+    inlineGhostTextDesc: string;
+    parameterDocs: string;
+    parameterDocsDesc: string;
+    projectGitContext: string;
+    projectGitContextDesc: string;
+    localCommandHistory: string;
+    localCommandHistoryDesc: string;
+    localHistoryStorageLabel: string;
+    localHistoryStorageUnit: string;
+    localHistoryCleared: string;
+    localHistoryDesc: string;
+    clearHistory: string;
+    engineTelemetryTitle: string;
+    queriesCached: string;
+    p50Latency: string;
+    p95Latency: string;
     defaultProfileTitle: string;
     defaultShellProfile: string;
     defaultShellDesc: string;
+    systemDefault: string;
     defaultWorkingDir: string;
+    defaultWorkingDirDescPrefix: string;
+    yourHomeDir: string;
     restoreLayout: string;
     restoreLayoutDesc: string;
     startupBehavior: string;
+    startupBehaviorDesc: string;
+    startupFresh: string;
+    startupRestoreLayout: string;
+    startupRestoreLayoutBuffer: string;
     rightClickAction: string;
     rightClickActionDesc: string;
     rightClickContextMenu: string;
@@ -218,29 +359,151 @@ export interface UiMessages {
     bellAudible: string;
     bellNone: string;
     quakeTitle: string;
+    quakeHeightSuffix: string;
+    quakeDescPrefix: string;
+    perProfileOverridesTitle: string;
+    noProfilesDiscovered: string;
+    profileDisplayName: string;
+    profileExecutablePrefix: string;
+    profileCwdOverride: string;
+    profileCwdOverrideDesc: string;
+    profileCwdPlaceholder: string;
+    profileRunAsAdmin: string;
+    profileRunAsAdminDesc: string;
+    profileColorScheme: string;
+    profileFollowGlobalTheme: string;
+    profileTabAccentColor: string;
+    profileFontSizeOverride: string;
+    profileFontSizeOverrideDesc: string;
+    profileBgImage: string;
+    profileBgImageDefaultDesc: string;
+    profileChooseBtn: string;
+    profileRemoveBtn: string;
+    profileResetBtn: string;
+    kbSearchPlaceholder: string;
+    kbResetDefaults: string;
+    kbConflictDetected: string;
+    kbPressShortcut: string;
+    kbUnbound: string;
+    kbUnbindTitle: string;
+    kbCategories: {
+      tabs: string;
+      panes: string;
+      navigation: string;
+      view: string;
+      edit: string;
+      tools: string;
+    };
+    shellIntegrationTitle: string;
+    shellIntegrationLabel: string;
+    shellIntegrationDesc: string;
     windowsShellTitle: string;
     explorerContextMenu: string;
     explorerContextMenuDesc: string;
+    explorerRegisteredMsg: string;
+    explorerRemovedMsg: string;
+    explorerFailedMsg: string;
     cliPathShim: string;
     cliPathShimDesc: string;
+    cliShimInstalledPrefix: string;
+    cliShimRemovedMsg: string;
+    cliShimFailedMsg: string;
     openWinDefaultTerminal: string;
     openSettingsJson: string;
     securityPostureTitle: string;
+    securityRendererIsolation: string;
+    securityIsolationActive: string;
+    securityIsolationUnknown: string;
+    securityCredentialProtection: string;
+    securityChecking: string;
+    securityAvailable: string;
+    securityDisabled: string;
+    securityTelemetryLabel: string;
+    securityTelemetryValue: string;
     securityShieldTitle: string;
     osc52ReadPolicy: string;
     osc52ReadPolicyDesc: string;
+    osc52ReadDeny: string;
+    osc52ReadAsk: string;
     osc52WritePolicy: string;
     osc52WritePolicyDesc: string;
+    osc52WriteFocused: string;
+    osc52WriteDeny: string;
     blockDangerousQueries: string;
     blockDangerousQueriesDesc: string;
     kittyKeyboard: string;
     kittyKeyboardDesc: string;
     globalSearchPlaceholder: string;
     updateIntegrityTitle: string;
+    updateChannelLabel: string;
+    updateAutoUpdateLabel: string;
+    updateEnabled: string;
+    updateDisabled: string;
+    updateUnknown: string;
+    updateTrustedSource: string;
+    updateReasonDisabledVi: string;
     defaultTerminalPolicyTitle: string;
+    msixIdentityLabel: string;
+    msixPackaged: string;
+    msixUnpackaged: string;
+    defaultTerminalNoteVi: string;
     shortcutsTitle: string;
+    shortcutNewTab: string;
+    shortcutClosePane: string;
+    shortcutSplitVertical: string;
+    shortcutSplitHorizontal: string;
+    shortcutCommandPalette: string;
+    shortcutFind: string;
+    shortcutToggleSidebar: string;
+    shortcutToggleFocus: string;
+    shortcutToggleClean: string;
+    shortcutPreferences: string;
     telemetryTitle: string;
+    metricWindowReady: string;
+    metricProcessTreeRam: string;
+    metricActivePtys: string;
+    bytesStreamedLabel: string;
+    backpressurePausesLabel: string;
+    ownedPidsLabel: string;
+    conptyRuntimeLabel: string;
     refresh: string;
+  };
+  extensions: {
+    securityTitle: string;
+    securityDescPrefix: string;
+    securityDescMid: string;
+    securityDescSuffix: string;
+    tier1Title: string;
+    installedSuffix: string;
+    validateAndHash: string;
+    validationRejected: string;
+    installValidatedPack: string;
+    installedMsgPrefix: string;
+    installFailed: string;
+    bytesUnit: string;
+    countThemes: string;
+    countWorkflows: string;
+    countCliSpecs: string;
+    countSnippets: string;
+    countSkills: string;
+    uninstallAriaPrefix: string;
+    tier2Title: string;
+    statusApproved: string;
+    statusApprovalRequired: string;
+    capabilitiesLabel: string;
+    maxMemLabel: string;
+    timeoutLabel: string;
+    validWasmLabel: string;
+    yes: string;
+    no: string;
+    approvePermissions: string;
+    testInSandbox: string;
+    revoke: string;
+    blockedPrefix: string;
+    builtinPlugins: {
+      'termi.wasm.json-log-formatter': { name: string; description: string };
+      'termi.wasm.status-telemetry': { name: string; description: string };
+    };
   };
   palette: {
     title: string;
@@ -357,6 +620,7 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
     settings: {
       title: 'Preferences',
       close: 'Close Settings',
+      navAriaLabel: 'Settings sections',
       tabAppearance: 'Appearance & Themes',
       tabTerminal: 'Terminal & Profiles',
       tabProfiles: 'Profile Overrides',
@@ -364,6 +628,43 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       tabIntellisense: 'IntelliSense',
       tabSecurity: 'Shell & Security',
       tabDiagnostics: 'Diagnostics',
+      tabExtensions: 'Packs & WASM',
+      searchTabLabels: {
+        appearance: 'Appearance',
+        terminal: 'Terminal',
+        profiles: 'Profiles',
+        keybindings: 'Shortcuts',
+        intellisense: 'IntelliSense',
+        security: 'Security',
+        extensions: 'Packs & WASM',
+        diagnostics: 'Diagnostics',
+      },
+      searchIndex: {
+        theme: 'Themes & Palette Studio',
+        language: 'Language (English / Tiếng Việt)',
+        backdrop: 'Window Backdrop Material (Mica/Acrylic)',
+        focus: 'Focus Mode / Clean Mode / Reduced Motion',
+        font: 'Font Family, Size & Ligatures',
+        renderer: 'Terminal Engine (WebGL2 / WASM Ghostty / DOM)',
+        scrollback: 'Scrollback Buffer Lines',
+        sixel: 'Sixel / iTerm2 Inline Images',
+        kitty: 'Kitty Keyboard Protocol (CSI u)',
+        tray: 'Keep Pre-Warmed in System Tray',
+        paste: 'Multi-Line Paste Guard & Right-Click',
+        quake: 'Quake Mode Dropdown Hotkey',
+        restore: 'Window Persistence & Startup Behavior',
+        profiles: 'Per-Profile Overrides & Elevation',
+        keybindings: 'Keyboard Shortcuts & Actions Editor',
+        intellisense: 'IntelliSense Mode, Ghost Text & Docs',
+        dynamicSpecs: 'Local CLI Indexing & Spec Sync',
+        osc52: 'OSC 52 Clipboard Read/Write Policy',
+        vtQueries: 'Block Dangerous VT Queries (CSI 21 t / DECRQSS)',
+        explorer: 'Windows Explorer Context Menu ("Open in Termi")',
+        cliShim: 'CLI Launcher (`termi` in User PATH)',
+        defaultTerm: 'Default Terminal Policy (MSIX / ITerminalHandoff)',
+        extensions: 'Packs & WASM Sandbox Plugins',
+        diagnostics: 'Process Memory, ConPTY & PID Diagnostics',
+      },
       languageSection: 'Language & Localization',
       languageLabel: 'Interface Language',
       languageDesc:
@@ -372,36 +673,78 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       followSystem: 'Follow System Appearance',
       followSystemDesc:
         'Automatically switch between your chosen dark and light themes with OS settings.',
+      filterAll: 'All',
+      filterDark: 'Dark',
+      filterLight: 'Light',
+      comparingPrevTheme: 'Comparing previous theme',
+      holdAltCompare: 'Hold Alt to compare',
+      deleteCustomTheme: 'Delete Custom Theme',
       customStudioTitle: 'Appearance & OKLCH Palette Studio',
       customStudioDesc:
         'Generate perceptually uniform OKLCH palettes with live WCAG 2.2 AA, APCA Lc, and CVD contrast auditing.',
+      customThemeNameAria: 'Custom theme name',
+      customThemeAppearanceAria: 'Custom theme appearance',
+      appearanceDark: 'Dark',
+      appearanceLight: 'Light',
+      colorBg: 'BG',
+      colorFg: 'FG',
+      colorAccent: 'Accent',
       generateApply: 'Generate OKLCH & Apply',
       autoThemeWallpaper: 'From Wallpaper',
       cvdSimulator: 'CVD Simulator Preview',
+      cvdNone: 'Normal Vision',
+      cvdProtanopia: 'Protanopia (Red-blind)',
+      cvdDeuteranopia: 'Deuteranopia (Green-blind)',
+      cvdTritanopia: 'Tritanopia (Blue-blind)',
+      cvdGrayscale: 'Grayscale',
       adaptiveAmbientTitle: 'Tier 2 — Context-Reactive Ambient & Layout',
       scheduledSwitch: 'Scheduled Dark/Light Auto-Switch',
       scheduledSwitchDesc: 'Switch between preferred Light and Dark themes by local hour (0–23).',
+      lightStartHourTitle: 'Light start hour',
+      darkStartHourTitle: 'Dark start hour',
       uiDensity: 'UI Density',
+      densityCompact: 'Compact',
+      densityComfortable: 'Comfortable',
+      densitySpacious: 'Spacious',
       tabLayout: 'Tab Layout',
       tabLayoutDesc: 'Switch between classic horizontal tabs and collapsible vertical sidebar tabs.',
+      tabLayoutHorizontal: 'Horizontal',
+      tabLayoutVertical: 'Vertical Sidebar',
       motionLevel: 'Motion Level',
+      motionFull: 'Full',
+      motionSubtle: 'Subtle (Default)',
+      motionOff: 'Off',
       zenMode: 'Zen / Minimal Mode',
       zenModeDesc: 'Hide chrome bars for distraction-free terminal work.',
       contextTinting: 'Context & Safety Tinting',
       contextTintingDesc: 'Subtle top accent & CVD-safe [PROD]/[ADMIN]/[STAGING]/[WSL] badges.',
       unfocusedDim: 'Unfocused Pane Dimming',
       tier3Title: 'Tier 3 — Opt-In Controlled Motion & Ambient Backdrop',
+      tier3PausedPrefix: 'Paused',
+      tier3Ready: 'Ready (0% Idle GPU)',
       cursorTrail: 'Smooth Cursor Trail',
       cursorTrailDesc: 'Event-driven overlay that rests at 0% GPU while the cursor is idle.',
+      trailOff: 'Off (Default)',
+      trailWarp: 'Warp',
+      trailSweep: 'Sweep',
+      trailTail: 'Tail',
+      trailRipple: 'Ripple',
       ambientBackdrop: 'Local Ambient Backdrop (Image / Muted Video)',
       ambientBackdropDesc: 'Local PNG/JPG/WEBP/GIF (<=8 MB) or MP4/WebM (<=12 MB). Zero external URLs.',
+      chooseMedia: 'Choose Media',
+      clear: 'Clear',
       contrastScrim: 'Mandatory Contrast Scrim',
+      contrastScrimDesc: 'Minimum clamped to 55% for readable APCA/WCAG text.',
       pauseOnBattery: 'Pause Tier 3 Effects on Battery',
       pauseWhenUnfocused: 'Pause Tier 3 Effects When Unfocused',
       modesTitle: 'Interface Modes, Materials & Motion',
       backdropMaterial: 'Windows 11 Backdrop Material',
       backdropMaterialDesc:
         'Native DWM Mica, Acrylic, or Tabbed backdrop (automatically disabled in Performance Mode).',
+      backdropNone: 'Opaque (Default)',
+      backdropMica: 'Windows 11 Mica',
+      backdropAcrylic: 'Windows 11 Acrylic',
+      backdropTabbed: 'Windows 11 Tabbed',
       retroEffect: 'Retro CRT Scanline Effect',
       retroEffectDesc:
         'Subtle optional CRT scanline & phosphor glow overlay (disabled in Performance / Reduced Motion modes).',
@@ -416,18 +759,38 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       surfaceOpacity: 'Surface Opacity',
       surfaceOpacityDesc: 'Adjust overlay surface translucency (72% – 100%).',
       importExportTitle: 'Theme Import / Export (JSON-Only · Read-Only External Export)',
+      importPlaceholder: 'Paste a TermiTheme v1 JSON or Themer-style ColorSet JSON (shade0, shade7, accent0..accent7)...',
       validateImport: 'Validate & Import JSON',
+      exportThemePack: 'Export .termi-theme.json',
+      copiedThemePack: 'Copied .termi-theme.json',
+      rollbackPack: 'Rollback Pack',
       exportTermiJson: 'Export Termi Theme JSON',
       copiedTermiJson: 'Copied Termi Theme JSON',
       exportWtJson: 'Copy Windows Terminal Scheme',
       copiedWtJson: 'Copied Windows Terminal Scheme',
       resetPrefs: 'Reset Preferences',
+      importOkWithWarnings: 'Theme imported and applied.',
+      importOkClean: 'Theme validated, imported, and applied without interrupting active sessions.',
+      importFailed: 'Failed to import theme JSON.',
+      packImportedMsg: 'Imported .termi-theme.json pack (use Rollback to revert in 1 click).',
+      generatedThemeOk: 'Generated OKLCH theme "{name}" (APCA Lc enforced) without interrupting active PTYs.',
+      extractedPaletteOk: 'Extracted OKLCH palette "{name}" with APCA |Lc| >= 75 contrast.',
+      failedLoadImage: 'Failed to load image',
       typographyTitle: 'Typography, Cursor & Interaction',
       fontFamily: 'Terminal Font Family',
       fontFamilyDesc: 'Uses installed monospace fonts; never bundles proprietary fonts.',
+      fontSizeLabel: 'Font Size',
       fontWeightLigatures: 'Font Weight & Ligatures',
       fontWeightLigaturesDesc: 'Adjust monospace weight and toggle programming ligatures live (disabled in Performance Mode).',
+      weightRegular: 'Regular',
+      weightMedium: 'Medium (500)',
+      weightSemiBold: 'SemiBold (600)',
+      weightBold: 'Bold',
+      lineHeight: 'Line Height',
       cursorStyle: 'Cursor Style',
+      cursorBar: 'Bar',
+      cursorBlock: 'Block',
+      cursorUnderline: 'Underline',
       cursorBlink: 'Cursor Blink',
       cursorBlinkDesc: 'Blinks the terminal caret when focused (automatically disabled in Reduced Motion).',
       renderingEngine: 'Rendering Engine',
@@ -437,7 +800,6 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       rendererWebgl: 'Standard WebGL2 GPU (Recommended)',
       rendererWasm: 'WASM High-Throughput (Experimental / Beta)',
       rendererDom: 'Low-Memory DOM Fallback',
-      lineHeight: 'Line Height',
       scrollbackBuffer: 'Scrollback Buffer',
       scrollbackBufferDesc:
         'Lower values reduce per-session renderer RAM without interrupting running shells.',
@@ -459,18 +821,66 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       dynamicSpecsDesc:
         'Safely inspects installed allowlisted CLI tools (--help, shell: false) and read-only PowerShell cmdlets with local mtime caching.',
       indexLocalClis: 'Index Local CLIs',
+      indexingLocalTools: 'Indexing installed local CLI tools...',
+      indexedToolsMsg: 'Indexed {count} local tools ({total} dynamic specs cached).',
       communitySpecSyncTitle: 'Opt-In Community Spec / TLDR Bundle Sync',
       communitySpecSyncDesc:
         'Downloads a user-specified HTTPS JSON spec bundle verified by constant-time SHA-256 (zero network calls at startup).',
+      syncUrlPlaceholder: 'https://.../termi-specs-bundle.json',
+      syncShaPlaceholder: 'Expected SHA-256 (64 hex)',
       syncSpecBundle: 'Verify & Sync',
+      verifyingBundleMsg: 'Verifying HTTPS bundle SHA-256...',
+      syncedBundleMsg: 'Synced {name} v{version} ({count} specs, SHA-256 verified).',
+      syncRejectedMsg: 'Sync rejected: {error}',
+      intellisenseModeTitle: 'IntelliSense Mode',
+      completionEngineMode: 'Completion Engine Mode',
+      completionEngineModeDesc:
+        'OFF uses native shell behavior only; BASIC provides local commands, flags, paths & env names; SMART adds Git refs, project scripts, and sanitized local history.',
+      isModeSmart: 'Smart (Recommended)',
+      isModeBasic: 'Basic (Local Static & Paths)',
+      isModeOff: 'Off (Native Terminal Only)',
+      aiEnhancedNoticeLabel: 'AI Enhanced Mode (Opt-In Interface):',
+      aiEnhancedNoticeDesc:
+        'Disabled by default in this release candidate. Normal local completion never makes network or AI requests.',
+      uiSuggestionControlsTitle: 'UI & Suggestion Controls',
+      completionPopup: 'Completion Popup',
+      completionPopupDesc:
+        'Show compact cursor-anchored suggestion list (Tab to insert, Esc to dismiss, Ctrl+Space to invoke).',
+      inlineGhostText: 'Inline Ghost Text',
+      inlineGhostTextDesc: 'Preview the top suffix inline at the cursor without executing commands.',
+      parameterDocs: 'Parameter Documentation',
+      parameterDocsDesc: 'Display concise inline usage and flag documentation beside the popup.',
+      projectGitContext: 'Project & Git Context',
+      projectGitContextDesc:
+        'Read-only local inspection of .git refs and package.json / pyproject.toml scripts (zero code execution).',
+      localCommandHistory: 'Local Command History',
+      localCommandHistoryDesc:
+        'Sanitized local-only history (secrets, tokens, passwords, and private key commands are never stored).',
+      localHistoryStorageLabel: 'Local History Storage',
+      localHistoryStorageUnit: 'sanitized entries',
+      localHistoryCleared: 'Local IntelliSense history cleared.',
+      localHistoryDesc: 'Stored locally on disk only; never uploaded.',
+      clearHistory: 'Clear History',
+      engineTelemetryTitle: 'Engine Telemetry (Measured)',
+      queriesCached: 'Queries (Cached)',
+      p50Latency: 'p50 Latency',
+      p95Latency: 'p95 Latency',
       defaultProfileTitle: 'Default Profile, Startup & Quake Mode',
       defaultShellProfile: 'Default Shell Profile',
       defaultShellDesc: 'Discovered automatically from installed shells on this system.',
+      systemDefault: 'System Default',
       defaultWorkingDir: 'Default Working Directory',
+      defaultWorkingDirDescPrefix: 'Leave blank to start in',
+      yourHomeDir: 'your home directory',
       restoreLayout: 'Restore Workspace Layout',
       restoreLayoutDesc:
         'Reopens saved tabs, split panes, profiles, and directories on launch (does not restore terminated processes).',
       startupBehavior: 'Startup Behavior',
+      startupBehaviorDesc:
+        'Optional buffer restore passes every line through Termi\'s secret redactor before writing to disk.',
+      startupFresh: 'Start Fresh',
+      startupRestoreLayout: 'Restore Layout, Profiles & CWDs',
+      startupRestoreLayoutBuffer: 'Restore Layout + Redacted Scrollback',
       rightClickAction: 'Right-Click Behavior',
       rightClickActionDesc:
         'Show Windows Terminal–style context menu or quick-paste on right-click.',
@@ -485,23 +895,82 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       bellAudible: 'Audible Tone',
       bellNone: 'None',
       quakeTitle: 'Quake Mode Dropdown Window',
+      quakeHeightSuffix: '% height',
+      quakeDescPrefix: 'Dropdown terminal anchored to top of monitor (global hotkey:',
+      perProfileOverridesTitle: 'Per-Profile Overrides',
+      noProfilesDiscovered: 'No profiles discovered.',
+      profileDisplayName: 'Display Name',
+      profileExecutablePrefix: 'Executable:',
+      profileCwdOverride: 'Starting Directory Override',
+      profileCwdOverrideDesc: 'Leave blank to inherit global default CWD.',
+      profileCwdPlaceholder: 'e.g. C:\\Projects',
+      profileRunAsAdmin: 'Run This Profile as Administrator',
+      profileRunAsAdminDesc:
+        'Spawns a dedicated UAC-elevated Termi window (never mixes elevated PTYs into standard windows).',
+      profileColorScheme: 'Color Scheme Override',
+      profileFollowGlobalTheme: 'Follow Global Theme',
+      profileTabAccentColor: 'Default Tab Accent Color',
+      profileFontSizeOverride: 'Font Size Override',
+      profileFontSizeOverrideDesc: 'Cursor style & custom cursor color.',
+      profileBgImage: 'Custom Background Image',
+      profileBgImageDefaultDesc: 'CSP-safe validated local PNG/JPG/WEBP image (max 8 MB).',
+      profileChooseBtn: 'Choose...',
+      profileRemoveBtn: 'Remove',
+      profileResetBtn: 'Reset Profile Overrides',
+      kbSearchPlaceholder: 'Search 34 Termi actions & shortcuts...',
+      kbResetDefaults: 'Reset Defaults',
+      kbConflictDetected: 'Keybinding Conflict Detected:',
+      kbPressShortcut: 'Press shortcut…',
+      kbUnbound: 'Unbound',
+      kbUnbindTitle: 'Unbind shortcut',
+      kbCategories: {
+        tabs: 'tabs',
+        panes: 'panes',
+        navigation: 'navigation',
+        view: 'view',
+        edit: 'edit',
+        tools: 'tools',
+      },
+      shellIntegrationTitle: 'Shell Integration (IntelliSense Foundation)',
+      shellIntegrationLabel: 'Session-Scoped Shell Integration (OSC 133 / 633)',
+      shellIntegrationDesc:
+        'Enables prompt, CWD, and exit-code tracking strictly for the current session without modifying persistent shell profiles ($PROFILE, .bashrc, .zshrc).',
       windowsShellTitle: 'Windows Shell Integration (Per-User HKCU · Opt-In & Reversible)',
       explorerContextMenu: 'Explorer Context Menu ("Open in Termi")',
       explorerContextMenuDesc:
         'Registers HKCU Directory & Background shell entries only. Cleanly removed on uninstall; never touches HKLM or Windows Terminal.',
+      explorerRegisteredMsg: 'Registered per-user HKCU Explorer context menu.',
+      explorerRemovedMsg: 'Removed per-user HKCU Explorer context menu cleanly.',
+      explorerFailedMsg: 'Failed to update Explorer context menu.',
       cliPathShim: 'Install `termi` CLI Launcher on User PATH',
       cliPathShimDesc:
         'Adds per-user `%LOCALAPPDATA%\\Termi\\bin\\termi.cmd` to HKCU PATH without conflicting with `wt.exe`.',
+      cliShimInstalledPrefix: 'Installed termi.cmd shim at',
+      cliShimRemovedMsg: 'Removed termi.cmd shim and user PATH entry.',
+      cliShimFailedMsg: 'Failed to update CLI shim.',
       openWinDefaultTerminal: 'Open Windows Default Terminal Settings',
       openSettingsJson: 'Open Settings JSON (Ctrl+Shift+,)',
       securityPostureTitle: 'Security & Privacy Posture',
+      securityRendererIsolation: 'Renderer Isolation:',
+      securityIsolationActive: 'Active (contextIsolation=true, sandbox=true, nodeIntegration=false)',
+      securityIsolationUnknown: 'Unknown',
+      securityCredentialProtection: 'OS Credential Protection:',
+      securityChecking: 'Checking...',
+      securityAvailable: 'Available',
+      securityDisabled: 'Disabled',
+      securityTelemetryLabel: 'Telemetry & History Upload:',
+      securityTelemetryValue: 'Disabled (Strictly Local-First)',
       securityShieldTitle: '2026 Terminal Security Shield (CWE-150)',
       osc52ReadPolicy: 'OSC 52 Clipboard Read Policy',
       osc52ReadPolicyDesc:
         'Controls whether terminal apps can read your clipboard via OSC 52 (`?`). Defaults to Deny.',
+      osc52ReadDeny: 'Deny (Recommended)',
+      osc52ReadAsk: 'Ask Every Time',
       osc52WritePolicy: 'OSC 52 Clipboard Write Policy',
       osc52WritePolicyDesc:
         'Allows apps to copy text via OSC 52 only while this Termi window is actively focused.',
+      osc52WriteFocused: 'Focused Window Only',
+      osc52WriteDeny: 'Deny',
       blockDangerousQueries: 'Block Dangerous VT Queries (CSI 21 t / DECRQSS)',
       blockDangerousQueriesDesc:
         'Prevents title/state echo loops and zero-click query injection from untrusted output.',
@@ -510,10 +979,83 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
         'Progressive enhancement for Shift+Enter, Ctrl+Shift+*, Neovim, and modern AI CLIs.',
       globalSearchPlaceholder: 'Search all settings...',
       updateIntegrityTitle: 'Update Integrity & Distribution Channel',
+      updateChannelLabel: 'Channel:',
+      updateAutoUpdateLabel: 'Auto-Update:',
+      updateEnabled: 'Enabled',
+      updateDisabled: 'Disabled',
+      updateUnknown: 'unknown',
+      updateTrustedSource: 'Trusted release source:',
+      updateReasonDisabledVi: '',
       defaultTerminalPolicyTitle: 'Windows Default Terminal Delegation (MSIX / ITerminalHandoff)',
+      msixIdentityLabel: 'MSIX Identity:',
+      msixPackaged: 'Packaged (MSIX)',
+      msixUnpackaged: 'Unpackaged / NSIS (Default Terminal requires MSIX)',
+      defaultTerminalNoteVi: '',
       shortcutsTitle: 'Keyboard Shortcuts',
+      shortcutNewTab: 'New Terminal Tab',
+      shortcutClosePane: 'Close Active Pane',
+      shortcutSplitVertical: 'Split Right (Vertical)',
+      shortcutSplitHorizontal: 'Split Down (Horizontal)',
+      shortcutCommandPalette: 'Command Palette',
+      shortcutFind: 'Find in Terminal',
+      shortcutToggleSidebar: 'Toggle Sidebar',
+      shortcutToggleFocus: 'Toggle Focus Mode',
+      shortcutToggleClean: 'Toggle Clean Mode',
+      shortcutPreferences: 'Preferences',
       telemetryTitle: 'Runtime Telemetry (Real Measured Process Metrics)',
+      metricWindowReady: 'Window Ready',
+      metricProcessTreeRam: 'Process Tree RAM',
+      metricActivePtys: 'Active PTYs',
+      bytesStreamedLabel: 'Bytes streamed:',
+      backpressurePausesLabel: 'Backpressure pauses:',
+      ownedPidsLabel: 'Owned PIDs:',
+      conptyRuntimeLabel: 'ConPTY Runtime:',
       refresh: 'Refresh',
+    },
+    extensions: {
+      securityTitle: 'Two-Tier Secure Extensibility (Zero JS Eval)',
+      securityDescPrefix: 'Termi NEVER executes third-party JavaScript in Node/Main or Renderer contexts. Tier 1 accepts declarative Zod v4',
+      securityDescMid: 'bundles only. Tier 2 executes capability-gated WebAssembly (WASM) plugins inside isolated Worker threads with strict memory & timeout caps.',
+      securityDescSuffix: '',
+      tier1Title: 'Tier 1 — Declarative Community Packs',
+      installedSuffix: 'installed',
+      validateAndHash: 'Validate & Compute SHA-256',
+      validationRejected: 'Validation rejected:',
+      installValidatedPack: 'Install Validated Pack',
+      installedMsgPrefix: 'Installed',
+      installFailed: 'Install failed:',
+      bytesUnit: 'bytes',
+      countThemes: 'Themes',
+      countWorkflows: 'Workflows',
+      countCliSpecs: 'CLI Specs',
+      countSnippets: 'Snippets',
+      countSkills: 'Skills',
+      uninstallAriaPrefix: 'Uninstall',
+      tier2Title: 'Tier 2 — Capability-Gated WASM Sandbox Plugins',
+      statusApproved: 'Approved',
+      statusApprovalRequired: 'Approval Required',
+      capabilitiesLabel: 'Capabilities',
+      maxMemLabel: 'MaxMem',
+      timeoutLabel: 'Timeout',
+      validWasmLabel: 'Valid WASM',
+      yes: 'YES',
+      no: 'NO',
+      approvePermissions: 'Approve Permissions',
+      testInSandbox: 'Test in Sandbox',
+      revoke: 'Revoke',
+      blockedPrefix: 'Blocked:',
+      builtinPlugins: {
+        'termi.wasm.json-log-formatter': {
+          name: 'JSON/Log Line Analyzer (WASM)',
+          description:
+            'Sandboxed WebAssembly block output analyzer that counts structured log lines inside bounded linear memory.',
+        },
+        'termi.wasm.status-telemetry': {
+          name: 'Session Health Telemetry (WASM)',
+          description:
+            'Sandboxed WebAssembly status-bar widget computing deterministic session health score (0–100).',
+        },
+      },
     },
     palette: {
       title: 'Command Palette',
@@ -628,6 +1170,7 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
     settings: {
       title: 'Tùy chỉnh',
       close: 'Đóng cài đặt',
+      navAriaLabel: 'Các mục cài đặt',
       tabAppearance: 'Giao diện & Chủ đề',
       tabTerminal: 'Terminal & Khởi động',
       tabProfiles: 'Hồ sơ Shell',
@@ -635,6 +1178,43 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       tabIntellisense: 'IntelliSense',
       tabSecurity: 'Tích hợp Windows & Bảo mật',
       tabDiagnostics: 'Chẩn đoán',
+      tabExtensions: 'Gói & WASM',
+      searchTabLabels: {
+        appearance: 'Giao diện',
+        terminal: 'Terminal',
+        profiles: 'Hồ sơ',
+        keybindings: 'Phím tắt',
+        intellisense: 'IntelliSense',
+        security: 'Bảo mật',
+        extensions: 'Gói & WASM',
+        diagnostics: 'Chẩn đoán',
+      },
+      searchIndex: {
+        theme: 'Chủ đề & Studio Bảng màu',
+        language: 'Ngôn ngữ (English / Tiếng Việt)',
+        backdrop: 'Vật liệu nền cửa sổ (Mica/Acrylic)',
+        focus: 'Chế độ tập trung / Tối giản / Giảm chuyển động',
+        font: 'Phông chữ, Cỡ chữ & Ligatures',
+        renderer: 'Bộ kết xuất Terminal (WebGL2 / WASM / DOM)',
+        scrollback: 'Số dòng bộ đệm cuộn ngược',
+        sixel: 'Ảnh nội tuyến Sixel / iTerm2',
+        kitty: 'Giao thức bàn phím Kitty (CSI u)',
+        tray: 'Giữ sẵn nền ở khay hệ thống (System Tray)',
+        paste: 'Cảnh báo dán nhiều dòng & Chuột phải',
+        quake: 'Phím tắt cửa sổ thả xuống Quake Mode',
+        restore: 'Lưu bố cục cửa sổ & Khởi động',
+        profiles: 'Tùy chỉnh riêng từng hồ sơ & Quyền Quản trị',
+        keybindings: 'Trình chỉnh sửa phím tắt & Thao tác',
+        intellisense: 'Chế độ IntelliSense, Gợi ý mờ & Tài liệu',
+        dynamicSpecs: 'Lập chỉ mục CLI trên máy & Đồng bộ Spec',
+        osc52: 'Chính sách đọc/ghi bảng tạm OSC 52',
+        vtQueries: 'Chặn truy vấn VT nguy hiểm (CSI 21 t / DECRQSS)',
+        explorer: 'Menu chuột phải Explorer ("Open in Termi")',
+        cliShim: 'Trình khởi chạy CLI (`termi` trong User PATH)',
+        defaultTerm: 'Chính sách Terminal mặc định (MSIX / ITerminalHandoff)',
+        extensions: 'Gói mở rộng & Plugin Sandbox WASM',
+        diagnostics: 'Chẩn đoán RAM tiến trình, ConPTY & PID',
+      },
       languageSection: 'Ngôn ngữ & Bản địa hóa',
       languageLabel: 'Ngôn ngữ giao diện',
       languageDesc:
@@ -643,36 +1223,78 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       followSystem: 'Theo giao diện hệ thống',
       followSystemDesc:
         'Tự động chuyển giữa chủ đề tối và sáng theo thiết lập của hệ điều hành.',
+      filterAll: 'Tất cả',
+      filterDark: 'Tối',
+      filterLight: 'Sáng',
+      comparingPrevTheme: 'Đang so sánh chủ đề trước',
+      holdAltCompare: 'Giữ Alt để so sánh',
+      deleteCustomTheme: 'Xóa chủ đề tùy chỉnh',
       customStudioTitle: 'Studio Bảng màu OKLCH & Tương phản',
       customStudioDesc:
         'Tạo bảng màu OKLCH đồng đều tri giác kèm kiểm tra trực tiếp WCAG 2.2 AA, APCA Lc và mô phỏng mù màu (CVD).',
+      customThemeNameAria: 'Tên chủ đề tùy chỉnh',
+      customThemeAppearanceAria: 'Tông màu chủ đề tùy chỉnh',
+      appearanceDark: 'Tối',
+      appearanceLight: 'Sáng',
+      colorBg: 'BG',
+      colorFg: 'FG',
+      colorAccent: 'Nhấn',
       generateApply: 'Tạo OKLCH & Áp dụng',
       autoThemeWallpaper: 'Từ ảnh nền',
       cvdSimulator: 'Mô phỏng thị giác màu (CVD)',
+      cvdNone: 'Thị giác bình thường',
+      cvdProtanopia: 'Mù màu đỏ (Protanopia)',
+      cvdDeuteranopia: 'Mù màu lục (Deuteranopia)',
+      cvdTritanopia: 'Mù màu lam (Tritanopia)',
+      cvdGrayscale: 'Thang xám',
       adaptiveAmbientTitle: 'Tầng 2 — Giao diện phản ứng ngữ cảnh & Bố cục',
       scheduledSwitch: 'Tự động đổi Sáng/Tối theo giờ',
       scheduledSwitchDesc: 'Tự chuyển đổi giữa giao diện Sáng và Tối theo giờ hệ thống (0–23).',
+      lightStartHourTitle: 'Giờ bắt đầu chế độ Sáng',
+      darkStartHourTitle: 'Giờ bắt đầu chế độ Tối',
       uiDensity: 'Mật độ giao diện',
+      densityCompact: 'Gọn',
+      densityComfortable: 'Thoải mái',
+      densitySpacious: 'Rộng rãi',
       tabLayout: 'Bố cục Tab',
       tabLayoutDesc: 'Chuyển giữa tab ngang truyền thống và tab dọc trong thanh bên.',
+      tabLayoutHorizontal: 'Ngang',
+      tabLayoutVertical: 'Thanh bên dọc',
       motionLevel: 'Mức độ chuyển động',
+      motionFull: 'Đầy đủ',
+      motionSubtle: 'Nhẹ (Mặc định)',
+      motionOff: 'Tắt',
       zenMode: 'Chế độ Zen tối giản',
       zenModeDesc: 'Ẩn toàn bộ thanh công cụ để tập trung tuyệt đối vào terminal.',
       contextTinting: 'Nhấn màu ngữ cảnh & an toàn',
       contextTintingDesc: 'Viền màu tinh tế kèm nhãn [PROD]/[ADMIN]/[STAGING]/[WSL] dễ phân biệt cho CVD.',
       unfocusedDim: 'Làm dịu khung chia không chọn',
       tier3Title: 'Tầng 3 — Chuyển động & Nền động tự chọn (An toàn pin)',
+      tier3PausedPrefix: 'Tạm dừng',
+      tier3Ready: 'Sẵn sàng (0% GPU nghỉ)',
       cursorTrail: 'Vệt mượt con trỏ',
       cursorTrailDesc: 'Chỉ dựng hình khi con trỏ di chuyển, nghỉ ở 0% GPU khi đứng yên.',
+      trailOff: 'Tắt (Mặc định)',
+      trailWarp: 'Lướt nhanh',
+      trailSweep: 'Quét mượt',
+      trailTail: 'Đuôi sáng',
+      trailRipple: 'Gợn sóng',
       ambientBackdrop: 'Nền động cục bộ (Ảnh / Video tắt tiếng)',
       ambientBackdropDesc: 'Chỉ nhận file cục bộ PNG/JPG/WEBP/GIF (<=8 MB) hoặc MP4/WebM (<=12 MB).',
+      chooseMedia: 'Chọn tệp nền',
+      clear: 'Xóa',
       contrastScrim: 'Lớp phủ tương phản bắt buộc',
+      contrastScrimDesc: 'Giới hạn tối thiểu 55% để chữ luôn đạt chuẩn APCA/WCAG dễ đọc.',
       pauseOnBattery: 'Tạm dừng Tầng 3 khi dùng pin',
       pauseWhenUnfocused: 'Tạm dừng Tầng 3 khi mất tiêu điểm',
       modesTitle: 'Chế độ hiển thị, Vật liệu nền & Chuyển động',
       backdropMaterial: 'Vật liệu nền Windows 11',
       backdropMaterialDesc:
         'Hiệu ứng DWM Mica, Acrylic hoặc Tabbed nguyên bản (tự tắt ở Chế độ hiệu năng).',
+      backdropNone: 'Màu đặc (Mặc định)',
+      backdropMica: 'Windows 11 Mica',
+      backdropAcrylic: 'Windows 11 Acrylic',
+      backdropTabbed: 'Windows 11 Tabbed',
       retroEffect: 'Hiệu ứng màn hình CRT cổ điển',
       retroEffectDesc:
         'Lớp quét dòng CRT nhẹ tùy chọn (tự tắt khi bật Chế độ hiệu năng hoặc Giảm chuyển động).',
@@ -687,28 +1309,47 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       surfaceOpacity: 'Độ trong suốt bề mặt',
       surfaceOpacityDesc: 'Điều chỉnh độ trong suốt lớp phủ (72% – 100%).',
       importExportTitle: 'Nhập / Xuất chủ đề (Chỉ JSON · Xuất ngoài chỉ đọc)',
+      importPlaceholder: 'Dán JSON TermiTheme v1 hoặc JSON ColorSet kiểu Themer (shade0, shade7, accent0..accent7)...',
       validateImport: 'Kiểm tra & Nhập JSON',
+      exportThemePack: 'Xuất gói .termi-theme.json',
+      copiedThemePack: 'Đã chép .termi-theme.json',
+      rollbackPack: 'Hoàn tác gói',
       exportTermiJson: 'Xuất JSON chủ đề Termi',
       copiedTermiJson: 'Đã sao chép JSON Termi',
       exportWtJson: 'Sao chép bảng màu Windows Terminal',
       copiedWtJson: 'Đã sao chép bảng màu Windows Terminal',
       resetPrefs: 'Đặt lại mặc định',
+      importOkWithWarnings: 'Đã nhập và áp dụng chủ đề.',
+      importOkClean: 'Đã xác thực, nhập và áp dụng chủ đề mà không ngắt các phiên đang chạy.',
+      importFailed: 'Không thể nhập JSON chủ đề.',
+      packImportedMsg: 'Đã nhập gói .termi-theme.json (dùng Hoàn tác gói để khôi phục 1 chạm).',
+      generatedThemeOk: 'Đã tạo chủ đề OKLCH "{name}" (đạt chuẩn APCA Lc) mà không ngắt PTY.',
+      extractedPaletteOk: 'Đã trích xuất bảng màu OKLCH "{name}" đạt tương phản APCA |Lc| >= 75.',
+      failedLoadImage: 'Không thể tải ảnh',
       typographyTitle: 'Phông chữ, Con trỏ & Tương tác',
       fontFamily: 'Phông chữ Terminal',
       fontFamilyDesc: 'Sử dụng phông chữ monospace có sẵn trên máy; không đóng gói phông độc quyền.',
+      fontSizeLabel: 'Cỡ chữ',
       fontWeightLigatures: 'Độ đậm chữ & Ligatures',
       fontWeightLigaturesDesc: 'Điều chỉnh độ đậm chữ và bật/tắt ghép ký tự lập trình trực tiếp (tự tắt ở Chế độ hiệu năng).',
+      weightRegular: 'Thường',
+      weightMedium: 'Vừa (500)',
+      weightSemiBold: 'Hơi đậm (600)',
+      weightBold: 'Đậm',
+      lineHeight: 'Chiều cao dòng',
       cursorStyle: 'Kiểu con trỏ',
+      cursorBar: 'Vạch dọc',
+      cursorBlock: 'Khối',
+      cursorUnderline: 'Gạch dưới',
       cursorBlink: 'Nhấp nháy con trỏ',
       cursorBlinkDesc: 'Nhấp nháy con trỏ khi đang chọn (tự tắt khi bật Giảm chuyển động).',
       renderingEngine: 'Bộ kết xuất đồ họa',
       renderingEngineDesc:
         'Standard WebGL2 là mặc định và hiện cho độ trễ phản hồi phím tương tác thấp hơn trên Windows; tự chuyển về DOM khi mất GPU.',
-      rendererAuto: 'Tự động (Standard WebGL2 → Dự phòng DOM)',
-      rendererWebgl: 'Standard WebGL2 GPU (Khuyên dùng)',
+      rendererAuto: 'Tự động (WebGL2 → Dự phòng DOM)',
+      rendererWebgl: 'WebGL2 GPU (Khuyên dùng)',
       rendererWasm: 'Lõi WASM hiệu năng cao (Thử nghiệm / Beta)',
       rendererDom: 'Chế độ DOM tiết kiệm RAM',
-      lineHeight: 'Chiều cao dòng',
       scrollbackBuffer: 'Bộ đệm cuộn ngược',
       scrollbackBufferDesc:
         'Giá trị thấp hơn giúp giảm RAM cho từng phiên mà không làm gián đoạn shell đang chạy.',
@@ -719,7 +1360,7 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       copyOnSelectDesc: 'Tự động đưa văn bản bôi đen trong terminal vào bảng tạm.',
       preWarmTray: 'Giữ sẵn nền ở khay hệ thống (System Tray)',
       preWarmTrayDesc:
-        'Tùy chọn mở tức thì: đóng cửa sổ cuối sẽ ẩn Termi vào khay thay vì thoát (chọn Tray → Quit để thoát hẳn).',
+        'Tùy chọn mở tức thì: đóng cửa sổ cuối sẽ ẩn Termi vào khay thay vì thoát (chọn khay hệ thống → Thoát để đóng hẳn).',
       sixelImages: 'Ảnh nội tuyến Sixel / iTerm2 (Giới hạn RAM)',
       sixelImagesDesc:
         'Bật/tắt trực tiếp hiển thị đồ họa Sixel / iTerm2 với giới hạn chống DoS 4 MP / 32 MB (tự tắt ở Chế độ hiệu năng).',
@@ -728,20 +1369,68 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
         'Hook tự chọn chỉ có hiệu lực theo phiên đồng bộ phím Lên/Xuống PowerShell qua OSC 633;P;BufferB64 (không sửa $PROFILE).',
       dynamicSpecsTitle: 'Tự lập chỉ mục CLI & PowerShell trên máy',
       dynamicSpecsDesc:
-        'Quét an toàn các công cụ CLI trong danh sách cho phép (--help, shell: false) và PowerShell cmdlet kèm cache theo mtime.',
+        'Quét an toàn các công cụ CLI trong danh sách cho phép (--help, shell: false) và PowerShell cmdlet kèm bộ đệm theo mtime.',
       indexLocalClis: 'Quét CLI trên máy',
+      indexingLocalTools: 'Đang lập chỉ mục các công cụ CLI trên máy...',
+      indexedToolsMsg: 'Đã lập chỉ mục {count} công cụ trên máy ({total} spec động đã lưu đệm).',
       communitySpecSyncTitle: 'Đồng bộ gói Spec / TLDR cộng đồng (Tự chọn)',
       communitySpecSyncDesc:
         'Tải gói JSON từ URL HTTPS do bạn chỉ định và xác thực toàn vẹn SHA-256 (không gọi mạng khi khởi động).',
+      syncUrlPlaceholder: 'https://.../termi-specs-bundle.json',
+      syncShaPlaceholder: 'Mã SHA-256 dự kiến (64 ký tự hex)',
       syncSpecBundle: 'Xác thực & Đồng bộ',
+      verifyingBundleMsg: 'Đang xác thực mã SHA-256 của gói HTTPS...',
+      syncedBundleMsg: 'Đã đồng bộ {name} v{version} ({count} spec, đã xác thực SHA-256).',
+      syncRejectedMsg: 'Từ chối đồng bộ: {error}',
+      intellisenseModeTitle: 'Chế độ IntelliSense',
+      completionEngineMode: 'Chế độ bộ gợi ý lệnh',
+      completionEngineModeDesc:
+        'Tắt chỉ dùng hành vi shell gốc; Cơ bản gợi ý lệnh, cờ, đường dẫn & biến môi trường cục bộ; Thông minh bổ sung nhánh Git, script dự án và lịch sử đã lọc.',
+      isModeSmart: 'Thông minh (Khuyên dùng)',
+      isModeBasic: 'Cơ bản (Tĩnh & Đường dẫn)',
+      isModeOff: 'Tắt (Chỉ Terminal gốc)',
+      aiEnhancedNoticeLabel: 'Chế độ AI tăng cường (Giao diện tự chọn):',
+      aiEnhancedNoticeDesc:
+        'Mặc định tắt trong bản phát hành này. Tính năng gợi ý cục bộ không bao giờ gửi yêu cầu mạng hoặc AI.',
+      uiSuggestionControlsTitle: 'Điều khiển giao diện & gợi ý',
+      completionPopup: 'Cửa sổ gợi ý lệnh',
+      completionPopupDesc:
+        'Hiển thị danh sách gợi ý gọn ngay tại con trỏ (Tab để chèn, Esc để đóng, Ctrl+Space để mở).',
+      inlineGhostText: 'Gợi ý mờ trực tiếp',
+      inlineGhostTextDesc: 'Xem trước phần đuôi lệnh ngay tại con trỏ mà không tự thực thi.',
+      parameterDocs: 'Tài liệu tham số',
+      parameterDocsDesc: 'Hiển thị hướng dẫn ngắn về cách dùng và cờ bên cạnh danh sách gợi ý.',
+      projectGitContext: 'Ngữ cảnh dự án & Git',
+      projectGitContextDesc:
+        'Đọc chỉ đọc nhánh .git và script trong package.json / pyproject.toml (không thực thi mã).',
+      localCommandHistory: 'Lịch sử lệnh cục bộ',
+      localCommandHistoryDesc:
+        'Lịch sử đã lọc lưu riêng trên máy (không bao giờ lưu mật khẩu, khóa bí mật hoặc lệnh chứa token).',
+      localHistoryStorageLabel: 'Kho lịch sử cục bộ',
+      localHistoryStorageUnit: 'mục đã lọc',
+      localHistoryCleared: 'Đã xóa lịch sử IntelliSense cục bộ.',
+      localHistoryDesc: 'Chỉ lưu cục bộ trên ổ đĩa; không bao giờ tải lên mạng.',
+      clearHistory: 'Xóa lịch sử',
+      engineTelemetryTitle: 'Thông số bộ gợi ý (Thực đo)',
+      queriesCached: 'Truy vấn (Đệm)',
+      p50Latency: 'Độ trễ p50',
+      p95Latency: 'Độ trễ p95',
       defaultProfileTitle: 'Hồ sơ mặc định, Khởi động & Chế độ Quake',
       defaultShellProfile: 'Hồ sơ Shell mặc định',
       defaultShellDesc: 'Tự động phát hiện từ các shell đã cài trên hệ thống.',
+      systemDefault: 'Mặc định hệ thống',
       defaultWorkingDir: 'Thư mục làm việc mặc định',
+      defaultWorkingDirDescPrefix: 'Để trống để bắt đầu tại',
+      yourHomeDir: 'thư mục cá nhân của bạn',
       restoreLayout: 'Khôi phục bố cục làm việc',
       restoreLayoutDesc:
         'Mở lại các tab, khung chia, hồ sơ và thư mục khi khởi chạy (không khôi phục tiến trình đã tắt).',
       startupBehavior: 'Hành vi khi khởi chạy',
+      startupBehaviorDesc:
+        'Tùy chọn khôi phục nội dung sẽ lọc bí mật qua bộ che giấu của Termi trước khi ghi xuống đĩa.',
+      startupFresh: 'Bắt đầu phiên mới',
+      startupRestoreLayout: 'Khôi phục bố cục, Hồ sơ & CWD',
+      startupRestoreLayoutBuffer: 'Khôi phục bố cục + Bộ đệm đã lọc bí mật',
       rightClickAction: 'Hành vi chuột phải',
       rightClickActionDesc:
         'Hiển thị menu ngữ cảnh kiểu Windows Terminal hoặc dán nhanh khi nhấp chuột phải.',
@@ -756,23 +1445,82 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       bellAudible: 'Âm báo',
       bellNone: 'Tắt',
       quakeTitle: 'Cửa sổ thả xuống Quake Mode',
+      quakeHeightSuffix: '% chiều cao',
+      quakeDescPrefix: 'Cửa sổ terminal thả xuống từ cạnh trên màn hình (phím tắt toàn cục:',
+      perProfileOverridesTitle: 'Tùy chỉnh riêng từng hồ sơ',
+      noProfilesDiscovered: 'Chưa phát hiện hồ sơ shell nào.',
+      profileDisplayName: 'Tên hiển thị',
+      profileExecutablePrefix: 'Tệp thực thi:',
+      profileCwdOverride: 'Thư mục khởi chạy riêng',
+      profileCwdOverrideDesc: 'Để trống để kế thừa CWD mặc định toàn cục.',
+      profileCwdPlaceholder: 'Ví dụ: C:\\Projects',
+      profileRunAsAdmin: 'Chạy hồ sơ này với quyền Quản trị',
+      profileRunAsAdminDesc:
+        'Mở cửa sổ Termi riêng nâng quyền UAC (không bao giờ trộn PTY quyền cao vào cửa sổ thường).',
+      profileColorScheme: 'Bảng màu riêng',
+      profileFollowGlobalTheme: 'Theo chủ đề toàn cục',
+      profileTabAccentColor: 'Màu nhấn Tab mặc định',
+      profileFontSizeOverride: 'Cỡ chữ riêng',
+      profileFontSizeOverrideDesc: 'Kiểu con trỏ và màu con trỏ riêng.',
+      profileBgImage: 'Ảnh nền tùy chỉnh',
+      profileBgImageDefaultDesc: 'Ảnh PNG/JPG/WEBP cục bộ đã xác thực an toàn CSP (tối đa 8 MB).',
+      profileChooseBtn: 'Chọn ảnh...',
+      profileRemoveBtn: 'Gỡ bỏ',
+      profileResetBtn: 'Đặt lại tùy chỉnh hồ sơ',
+      kbSearchPlaceholder: 'Tìm trong 34 thao tác & phím tắt Termi...',
+      kbResetDefaults: 'Đặt lại mặc định',
+      kbConflictDetected: 'Phát hiện xung đột phím tắt:',
+      kbPressShortcut: 'Nhấn tổ hợp phím…',
+      kbUnbound: 'Chưa gán',
+      kbUnbindTitle: 'Gỡ phím tắt',
+      kbCategories: {
+        tabs: 'Tab',
+        panes: 'Khung chia',
+        navigation: 'Điều hướng',
+        view: 'Hiển thị',
+        edit: 'Chỉnh sửa',
+        tools: 'Công cụ',
+      },
+      shellIntegrationTitle: 'Tích hợp Shell (Nền tảng IntelliSense)',
+      shellIntegrationLabel: 'Tích hợp Shell theo phiên (OSC 133 / 633)',
+      shellIntegrationDesc:
+        'Theo dõi dấu nhắc, CWD và mã thoát riêng cho phiên hiện tại mà không sửa tệp cấu hình ($PROFILE, .bashrc, .zshrc).',
       windowsShellTitle: 'Tích hợp Windows Shell (Chỉ HKCU người dùng · Tự chọn & Hoàn tác sạch)',
       explorerContextMenu: 'Menu chuột phải Explorer ("Open in Termi")',
       explorerContextMenuDesc:
         'Chỉ ghi khóa HKCU cho thư mục. Gỡ cài đặt sẽ xóa sạch hoàn toàn; không bao giờ chạm HKLM hay Windows Terminal.',
+      explorerRegisteredMsg: 'Đã đăng ký menu chuột phải Explorer theo người dùng (HKCU).',
+      explorerRemovedMsg: 'Đã gỡ sạch menu chuột phải Explorer (HKCU).',
+      explorerFailedMsg: 'Không thể cập nhật menu chuột phải Explorer.',
       cliPathShim: 'Cài lệnh `termi` vào User PATH',
       cliPathShimDesc:
         'Thêm `%LOCALAPPDATA%\\Termi\\bin\\termi.cmd` vào HKCU PATH, không xung đột với `wt.exe`.',
+      cliShimInstalledPrefix: 'Đã cài termi.cmd tại',
+      cliShimRemovedMsg: 'Đã gỡ termi.cmd và mục User PATH.',
+      cliShimFailedMsg: 'Không thể cập nhật trình khởi chạy CLI.',
       openWinDefaultTerminal: 'Mở Cài đặt Terminal mặc định của Windows',
       openSettingsJson: 'Mở Settings JSON (Ctrl+Shift+,)',
       securityPostureTitle: 'Trạng thái bảo mật & Quyền riêng tư',
+      securityRendererIsolation: 'Cô lập trình kết xuất:',
+      securityIsolationActive: 'Đang bật (contextIsolation=true, sandbox=true, nodeIntegration=false)',
+      securityIsolationUnknown: 'Chưa rõ',
+      securityCredentialProtection: 'Bảo vệ khóa xác thực hệ điều hành:',
+      securityChecking: 'Đang kiểm tra...',
+      securityAvailable: 'Khả dụng',
+      securityDisabled: 'Đã tắt',
+      securityTelemetryLabel: 'Telemetry & Tải lên lịch sử:',
+      securityTelemetryValue: 'Đã tắt (Thuần cục bộ)',
       securityShieldTitle: 'Lá chắn bảo mật Terminal 2026 (CWE-150)',
       osc52ReadPolicy: 'Chính sách đọc clipboard OSC 52',
       osc52ReadPolicyDesc:
         'Kiểm soát quyền ứng dụng trong terminal đọc bảng tạm qua OSC 52 (`?`). Mặc định: Từ chối.',
+      osc52ReadDeny: 'Từ chối (Khuyên dùng)',
+      osc52ReadAsk: 'Hỏi mỗi lần',
       osc52WritePolicy: 'Chính sách ghi clipboard OSC 52',
       osc52WritePolicyDesc:
         'Chỉ cho phép ghi vào bảng tạm qua OSC 52 khi cửa sổ Termi đang được focus trực tiếp.',
+      osc52WriteFocused: 'Chỉ khi cửa sổ đang focus',
+      osc52WriteDeny: 'Từ chối',
       blockDangerousQueries: 'Chặn truy vấn VT nguy hiểm (CSI 21 t / DECRQSS)',
       blockDangerousQueriesDesc:
         'Ngăn chặn vòng lặp echo tiêu đề/trạng thái và tấn công zero-click từ đầu ra không tin cậy.',
@@ -781,10 +1529,85 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
         'Hỗ trợ đầy đủ Shift+Enter, Ctrl+Shift+*, Neovim và các AI CLI hiện đại.',
       globalSearchPlaceholder: 'Tìm nhanh cài đặt...',
       updateIntegrityTitle: 'Toàn vẹn cập nhật & Kênh phát hành',
+      updateChannelLabel: 'Kênh phát hành:',
+      updateAutoUpdateLabel: 'Tự động cập nhật:',
+      updateEnabled: 'Đang bật',
+      updateDisabled: 'Đã tắt',
+      updateUnknown: 'Chưa rõ',
+      updateTrustedSource: 'Nguồn phát hành tin cậy:',
+      updateReasonDisabledVi:
+        'Tự động cập nhật bị tắt an toàn cho đến khi có chứng chỉ ký số công khai và xác thực toàn vẹn bản phát hành.',
       defaultTerminalPolicyTitle: 'Ủy quyền Terminal mặc định trên Windows (MSIX / ITerminalHandoff)',
+      msixIdentityLabel: 'Định danh MSIX:',
+      msixPackaged: 'Đã đóng gói (MSIX)',
+      msixUnpackaged: 'Chưa đóng gói / NSIS (Terminal mặc định yêu cầu MSIX)',
+      defaultTerminalNoteVi:
+        'Termi không bao giờ tự đặt làm terminal mặc định của Windows. Chỉ người dùng mới có thể chủ động chọn trong Cài đặt Windows.',
       shortcutsTitle: 'Phím tắt bàn phím',
+      shortcutNewTab: 'Mở Tab Terminal mới',
+      shortcutClosePane: 'Đóng khung đang chọn',
+      shortcutSplitVertical: 'Chia dọc sang phải',
+      shortcutSplitHorizontal: 'Chia ngang xuống dưới',
+      shortcutCommandPalette: 'Bảng lệnh nhanh',
+      shortcutFind: 'Tìm trong Terminal',
+      shortcutToggleSidebar: 'Ẩn/hiện thanh bên',
+      shortcutToggleFocus: 'Bật/tắt chế độ tập trung',
+      shortcutToggleClean: 'Bật/tắt chế độ tối giản',
+      shortcutPreferences: 'Tùy chỉnh',
       telemetryTitle: 'Thông số tiến trình thực tế',
+      metricWindowReady: 'Cửa sổ sẵn sàng',
+      metricProcessTreeRam: 'RAM cây tiến trình',
+      metricActivePtys: 'PTY đang hoạt động',
+      bytesStreamedLabel: 'Byte đã truyền:',
+      backpressurePausesLabel: 'Lần tạm dừng điều tiết:',
+      ownedPidsLabel: 'PID quản lý:',
+      conptyRuntimeLabel: 'Môi trường ConPTY:',
       refresh: 'Làm mới',
+    },
+    extensions: {
+      securityTitle: 'Khả năng mở rộng an toàn hai tầng (Không eval JS)',
+      securityDescPrefix: 'Termi KHÔNG BAO GIỜ thực thi JavaScript bên thứ ba ở tiến trình Main hoặc Renderer. Tầng 1 chỉ chấp nhận gói khai báo Zod v4',
+      securityDescMid: '. Tầng 2 chạy plugin WebAssembly (WASM) bị giới hạn quyền trong Worker riêng với hạn mức RAM và thời gian nghiêm ngặt.',
+      securityDescSuffix: '',
+      tier1Title: 'Tầng 1 — Gói cộng đồng khai báo',
+      installedSuffix: 'đã cài',
+      validateAndHash: 'Xác thực & Tính SHA-256',
+      validationRejected: 'Từ chối xác thực:',
+      installValidatedPack: 'Cài đặt gói hợp lệ',
+      installedMsgPrefix: 'Đã cài',
+      installFailed: 'Cài đặt thất bại:',
+      bytesUnit: 'byte',
+      countThemes: 'Chủ đề',
+      countWorkflows: 'Quy trình',
+      countCliSpecs: 'Spec CLI',
+      countSnippets: 'Đoạn lệnh',
+      countSkills: 'Kỹ năng',
+      uninstallAriaPrefix: 'Gỡ cài đặt',
+      tier2Title: 'Tầng 2 — Plugin Sandbox WASM giới hạn quyền',
+      statusApproved: 'Đã duyệt',
+      statusApprovalRequired: 'Cần phê duyệt',
+      capabilitiesLabel: 'Quyền hạn',
+      maxMemLabel: 'RAM tối đa',
+      timeoutLabel: 'Giới hạn thời gian',
+      validWasmLabel: 'WASM hợp lệ',
+      yes: 'CÓ',
+      no: 'KHÔNG',
+      approvePermissions: 'Phê duyệt quyền',
+      testInSandbox: 'Chạy thử trong Sandbox',
+      revoke: 'Thu hồi',
+      blockedPrefix: 'Bị chặn:',
+      builtinPlugins: {
+        'termi.wasm.json-log-formatter': {
+          name: 'Bộ phân tích dòng JSON/Log (WASM)',
+          description:
+            'Bộ phân tích đầu ra khối lệnh chạy trong hộp cát WebAssembly giúp đếm các dòng nhật ký có cấu trúc trong bộ nhớ tuyến tính giới hạn.',
+        },
+        'termi.wasm.status-telemetry': {
+          name: 'Đo sức khỏe phiên làm việc (WASM)',
+          description:
+            'Tiện ích thanh trạng thái chạy trong hộp cát WebAssembly tính điểm sức khỏe phiên xác định (0–100).',
+        },
+      },
     },
     palette: {
       title: 'Bảng lệnh nhanh',

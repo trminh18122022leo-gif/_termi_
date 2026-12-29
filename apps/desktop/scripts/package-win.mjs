@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,6 +47,19 @@ const viteBin = path.join(
   '.bin',
   process.platform === 'win32' ? 'vite.cmd' : 'vite'
 );
+const localElectronDist = path.join(desktopDir, 'node_modules', 'electron', 'dist');
+const electronDistArgs =
+  process.platform === 'win32' &&
+  process.arch === 'x64' &&
+  fs.existsSync(path.join(localElectronDist, 'electron.exe'))
+    ? [`-c.electronDist=${localElectronDist}`]
+    : [];
+
+if (process.platform === 'win32') {
+  console.log('[package-win] Syncing and verifying bundled ConPTY PE FileVersion & SHA-256 (pre-package gate)...');
+  runStep(process.execPath, [path.resolve(__dirname, '../../../scripts/sync-conpty.mjs')], env);
+  runStep(process.execPath, [path.resolve(__dirname, '../../../scripts/verify-conpty.mjs'), '--mode', 'workspace'], env);
+}
 
 if (mode === 'rc') {
   env.TERMI_SIGNED_BUILD = '0';
@@ -55,7 +69,11 @@ if (mode === 'rc') {
   console.log('[package-win:rc] Building unsigned Windows x64 RC artifacts (Fuses enabled, autoUpdate disabled)...');
   runStep(process.execPath, [path.join(__dirname, 'build-electron.mjs')], env);
   runStep(viteBin, ['build'], env);
-  runStep(builderBin, ['--win', 'nsis', 'portable', '--x64', '--config', './electron-builder.yml'], env);
+  runStep(
+    builderBin,
+    ['--win', 'nsis', 'portable', '--x64', '--config', './electron-builder.yml', ...electronDistArgs],
+    env
+  );
   process.exit(0);
 }
 
@@ -107,7 +125,18 @@ if (mode === 'prod') {
   runStep(viteBin, ['build'], env);
   runStep(
     builderBin,
-    ['--win', 'nsis', 'portable', '--x64', '--publish', 'never', '--config', './electron-builder.yml', ...extraConfig],
+    [
+      '--win',
+      'nsis',
+      'portable',
+      '--x64',
+      '--publish',
+      'never',
+      '--config',
+      './electron-builder.yml',
+      ...electronDistArgs,
+      ...extraConfig,
+    ],
     env
   );
   process.exit(0);
@@ -135,6 +164,7 @@ if (mode === 'msix') {
       '--x64',
       '--config',
       './electron-builder.yml',
+      ...electronDistArgs,
       `-c.appx.identityName=${identityName}`,
       `-c.appx.publisher=${publisher}`,
       `-c.appx.publisherDisplayName=${publisherDisplayName}`,

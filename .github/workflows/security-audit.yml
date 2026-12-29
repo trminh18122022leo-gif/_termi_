@@ -1,8 +1,7 @@
-name: Termi Weekly Security Audit & SBOM
+name: Termi Legacy Security Audit (Superseded — Manual Only)
 
+# Weekly scheduled security & Electron EOL checks moved to .github/workflows/weekly-security-check.yml (P5).
 on:
-  schedule:
-    - cron: '0 3 * * 1'
   workflow_dispatch:
 
 permissions:
@@ -10,27 +9,29 @@ permissions:
 
 jobs:
   security-audit:
-    name: Windows Production CVE Audit & SBOM Check
+    name: Manual Windows Security Audit & SBOM Check
     runs-on: windows-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Setup Node.js 22
+      - name: Setup Node.js 24
         uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Enable Corepack
         run: corepack enable
 
       - name: Install dependencies (frozen lockfile)
-        run: pnpm install --frozen-lockfile
+        run: corepack pnpm install --frozen-lockfile
 
-      - name: Production dependency CVE audit (0 critical / 0 high / 0 moderate)
-        run: pnpm audit --prod --audit-level=moderate
+      - name: Security audit (prod + full graph)
+        run: |
+          corepack pnpm audit --prod
+          corepack pnpm audit
 
-      - name: Regenerate & validate CycloneDX 1.5 SBOM
+      - name: Regenerate & verify CycloneDX 1.5 SBOM + licenses
         run: |
           node scripts/generate-sbom.mjs
-          node -e "const s = JSON.parse(require('fs').readFileSync('reports/sbom.cdx.json', 'utf8')); if (s.bomFormat !== 'CycloneDX' || !Array.isArray(s.components) || s.components.length < 50) process.exit(1); console.log('SBOM verified:', s.components.length, 'components');"
+          node scripts/verify-sbom-and-licenses.mjs

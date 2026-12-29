@@ -1,0 +1,51 @@
+name: Termi Weekly Security, Electron EOL & SBOM Check
+
+on:
+  schedule:
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  weekly-security-check:
+    name: Weekly CVE Audit, Electron EOL/Patch Check & SBOM Gate
+    runs-on: windows-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install dependencies (frozen lockfile)
+        run: corepack pnpm install --frozen-lockfile
+
+      - name: Production dependency CVE audit (strict, zero ignores)
+        run: corepack pnpm audit --prod
+
+      - name: Full dependency graph CVE audit (strict, zero ignores)
+        run: corepack pnpm audit
+
+      - name: Check official Electron lifecycle, EOL window & newer patch releases (network required)
+        run: node scripts/verify-electron-lifecycle.mjs --offline-policy fail --fail-within-days 30 --warn-within-days 60 --check-latest-patch
+
+      - name: Regenerate deterministic SBOM (sbom-only)
+        run: node scripts/generate-sbom.mjs --sbom-only
+
+      - name: Enforce SBOM baseline diff, license & notices gate
+        run: node scripts/verify-sbom-and-licenses.mjs
+
+      - name: Sync workspace ConPTY binaries
+        run: node scripts/sync-conpty.mjs
+
+      - name: Verify bundled ConPTY integrity
+        run: node scripts/verify-conpty.mjs --mode workspace

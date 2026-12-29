@@ -192,10 +192,25 @@ export function parseSftpLsOutput(output: string, parentDir: string): SftpRemote
  * - Refuses silent overwrites and never auto-executes transferred files.
  */
 export class SftpService {
+  private activeHandles = 0;
+  private totalOperations = 0;
+
   constructor(
     private readonly policy: ExecutionPolicyEngine,
     private readonly runner: SafeProcessRunner
   ) {}
+
+  public getDiagnostics(): {
+    activeHandles: number;
+    activeProcesses: number;
+    totalOperations: number;
+  } {
+    return {
+      activeHandles: this.activeHandles,
+      activeProcesses: this.runner.getActiveProcessCount('sftp:'),
+      totalOperations: this.totalOperations,
+    };
+  }
 
   public async listRemoteDir(params: {
     target: SftpConnectionTarget;
@@ -207,17 +222,24 @@ export class SftpService {
     const conn = buildSshBaseArgs(params.target, '-P');
     if (!conn.ok) return { ok: false, path: pCheck.path, entries: [], error: conn.error };
 
-    const res = await this.runner.run({
-      id: `sftp_ls_${Date.now()}`,
-      source: 'credential-op',
-      action: 'sftp:list',
-      executable: 'sftp',
-      args: [...conn.args, '-b', '-', conn.dest],
-      cwd: process.cwd(),
-      timeoutMs: 12_000,
-      readOnly: true,
-      stdin: `ls -la "${pCheck.path}"\n`,
-    });
+    this.activeHandles++;
+    this.totalOperations++;
+    let res;
+    try {
+      res = await this.runner.run({
+        id: `sftp_ls_${Date.now()}`,
+        source: 'credential-op',
+        action: 'sftp:list',
+        executable: 'sftp',
+        args: [...conn.args, '-b', '-', conn.dest],
+        cwd: process.cwd(),
+        timeoutMs: 12_000,
+        readOnly: true,
+        stdin: `ls -la "${pCheck.path}"\n`,
+      });
+    } finally {
+      this.activeHandles = Math.max(0, this.activeHandles - 1);
+    }
 
     if (!res.ok) {
       return {
@@ -257,16 +279,23 @@ export class SftpService {
 
     // Read strictly up to 64 KB without modifying remote files
     const remoteCmd = `head -c ${MAX_PREVIEW_BYTES} -- '${pCheck.path}'`;
-    const res = await this.runner.run({
-      id: `sftp_prev_${Date.now()}`,
-      source: 'credential-op',
-      action: 'sftp:preview',
-      executable: 'ssh',
-      args: [...conn.args, conn.dest, remoteCmd],
-      cwd: process.cwd(),
-      timeoutMs: 10_000,
-      readOnly: true,
-    });
+    this.activeHandles++;
+    this.totalOperations++;
+    let res;
+    try {
+      res = await this.runner.run({
+        id: `sftp_prev_${Date.now()}`,
+        source: 'credential-op',
+        action: 'sftp:preview',
+        executable: 'ssh',
+        args: [...conn.args, conn.dest, remoteCmd],
+        cwd: process.cwd(),
+        timeoutMs: 10_000,
+        readOnly: true,
+      });
+    } finally {
+      this.activeHandles = Math.max(0, this.activeHandles - 1);
+    }
 
     if (!res.ok) {
       return {
@@ -311,16 +340,23 @@ export class SftpService {
     if (!conn.ok) return { ok: false, error: conn.error };
 
     const remoteFile = path.posix.join(pCheck.path, baseName);
-    const res = await this.runner.run({
-      id: `sftp_up_${Date.now()}`,
-      source: 'credential-op',
-      action: 'sftp:upload',
-      executable: 'scp',
-      args: [...conn.args, '--', resolvedLocal, `${conn.dest}:${remoteFile}`],
-      cwd: path.dirname(resolvedLocal),
-      timeoutMs: 60_000,
-      readOnly: true,
-    });
+    this.activeHandles++;
+    this.totalOperations++;
+    let res;
+    try {
+      res = await this.runner.run({
+        id: `sftp_up_${Date.now()}`,
+        source: 'credential-op',
+        action: 'sftp:upload',
+        executable: 'scp',
+        args: [...conn.args, '--', resolvedLocal, `${conn.dest}:${remoteFile}`],
+        cwd: path.dirname(resolvedLocal),
+        timeoutMs: 60_000,
+        readOnly: true,
+      });
+    } finally {
+      this.activeHandles = Math.max(0, this.activeHandles - 1);
+    }
 
     this.policy.recordAudit({
       source: 'credential-op',
@@ -364,16 +400,23 @@ export class SftpService {
     const conn = buildSshBaseArgs(params.target, '-P');
     if (!conn.ok) return { ok: false, error: conn.error };
 
-    const res = await this.runner.run({
-      id: `sftp_dl_${Date.now()}`,
-      source: 'credential-op',
-      action: 'sftp:download',
-      executable: 'scp',
-      args: [...conn.args, '--', `${conn.dest}:${pCheck.path}`, lCheck.targetPath],
-      cwd: path.resolve(params.localDir),
-      timeoutMs: 60_000,
-      readOnly: true,
-    });
+    this.activeHandles++;
+    this.totalOperations++;
+    let res;
+    try {
+      res = await this.runner.run({
+        id: `sftp_dl_${Date.now()}`,
+        source: 'credential-op',
+        action: 'sftp:download',
+        executable: 'scp',
+        args: [...conn.args, '--', `${conn.dest}:${pCheck.path}`, lCheck.targetPath],
+        cwd: path.resolve(params.localDir),
+        timeoutMs: 60_000,
+        readOnly: true,
+      });
+    } finally {
+      this.activeHandles = Math.max(0, this.activeHandles - 1);
+    }
 
     let bytes = 0;
     if (res.ok && fs.existsSync(lCheck.targetPath)) {

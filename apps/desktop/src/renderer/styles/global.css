@@ -2308,7 +2308,18 @@ textarea:focus-visible,
   box-shadow: none;
 }
 
-:root[data-reduced-motion='true'] .termi-exec-beam-fill.is-indeterminate {
+:root[data-effects-hibernated='true'] .termi-titlebar,
+:root[data-effects-hibernated='true'] .termi-sidebar,
+:root[data-effects-hibernated='true'] .termi-statusbar,
+:root[data-effects-hibernated='true'] .termi-exec-pill,
+:root[data-effects-hibernated='true'] .termi-command-palette,
+:root[data-effects-hibernated='true'] .termi-context-menu {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-reduced-motion='true'] .termi-exec-beam-fill.is-indeterminate,
+:root[data-effects-hibernated='true'] .termi-exec-beam-fill.is-indeterminate {
   animation: none;
   width: 38%;
   transform: none;
@@ -2318,7 +2329,14 @@ textarea:focus-visible,
 :root[data-reduced-motion='true'] .termi-act-icon-spin,
 :root[data-reduced-motion='true'] .termi-act-icon-download,
 :root[data-reduced-motion='true'] .termi-act-icon-pulse,
-:root[data-reduced-motion='true'] .termi-exec-pill {
+:root[data-reduced-motion='true'] .termi-exec-pill,
+:root[data-reduced-motion='true'] .termi-progress-indeterminate,
+:root[data-effects-hibernated='true'] .termi-tab-dot.is-running,
+:root[data-effects-hibernated='true'] .termi-act-icon-spin,
+:root[data-effects-hibernated='true'] .termi-act-icon-download,
+:root[data-effects-hibernated='true'] .termi-act-icon-pulse,
+:root[data-effects-hibernated='true'] .termi-exec-pill,
+:root[data-effects-hibernated='true'] .termi-progress-indeterminate {
   animation: none;
 }
 

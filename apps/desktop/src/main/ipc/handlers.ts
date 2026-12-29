@@ -48,6 +48,7 @@ import type { PlatformAdapter } from '@termi/platform';
 import type { PtyService } from '../pty/pty-service.js';
 import type { SettingsStore } from '../storage/settings-store.js';
 import type { CredentialVaultService } from '../security/credentials.js';
+import type { UpdateService } from '../updater/update-service.js';
 import type { WindowManager } from '../window-manager.js';
 import {
   getWindowsShellIntegrationStatus,
@@ -60,6 +61,8 @@ import { handleClipboardReadIpc, handleClipboardWriteIpc } from './clipboard-pol
 
 declare const __TERMI_SIGNED_BUILD__: boolean | undefined;
 declare const __TERMI_RELEASE_CHANNEL__: UpdateDistributionChannel | undefined;
+declare const __TERMI_UPDATE_OWNER__: string | undefined;
+declare const __TERMI_UPDATE_REPO__: string | undefined;
 
 export interface StartupTimings {
   processStartMs: number;
@@ -92,6 +95,7 @@ export function registerIpcHandlers(deps: {
   ecosystem: TermiEcosystemServices;
   settingsStore: SettingsStore;
   credentialVault: CredentialVaultService;
+  updateService: UpdateService;
   getDiscoveredShells: () => Promise<ShellProfile[]>;
   startupTimings: StartupTimings;
   isElevated: boolean;
@@ -651,6 +655,10 @@ export function registerIpcHandlers(deps: {
       typeof __TERMI_SIGNED_BUILD__ !== 'undefined' ? Boolean(__TERMI_SIGNED_BUILD__) : false;
     const releaseChannel =
       typeof __TERMI_RELEASE_CHANNEL__ !== 'undefined' ? __TERMI_RELEASE_CHANNEL__ : undefined;
+    const updateOwner =
+      typeof __TERMI_UPDATE_OWNER__ !== 'undefined' ? String(__TERMI_UPDATE_OWNER__) : 'trminh18122022leo-gif';
+    const updateRepo =
+      typeof __TERMI_UPDATE_REPO__ !== 'undefined' ? String(__TERMI_UPDATE_REPO__) : '_termi_';
 
     return {
       credentialProtection: deps.credentialVault.getStatus(),
@@ -660,12 +668,24 @@ export function registerIpcHandlers(deps: {
         isSignedBuild,
         isWindowsStore: Boolean((process as NodeJS.Process & { windowsStore?: boolean }).windowsStore),
         releaseChannel,
+        trustedReleaseHost: `github.com/${updateOwner}/${updateRepo}/releases`,
       }),
       sandboxEnabled: true,
       contextIsolationEnabled: true,
       nodeIntegrationDisabled: true,
       telemetryEnabled: false,
     };
+  });
+
+  handle(IPC_CHANNELS.UPDATER_GET_STATE, () => deps.updateService.getState());
+  handle(IPC_CHANNELS.UPDATER_CHECK, () => deps.updateService.checkForUpdates());
+  handle(IPC_CHANNELS.UPDATER_DOWNLOAD, () => deps.updateService.downloadUpdate());
+  handle(IPC_CHANNELS.UPDATER_INSTALL, (_event, rawArg) => {
+    const opts = z
+      .object({ silent: z.boolean().optional(), waitForExit: z.boolean().optional() })
+      .optional()
+      .parse(rawArg);
+    return deps.updateService.installUpdate(opts);
   });
 
   handle(IPC_CHANNELS.DIAGNOSTICS_GET_METRICS, () => {

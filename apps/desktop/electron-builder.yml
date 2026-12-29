@@ -39,6 +39,9 @@ extraMetadata:
 win:
   icon: build-resources/icon.ico
   verifyUpdateCodeSignature: true
+  signExts:
+    - "!OpenConsole.exe"
+    - "!conpty.dll"
   files:
     - "!**/node_modules/node-pty/prebuilds/darwin-*{,/**/*}"
     - "!**/node_modules/node-pty/prebuilds/win32-arm64{,/**/*}"

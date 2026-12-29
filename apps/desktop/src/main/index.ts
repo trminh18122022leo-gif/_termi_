@@ -16,10 +16,19 @@ import { applyWindowThemeChrome, resolveActiveTheme } from './window.js';
 import { WindowManager } from './window-manager.js';
 import { registerIpcHandlers, type StartupTimings } from './ipc/handlers.js';
 import { registerEcosystemIpcHandlers } from './ipc/ecosystem-handlers.js';
+import { UpdateService } from './updater/update-service.js';
+import type { UpdateDistributionChannel } from '@termi/shared';
 import {
   detectProcessElevatedSync,
   updateWindowsJumpList,
 } from './windows-shell/integration.js';
+
+declare const __TERMI_SIGNED_BUILD__: boolean | undefined;
+declare const __TERMI_RELEASE_CHANNEL__: UpdateDistributionChannel | undefined;
+declare const __TERMI_SIGNER_PUBLISHER__: string | undefined;
+declare const __TERMI_SIGNER_THUMBPRINT__: string | undefined;
+declare const __TERMI_UPDATE_OWNER__: string | undefined;
+declare const __TERMI_UPDATE_REPO__: string | undefined;
 
 const processStartMs = Date.now();
 const startupTimings: StartupTimings = {
@@ -59,6 +68,7 @@ let ptyService: PtyService | null = null;
 let intellisense: DefaultIntelliSenseBundle | null = null;
 let ecosystem: TermiEcosystemServices | null = null;
 let settingsStore: SettingsStore | null = null;
+let updateService: UpdateService | null = null;
 let cachedShells: ShellProfile[] | null = null;
 
 function getShellScriptsDir(): string {
@@ -102,6 +112,40 @@ async function bootstrap(): Promise<void> {
     });
   }
   const settings = settingsStore.getSettings();
+
+  const isSignedBuild =
+    typeof __TERMI_SIGNED_BUILD__ !== 'undefined' ? Boolean(__TERMI_SIGNED_BUILD__) : false;
+  const releaseChannel =
+    typeof __TERMI_RELEASE_CHANNEL__ !== 'undefined' ? __TERMI_RELEASE_CHANNEL__ : undefined;
+  const expectedPublisher =
+    typeof __TERMI_SIGNER_PUBLISHER__ !== 'undefined' ? String(__TERMI_SIGNER_PUBLISHER__) : '';
+  const expectedThumbprint =
+    typeof __TERMI_SIGNER_THUMBPRINT__ !== 'undefined' ? String(__TERMI_SIGNER_THUMBPRINT__) : '';
+  const updateOwner =
+    typeof __TERMI_UPDATE_OWNER__ !== 'undefined' ? String(__TERMI_UPDATE_OWNER__) : 'trminh18122022leo-gif';
+  const updateRepo =
+    typeof __TERMI_UPDATE_REPO__ !== 'undefined' ? String(__TERMI_UPDATE_REPO__) : '_termi_';
+  const isWindowsStore = Boolean((process as NodeJS.Process & { windowsStore?: boolean }).windowsStore);
+  const allowLoopbackFeed = Boolean(process.env.TERMI_UPDATER_SMOKE && process.env.TERMI_USER_DATA_DIR);
+
+  updateService = new UpdateService({
+    userDataDir: app.getPath('userData'),
+    currentVersion: app.getVersion(),
+    isPackaged: app.isPackaged,
+    isSignedBuild,
+    isWindowsStore,
+    releaseChannel,
+    expectedPublisher,
+    expectedThumbprint,
+    updateOwner,
+    updateRepo,
+    feedUrlOverride: process.env.TERMI_UPDATE_FEED_URL,
+    allowLoopbackFeed,
+  });
+  updateService.reconcileStartupRecovery();
+  updateService.subscribe((snapshot) => {
+    windowManager?.broadcast(IPC_CHANNELS.EVT_UPDATER_STATE, snapshot);
+  });
 
   // Start shell discovery eagerly in parallel with window creation
   void getDiscoveredShells();
@@ -161,6 +205,112 @@ async function bootstrap(): Promise<void> {
     onFirstWindowReadyToShow: () => {
       startupTimings.windowReadyToShowMs = Date.now() - processStartMs;
 
+      // Optional isolated updater verification smoke (strictly gated on TERMI_USER_DATA_DIR; zero CLI flags)
+      if (process.env.TERMI_UPDATER_SMOKE && process.env.TERMI_USER_DATA_DIR && updateService) {
+        void (async () => {
+          const fsMod = await import('node:fs');
+          const mode = process.env.TERMI_UPDATER_SMOKE!;
+          const outPath = path.join(app.getPath('userData'), 'updater-smoke-result.json');
+          try {
+            let finalState = updateService!.getState();
+            let checkState = null;
+            let downloadState = null;
+            let installState = null;
+
+            if (mode === 'status') {
+              finalState = updateService!.getState();
+            } else if (mode === 'check-and-download') {
+              checkState = await updateService!.checkForUpdates();
+              if (checkState.phase === 'available') {
+                downloadState = await updateService!.downloadUpdate();
+                finalState = downloadState;
+              } else {
+                finalState = checkState;
+              }
+            } else if (mode === 'upgrade') {
+              checkState = await updateService!.checkForUpdates();
+              if (checkState.phase === 'available') {
+                downloadState = await updateService!.downloadUpdate();
+                finalState = downloadState;
+                if (downloadState.phase === 'ready') {
+                  installState = await updateService!.installUpdate({
+                    silent: true,
+                    waitForExit: true,
+                  });
+                  finalState = installState;
+                }
+              } else {
+                finalState = checkState;
+              }
+            } else if (mode === 'rollback-install') {
+              // Simulate interrupted install journal reconciliation on next boot (cleans staging & reports rolled-back)
+              const stagingDir = path.join(app.getPath('userData'), 'updates', 'staging');
+              const journalPath = path.join(app.getPath('userData'), 'updates', 'update-state.json');
+              fsMod.mkdirSync(stagingDir, { recursive: true });
+              const stalePart = path.join(stagingDir, 'Termi-0.2.0-test.9-win-x64-setup.exe.part');
+              fsMod.writeFileSync(stalePart, 'stale-partial-bytes', 'utf8');
+              fsMod.writeFileSync(
+                journalPath,
+                JSON.stringify(
+                  {
+                    stage: 'installing',
+                    previousVersion: app.getVersion(),
+                    targetVersion: '0.2.0-test.9',
+                    stagedFilePath: stalePart,
+                    sha512: 'A'.repeat(88),
+                    updatedAt: new Date().toISOString(),
+                  },
+                  null,
+                  2
+                ),
+                'utf8'
+              );
+              finalState = updateService!.reconcileStartupRecovery();
+              const staleCleaned = !fsMod.existsSync(stalePart) && !fsMod.existsSync(journalPath);
+              fsMod.writeFileSync(
+                outPath,
+                JSON.stringify({ mode, policy: updateService!.getPolicy(), staleCleaned, finalState }, null, 2),
+                'utf8'
+              );
+              ptyService?.disposeAll();
+              app.exit(0);
+              return;
+            }
+
+            const stagingDir = path.join(app.getPath('userData'), 'updates', 'staging');
+            const remainingFiles = fsMod.existsSync(stagingDir) ? fsMod.readdirSync(stagingDir) : [];
+            fsMod.writeFileSync(
+              outPath,
+              JSON.stringify(
+                {
+                  mode,
+                  policy: updateService!.getPolicy(),
+                  checkState,
+                  downloadState,
+                  installState,
+                  finalState,
+                  remainingStagingFiles: remainingFiles,
+                },
+                null,
+                2
+              ),
+              'utf8'
+            );
+            ptyService?.disposeAll();
+            app.exit(0);
+          } catch (err) {
+            fsMod.writeFileSync(
+              outPath,
+              JSON.stringify({ mode, error: (err as Error).message }, null, 2),
+              'utf8'
+            );
+            ptyService?.disposeAll();
+            app.exit(1);
+          }
+        })();
+        return;
+      }
+
       // Optional packaged binary self-smoke check (writes strictly inside isolated userData dir)
       if (process.env.TERMI_SELF_SMOKE === '1' && process.env.TERMI_USER_DATA_DIR && ptyService) {
         void (async () => {
@@ -175,12 +325,7 @@ async function bootstrap(): Promise<void> {
               shellIntegration: true,
             });
             await new Promise((r) => setTimeout(r, 900));
-            const { evaluateUpdateIntegrityPolicy } = await import('@termi/shared');
-            const updateIntegrity = evaluateUpdateIntegrityPolicy({
-              isPackaged: app.isPackaged,
-              isSignedBuild: false,
-              isWindowsStore: Boolean((process as NodeJS.Process & { windowsStore?: boolean }).windowsStore),
-            });
+            const updateIntegrity = updateService!.getPolicy();
             const report = {
               status: 'PASS',
               version: app.getVersion(),
@@ -215,6 +360,7 @@ async function bootstrap(): Promise<void> {
     ecosystem,
     settingsStore,
     credentialVault,
+    updateService,
     getDiscoveredShells,
     startupTimings,
     isElevated: isElevatedInstance,
@@ -251,6 +397,13 @@ async function bootstrap(): Promise<void> {
   startupTimings.windowCreatedMs = Date.now() - processStartMs;
   windowManager.syncQuakeGlobalShortcut(settings);
   windowManager.syncSystemTray(settings);
+
+  // Respect strictly opt-in update check preference only on signed standalone releases
+  if (settings.updates?.autoCheck && updateService.getPolicy().autoUpdateEnabled) {
+    setTimeout(() => {
+      void updateService?.checkForUpdates();
+    }, 3000);
+  }
 
   nativeTheme.on('updated', () => {
     const appearance = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';

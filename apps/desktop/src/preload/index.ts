@@ -15,6 +15,7 @@ import {
   type TermiThemePackAmbient,
   type TransferredTabPayload,
   type UpdateIntegrityStatus,
+  type UpdaterStateSnapshot,
   type UserSettings,
 } from '@termi/shared';
 import type { KeyboardConventions, WindowBehaviorConfig, DefaultTerminalPolicyInfo } from '@termi/platform';
@@ -354,6 +355,13 @@ export interface TermiPreloadApi {
   };
   security: {
     getStatus(): Promise<SecurityStatusResponse>;
+  };
+  updater: {
+    getState(): Promise<UpdaterStateSnapshot>;
+    check(): Promise<UpdaterStateSnapshot>;
+    download(): Promise<UpdaterStateSnapshot>;
+    install(opts?: { silent?: boolean; waitForExit?: boolean }): Promise<UpdaterStateSnapshot>;
+    onStateChanged(cb: (snapshot: UpdaterStateSnapshot) => void): () => void;
   };
   diagnostics: {
     getMetrics(): Promise<DiagnosticsMetricsResponse>;
@@ -760,6 +768,13 @@ const api: TermiPreloadApi = {
   },
   security: {
     getStatus: () => ipcRenderer.invoke(IPC_CHANNELS.SECURITY_GET_STATUS),
+  },
+  updater: {
+    getState: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATER_GET_STATE),
+    check: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATER_CHECK),
+    download: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATER_DOWNLOAD),
+    install: (opts) => ipcRenderer.invoke(IPC_CHANNELS.UPDATER_INSTALL, opts ?? {}),
+    onStateChanged: (cb) => subscribe(IPC_CHANNELS.EVT_UPDATER_STATE, cb),
   },
   diagnostics: {
     getMetrics: () => ipcRenderer.invoke(IPC_CHANNELS.DIAGNOSTICS_GET_METRICS),

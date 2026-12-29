@@ -442,6 +442,46 @@ export interface UiMessages {
     updateUnknown: string;
     updateTrustedSource: string;
     updateReasonDisabledVi: string;
+    updateStatusLabel: string;
+    updateAutoCheckLabel: string;
+    updateAutoCheckDesc: string;
+    updateCheckBtn: string;
+    updateDownloadBtn: string;
+    updateInstallBtn: string;
+    updateVerifiedSignerLabel: string;
+    updatePhases: {
+      disabled: string;
+      idle: string;
+      checking: string;
+      'up-to-date': string;
+      available: string;
+      downloading: string;
+      verifying: string;
+      ready: string;
+      installing: string;
+      error: string;
+      'rolled-back': string;
+    };
+    updateErrors: {
+      UPDATE_DISABLED_CHANNEL: string;
+      NETWORK_ERROR: string;
+      MANIFEST_INVALID: string;
+      ORIGIN_UNTRUSTED: string;
+      DOWNLOAD_INTERRUPTED: string;
+      SHA512_MISMATCH: string;
+      SIGNATURE_INVALID: string;
+      SIGNATURE_VERIFIER_ERROR: string;
+      PUBLISHER_MISMATCH: string;
+      TOCTOU_VERIFICATION_FAILED: string;
+      INSTALL_FAILED_ROLLED_BACK: string;
+    };
+    updateChannelReasons: {
+      development: string;
+      'unsigned-rc': string;
+      'msix-store': string;
+      'package-manager': string;
+      'signed-release': string;
+    };
     defaultTerminalPolicyTitle: string;
     msixIdentityLabel: string;
     msixPackaged: string;
@@ -986,6 +1026,51 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       updateUnknown: 'unknown',
       updateTrustedSource: 'Trusted release source:',
       updateReasonDisabledVi: '',
+      updateStatusLabel: 'Status:',
+      updateAutoCheckLabel: 'Check for Updates Automatically (Opt-In)',
+      updateAutoCheckDesc:
+        'Only available on signed standalone releases. Disabled by default to preserve zero-telemetry local-first operation.',
+      updateCheckBtn: 'Check for Updates',
+      updateDownloadBtn: 'Download Update',
+      updateInstallBtn: 'Install & Restart',
+      updateVerifiedSignerLabel: 'Verified signer:',
+      updatePhases: {
+        disabled: 'Disabled on this channel',
+        idle: 'Ready (manual check)',
+        checking: 'Checking for updates...',
+        'up-to-date': 'Up to date',
+        available: 'Update available',
+        downloading: 'Downloading update...',
+        verifying: 'Verifying SHA-512 & signature...',
+        ready: 'Verified & ready to install',
+        installing: 'Launching verified installer...',
+        error: 'Update rejected',
+        'rolled-back': 'Rolled back cleanly (old version kept)',
+      },
+      updateErrors: {
+        UPDATE_DISABLED_CHANNEL: 'In-app updates are strictly disabled on this build channel.',
+        NETWORK_ERROR: 'Could not reach the release feed. Your current version is unaffected.',
+        MANIFEST_INVALID: 'Update manifest (latest.yml) is invalid or unsafe and was rejected.',
+        ORIGIN_UNTRUSTED: 'Update URL is outside the trusted HTTPS release origin allowlist.',
+        DOWNLOAD_INTERRUPTED: 'Download was interrupted or incomplete. Temporary files were deleted.',
+        SHA512_MISMATCH: 'SHA-512 checksum mismatch detected. Temporary file was deleted.',
+        SIGNATURE_INVALID: 'Authenticode signature is missing or invalid. Temporary file was deleted.',
+        SIGNATURE_VERIFIER_ERROR: 'Could not run Authenticode signature verification. Update aborted and temporary file deleted.',
+        PUBLISHER_MISMATCH: 'Signer certificate does not match expected publisher. Update rejected.',
+        TOCTOU_VERIFICATION_FAILED: 'Staged installer changed before launch; deleted and aborted.',
+        INSTALL_FAILED_ROLLED_BACK: 'Installation did not complete. Temporary files were cleaned and the existing version remains intact.',
+      },
+      updateChannelReasons: {
+        development: 'In-app auto-updater is disabled in unpackaged development builds.',
+        'unsigned-rc':
+          'Unsigned release-candidate build: in-app auto-update is strictly disabled until signed production releases are verified.',
+        'msix-store':
+          'Updates are managed exclusively by Microsoft Store (MSIX); in-app updater is disabled.',
+        'package-manager':
+          'Updates are managed by your system package manager; in-app updater is disabled.',
+        'signed-release':
+          'Signed release build: updates verify HTTPS release origin, SHA-512 digest, and Authenticode signature before installing.',
+      },
       defaultTerminalPolicyTitle: 'Windows Default Terminal Delegation (MSIX / ITerminalHandoff)',
       msixIdentityLabel: 'MSIX Identity:',
       msixPackaged: 'Packaged (MSIX)',
@@ -1537,6 +1622,51 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       updateTrustedSource: 'Nguồn phát hành tin cậy:',
       updateReasonDisabledVi:
         'Tự động cập nhật bị tắt an toàn cho đến khi có chứng chỉ ký số công khai và xác thực toàn vẹn bản phát hành.',
+      updateStatusLabel: 'Trạng thái:',
+      updateAutoCheckLabel: 'Tự kiểm tra bản cập nhật (Tùy chọn)',
+      updateAutoCheckDesc:
+        'Chỉ hoạt động trên bản cài đặt độc lập đã ký số. Mặc định tắt để đảm bảo vận hành thuần cục bộ, không telemetry.',
+      updateCheckBtn: 'Kiểm tra cập nhật',
+      updateDownloadBtn: 'Tải bản cập nhật',
+      updateInstallBtn: 'Cài đặt & Khởi động lại',
+      updateVerifiedSignerLabel: 'Chữ ký đã xác thực:',
+      updatePhases: {
+        disabled: 'Đã tắt trên kênh này',
+        idle: 'Sẵn sàng (kiểm tra thủ công)',
+        checking: 'Đang kiểm tra bản cập nhật...',
+        'up-to-date': 'Đã ở phiên bản mới nhất',
+        available: 'Có bản cập nhật mới',
+        downloading: 'Đang tải bản cập nhật...',
+        verifying: 'Đang xác thực SHA-512 & chữ ký số...',
+        ready: 'Đã xác thực & sẵn sàng cài đặt',
+        installing: 'Đang mở trình cài đặt đã xác thực...',
+        error: 'Đã từ chối bản cập nhật',
+        'rolled-back': 'Đã khôi phục an toàn (giữ nguyên bản cũ)',
+      },
+      updateErrors: {
+        UPDATE_DISABLED_CHANNEL: 'Cơ chế cập nhật trong ứng dụng bị khóa trên kênh phân phối này.',
+        NETWORK_ERROR: 'Không thể kết nối tới nguồn phát hành. Phiên bản hiện tại không bị ảnh hưởng.',
+        MANIFEST_INVALID: 'Tệp khai báo latest.yml không hợp lệ hoặc không an toàn nên đã bị từ chối.',
+        ORIGIN_UNTRUSTED: 'Địa chỉ tải cập nhật nằm ngoài danh sách nguồn HTTPS tin cậy.',
+        DOWNLOAD_INTERRUPTED: 'Quá trình tải bị gián đoạn hoặc thiếu dữ liệu. Đã xóa sạch tệp tạm.',
+        SHA512_MISMATCH: 'Mã băm SHA-512 không khớp. Đã xóa sạch tệp tạm bị lỗi.',
+        SIGNATURE_INVALID: 'Chữ ký số Authenticode bị thiếu hoặc không hợp lệ. Đã xóa tệp tạm.',
+        SIGNATURE_VERIFIER_ERROR: 'Không thể chạy trình xác thực chữ ký Authenticode. Đã hủy cập nhật và xóa tệp tạm.',
+        PUBLISHER_MISMATCH: 'Chứng thư người ký không khớp nhà phát hành dự kiến. Đã từ chối cập nhật.',
+        TOCTOU_VERIFICATION_FAILED: 'Tệp cài đặt đã thay đổi trước khi chạy; đã xóa và hủy cài đặt.',
+        INSTALL_FAILED_ROLLED_BACK: 'Cài đặt không hoàn tất. Đã dọn tệp tạm và giữ nguyên phiên bản đang hoạt động.',
+      },
+      updateChannelReasons: {
+        development: 'Đã tắt cập nhật trong ứng dụng đối với bản chạy phát triển chưa đóng gói.',
+        'unsigned-rc':
+          'Bản thử nghiệm chưa ký số: tính năng tự cập nhật bị tắt hoàn toàn cho đến khi có bản phát hành ký số hợp lệ.',
+        'msix-store':
+          'Bản Microsoft Store (MSIX) do Microsoft Store tự ký số và cập nhật độc quyền; trình cập nhật trong ứng dụng đã được tắt.',
+        'package-manager':
+          'Cập nhật do trình quản lý gói hệ thống phụ trách; trình cập nhật trong ứng dụng đã được tắt.',
+        'signed-release':
+          'Bản phát hành đã ký số: mọi bản cập nhật đều bắt buộc kiểm tra nguồn HTTPS, SHA-512 và chữ ký Authenticode trước khi cài.',
+      },
       defaultTerminalPolicyTitle: 'Ủy quyền Terminal mặc định trên Windows (MSIX / ITerminalHandoff)',
       msixIdentityLabel: 'Định danh MSIX:',
       msixPackaged: 'Đã đóng gói (MSIX)',

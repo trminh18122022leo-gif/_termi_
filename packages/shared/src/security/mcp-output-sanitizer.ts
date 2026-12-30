@@ -52,27 +52,40 @@ const EXTRA_SECRET_PATTERNS: Array<{ re: RegExp; replacement: string }> = [
     re: /\btmcp_[A-Za-z0-9_-]{12,}/g,
     replacement: '[REDACTED_MCP_TOKEN]',
   },
-  // OpenAI / Anthropic / cloud / VCS / package registry tokens
+  // OpenAI / Anthropic / cloud / VCS / package registry tokens / JWTs
   { re: /\bsk-proj-[A-Za-z0-9_-]{16,}/g, replacement: '[REDACTED]' },
   { re: /\bsk-ant-[A-Za-z0-9_-]{16,}/g, replacement: '[REDACTED]' },
-  { re: /\bAKIA[0-9A-Z]{16}\b/g, replacement: '[REDACTED]' },
+  { re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, replacement: '[REDACTED]' },
+  { re: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{16,}\b/g, replacement: '[REDACTED]' },
+  { re: /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g, replacement: '[REDACTED]' },
   { re: /\bxox[baprs]-[A-Za-z0-9-]{10,}/g, replacement: '[REDACTED]' },
   { re: /\bAIza[0-9A-Za-z_-]{35}\b/g, replacement: '[REDACTED]' },
   { re: /\bglpat-[A-Za-z0-9_-]{16,}/g, replacement: '[REDACTED]' },
   { re: /\bnpm_[A-Za-z0-9]{20,}/g, replacement: '[REDACTED]' },
+  { re: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, replacement: '[REDACTED_JWT]' },
+  { re: /\b(Basic)\s+[A-Za-z0-9+/=]{12,}/gi, replacement: '$1 [REDACTED]' },
   // URL embedded credentials
   {
-    re: /((?:https?|ssh|ftp):\/\/[^/\s:@]+):([^/\s@]+)@/gi,
+    re: /((?:https?|ssh|ftp|postgres(?:ql)?|mysql|redis|mongodb(?:\+srv)?):\/\/[^/\s:@]+):([^/\s@]+)@/gi,
     replacement: '$1:[REDACTED]@',
   },
-  // CLI secret flags
+  // sudo & interactive password/passphrase/PIN prompts
   {
-    re: /(--(?:password|passwd|token|api-key|apikey|secret)(?:=|\s+))(['"]?)([^\s'"]+)\2/gi,
+    re: /(\[sudo\]\s+password\s+for\s+[^:\r\n]+:\s*)([^\r\n]+)/gi,
+    replacement: '$1[REDACTED_PASSWORD]',
+  },
+  {
+    re: /(\b(?:Password|Passphrase|Enter passphrase[^:\r\n]*|PIN)\s*:\s*)([^\r\n]+)/gi,
+    replacement: '$1[REDACTED_PASSWORD]',
+  },
+  // CLI secret flags (including short -p)
+  {
+    re: /((?:^|\s)(?:-p|--(?:password|passwd|passphrase|token|api-key|apikey|secret))(?:=|\s+))(['"]?)([^\s'"]+)\2/gi,
     replacement: '$1[REDACTED]',
   },
   // Common key=value secret assignments (including unquoted or quoted values)
   {
-    re: /(\b(?:api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|secret[_-]?key|password|passwd|pwd|private[_-]?key)\s*[:=]\s*)(['"]?)([^\s'"]{4,})\2/gi,
+    re: /(\b(?:api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|secret[_-]?key|aws[_-]?secret[_-]?access[_-]?key|password|passwd|passphrase|pwd|private[_-]?key)\s*[:=]\s*)(['"]?)([^\s'"]{4,})\2/gi,
     replacement: '$1[REDACTED]',
   },
 ];
@@ -168,6 +181,117 @@ export function stripOsc8AndControlSequences(text: string): SanitizedControlResu
     strippedOtherControlCount,
     shieldStrippedCount,
   };
+}
+
+export function redactSessionLogText(
+  input: string,
+  activeTokens?: Iterable<string>
+): { text: string; redactedCount: number } {
+  if (!input) return { text: '', redactedCount: 0 };
+  const ctrl = stripOsc8AndControlSequences(input);
+  let out = ctrl.cleaned.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  let redactedCount = 0;
+
+  if (activeTokens) {
+    for (const tok of activeTokens) {
+      if (tok && tok.length >= 6 && out.includes(tok)) {
+        out = out.split(tok).join('[REDACTED_MCP_TOKEN]');
+        redactedCount += 1;
+      }
+    }
+  }
+
+  for (const { re, replacement } of EXTRA_SECRET_PATTERNS) {
+    const next = out.replace(re, (...args) => {
+      redactedCount += 1;
+      if (typeof replacement === 'string' && replacement.includes('$1')) {
+        return replacement.replace('$1', String(args[1] ?? ''));
+      }
+      return replacement;
+    });
+    out = next;
+  }
+
+  const afterBase = redactSensitiveText(out);
+  if (afterBase !== out) {
+    redactedCount += 1;
+    out = afterBase;
+  }
+
+  return { text: out, redactedCount };
+}
+
+const PEM_BEGIN_RE = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/i;
+const PEM_END_RE = /-----END [A-Z0-9 ]*PRIVATE KEY-----/i;
+
+/**
+ * Streaming line-aware secret redactor for per-host Session Logs.
+ * Tracks multi-line PEM private key blocks across chunk boundaries so partial/split
+ * private keys never touch disk.
+ */
+export class SessionLogRedactor {
+  private inPrivateKeyBlock = false;
+  private pendingLine = '';
+
+  public processChunk(
+    rawChunk: string,
+    activeTokens?: Iterable<string>
+  ): { text: string; redactedCount: number } {
+    const ctrl = stripOsc8AndControlSequences(rawChunk);
+    const normalized = (this.pendingLine + ctrl.cleaned).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    const endsWithNewline = normalized.endsWith('\n');
+    const parts = normalized.split('\n');
+    this.pendingLine = endsWithNewline ? '' : parts.pop() ?? '';
+
+    const outLines: string[] = [];
+    let redactedCount = 0;
+
+    for (const rawLine of parts) {
+      const processed = this.redactLine(rawLine, activeTokens);
+      redactedCount += processed.redactedCount;
+      if (processed.line !== null) {
+        outLines.push(processed.line);
+      }
+    }
+
+    const joined = outLines.length > 0 ? outLines.join('\n') + (endsWithNewline ? '\n' : '\n') : '';
+    return { text: joined, redactedCount };
+  }
+
+  public flush(activeTokens?: Iterable<string>): { text: string; redactedCount: number } {
+    if (!this.pendingLine) {
+      this.inPrivateKeyBlock = false;
+      return { text: '', redactedCount: 0 };
+    }
+    const line = this.pendingLine;
+    this.pendingLine = '';
+    const processed = this.redactLine(line, activeTokens);
+    this.inPrivateKeyBlock = false;
+    return {
+      text: processed.line !== null ? `${processed.line}\n` : '',
+      redactedCount: processed.redactedCount,
+    };
+  }
+
+  private redactLine(
+    rawLine: string,
+    activeTokens?: Iterable<string>
+  ): { line: string | null; redactedCount: number } {
+    if (this.inPrivateKeyBlock) {
+      if (PEM_END_RE.test(rawLine)) {
+        this.inPrivateKeyBlock = false;
+      }
+      return { line: null, redactedCount: 1 };
+    }
+    if (PEM_BEGIN_RE.test(rawLine)) {
+      if (!PEM_END_RE.test(rawLine)) {
+        this.inPrivateKeyBlock = true;
+      }
+      return { line: '[REDACTED_PRIVATE_KEY]', redactedCount: 1 };
+    }
+    const res = redactSessionLogText(rawLine, activeTokens);
+    return { line: res.text, redactedCount: res.redactedCount };
+  }
 }
 
 /**

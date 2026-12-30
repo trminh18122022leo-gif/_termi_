@@ -16,6 +16,8 @@ import { RemoteAiProviderService, type SecretProtectorAdapter } from './ai/remot
 import { SkillsPluginsService } from './ai/skills-plugins.js';
 import { CommunityPackManager } from './ai/pack-manager.js';
 import { WasmPluginHost } from './ai/wasm-plugin-host.js';
+import { ConnectionVaultService } from './connections/connection-vault.js';
+import { SessionLogService } from './connections/session-log-service.js';
 
 export * from './execution/types.js';
 export * from './execution/policy-engine.js';
@@ -38,6 +40,9 @@ export * from './ai/pack-manager.js';
 export * from './ai/builtin-wasm-plugins.js';
 export * from './ai/wasm-plugin-host.js';
 export * from './security/kitty-file-guard.js';
+export * from './connections/connection-vault.js';
+export * from './connections/ssh-cert-fido2.js';
+export * from './connections/session-log-service.js';
 
 export interface TermiEcosystemServices {
   policy: ExecutionPolicyEngine;
@@ -57,6 +62,8 @@ export interface TermiEcosystemServices {
   skillsPlugins: SkillsPluginsService;
   packs: CommunityPackManager;
   wasmPlugins: WasmPluginHost;
+  connections: ConnectionVaultService;
+  sessionLogs: SessionLogService;
 }
 
 const DEFAULT_UNAVAILABLE_SECRET_PROTECTOR: SecretProtectorAdapter = {
@@ -109,5 +116,7 @@ export function createTermiEcosystemServices(
     wasmPlugins: new WasmPluginHost(
       storageDir ? path.join(storageDir, 'wasm-plugins.json') : undefined
     ),
+    connections: new ConnectionVaultService(storageDir, secretProtector),
+    sessionLogs: new SessionLogService(storageDir, secretProtector),
   };
 }

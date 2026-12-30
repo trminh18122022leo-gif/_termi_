@@ -226,7 +226,7 @@ export interface TermiStoreState {
     | 'security'
     | 'extensions'
     | 'diagnostics';
-  activeView: 'terminal' | 'commands' | 'workflows' | 'devtools' | 'ai-hub';
+  activeView: 'terminal' | 'commands' | 'workflows' | 'devtools' | 'ai-hub' | 'connections';
   statusBanner: string | null;
 
   initialize: () => Promise<void>;
@@ -326,10 +326,15 @@ export interface TermiStoreState {
     user?: string;
     port?: string;
     identityFile?: string;
+    certificateFile?: string;
+    fido2KeyPath?: string;
+    connectionHostId?: string;
+    sessionLoggingEnabled?: boolean;
     tag: SshEnvTag;
     folder?: string;
     tmuxAttach?: boolean;
   }) => Promise<void>;
+  launchConnectionHost: (hostId: string) => Promise<void>;
   reconnectSshSession: (sessionId: string) => Promise<void>;
   setSftpDrawerSessionId: (sessionId: string | null) => void;
   launchAgentInTab: (agentId: string, agentName: string, launchCommand: string, cwd?: string) => Promise<void>;
@@ -2953,6 +2958,9 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
       user: hostProfile.user,
       port: hostProfile.port,
       identityFile: hostProfile.identityFile,
+      certificateFile: hostProfile.certificateFile,
+      fido2KeyPath: hostProfile.fido2KeyPath,
+      connectionHostId: hostProfile.connectionHostId,
       tag: hostProfile.tag,
       folder: hostProfile.folder,
       tmuxAttach: hostProfile.tmuxAttach,
@@ -2971,6 +2979,40 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
               : null,
       command: ['ssh', ...args],
       sshContext,
+    });
+    if (hostProfile.sessionLoggingEnabled) {
+      const createdSess = get().getActiveSession();
+      if (createdSess) {
+        void window.termi.sessionLogs.setSessionLogging({
+          sessionId: createdSess.sessionId,
+          enabled: true,
+          hostId: hostProfile.connectionHostId ?? hostProfile.host,
+          hostName: hostProfile.host,
+        });
+      }
+    }
+  },
+
+  launchConnectionHost: async (hostId) => {
+    const resolved = await window.termi.connections.resolveHost(hostId);
+    if (!resolved.ok) {
+      get().setStatusBanner(resolved.error);
+      return;
+    }
+    const eff = resolved.data;
+    await get().launchSshHost({
+      host: eff.name,
+      hostName: eff.hostName,
+      user: eff.user,
+      port: String(eff.port),
+      identityFile: eff.privateKeyPath,
+      certificateFile: eff.certificatePath,
+      fido2KeyPath: eff.authType === 'fido2-sk' ? eff.privateKeyPath : undefined,
+      connectionHostId: eff.hostId,
+      sessionLoggingEnabled: eff.sessionLoggingEnabled,
+      tag: eff.tag,
+      folder: eff.inheritedGroupNames.join('/'),
+      tmuxAttach: eff.tmuxAttach,
     });
   },
 

@@ -12,7 +12,10 @@ export interface SshSessionContext {
   user?: string;
   port?: string;
   identityFile?: string;
+  certificateFile?: string;
+  fido2KeyPath?: string;
   knownHostsFile?: string;
+  connectionHostId?: string;
   tag: SshEnvTag;
   folder?: string;
   tmuxAttach?: boolean;
@@ -126,6 +129,8 @@ export function buildSshConnectArgs(profile: {
   user?: string;
   port?: string;
   identityFile?: string;
+  certificateFile?: string;
+  fido2KeyPath?: string;
   knownHostsFile?: string;
   tmuxAttach?: boolean;
 }): string[] {
@@ -154,12 +159,28 @@ export function buildSshConnectArgs(profile: {
     args.push('-p', String(portNum));
   }
 
-  if (profile.identityFile && profile.identityFile.trim()) {
-    const idFile = profile.identityFile.trim();
-    if (/[\x00-\x1f\x7f]/.test(idFile) || idFile.startsWith('-')) {
+  const keyFileCandidate = profile.identityFile?.trim() || profile.fido2KeyPath?.trim();
+  if (keyFileCandidate) {
+    if (
+      /[\x00-\x1f\x7f]/.test(keyFileCandidate) ||
+      keyFileCandidate.startsWith('-') ||
+      /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(keyFileCandidate)
+    ) {
       throw new Error(`Invalid SSH IdentityFile path.`);
     }
-    args.push('-i', idFile);
+    args.push('-i', keyFileCandidate);
+  }
+
+  if (profile.certificateFile && profile.certificateFile.trim()) {
+    const certFile = profile.certificateFile.trim();
+    if (
+      /[\x00-\x1f\x7f]/.test(certFile) ||
+      certFile.startsWith('-') ||
+      /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(certFile)
+    ) {
+      throw new Error(`Invalid SSH CertificateFile path.`);
+    }
+    args.push('-o', `CertificateFile=${certFile}`);
   }
 
   if (profile.knownHostsFile && profile.knownHostsFile.trim()) {

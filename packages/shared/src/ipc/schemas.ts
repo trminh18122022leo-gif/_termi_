@@ -703,6 +703,31 @@ export const IPC_CHANNELS = {
   MCP_GATEWAY_RESOLVE_APPROVAL: 'termi:mcpGateway:resolveApproval',
   MCP_GATEWAY_GET_AUDIT: 'termi:mcpGateway:getAudit',
   MCP_GATEWAY_CLEAR_AUDIT: 'termi:mcpGateway:clearAudit',
+  CONN_GET_STATE: 'termi:conn:getState',
+  CONN_UPSERT_GROUP: 'termi:conn:upsertGroup',
+  CONN_DELETE_GROUP: 'termi:conn:deleteGroup',
+  CONN_UPSERT_IDENTITY: 'termi:conn:upsertIdentity',
+  CONN_DELETE_IDENTITY: 'termi:conn:deleteIdentity',
+  CONN_UPSERT_HOST: 'termi:conn:upsertHost',
+  CONN_DELETE_HOST: 'termi:conn:deleteHost',
+  CONN_BULK_ACTION: 'termi:conn:bulkAction',
+  CONN_RESOLVE_HOST: 'termi:conn:resolveHost',
+  CONN_IMPORT_PICK_FILE: 'termi:conn:importPickFile',
+  CONN_IMPORT_PREVIEW: 'termi:conn:importPreview',
+  CONN_IMPORT_APPLY: 'termi:conn:importApply',
+  CONN_PROBE_FIDO2: 'termi:conn:probeFido2',
+  CONN_INSPECT_CERT: 'termi:conn:inspectCert',
+  CONN_FIDO2_KEYGEN_PREVIEW: 'termi:conn:fido2KeygenPreview',
+  CONN_FIDO2_KEYGEN_EXECUTE: 'termi:conn:fido2KeygenExecute',
+  LOG_GET_STATE: 'termi:log:getState',
+  LOG_UPDATE_CONFIG: 'termi:log:updateConfig',
+  LOG_SET_SESSION_LOGGING: 'termi:log:setSessionLogging',
+  LOG_READ: 'termi:log:read',
+  LOG_SEARCH: 'termi:log:search',
+  LOG_ADD_BOOKMARK: 'termi:log:addBookmark',
+  LOG_REMOVE_BOOKMARK: 'termi:log:removeBookmark',
+  LOG_CLEAR: 'termi:log:clear',
+  LOG_ENFORCE_RETENTION: 'termi:log:enforceRetention',
   SETTINGS_GET: 'termi:settings:get',
   SETTINGS_UPDATE: 'termi:settings:update',
   SETTINGS_RESET: 'termi:settings:reset',
@@ -751,3 +776,155 @@ export const IPC_CHANNELS = {
 } as const;
 
 export const ImportedThemeOutputSchema = TermiThemeSchema;
+
+// --- Connections Vault, Keychain Identities, FIDO2/Cert & Session Logs IPC schemas ---
+export const ConnUpsertGroupSchema = z.object({
+  id: z.string().min(1).max(128).optional(),
+  name: z.string().min(1).max(80),
+  parentId: z.string().max(128).nullable().optional(),
+  description: z.string().max(240).optional(),
+  defaults: z
+    .object({
+      protocol: z.enum(['ssh', 'local', 'sftp', 'wsl']).optional(),
+      identityId: z.string().max(128).nullable().optional(),
+      proxyJump: z.string().max(260).optional(),
+      startupSnippet: z.string().max(2048).optional(),
+      env: z.record(z.string().min(1).max(128), z.string().max(1024)).optional(),
+      themeId: z.string().max(64).optional(),
+      tag: z.enum(['prod', 'staging', 'dev', 'default']).optional(),
+    })
+    .optional(),
+});
+
+export const ConnDeleteGroupSchema = z.object({
+  groupId: z.string().min(1).max(128),
+  mode: z.enum(['reparent-to-parent', 'cascade']).default('reparent-to-parent'),
+});
+
+export const ConnUpsertIdentitySchema = z.object({
+  id: z.string().min(1).max(128).optional(),
+  name: z.string().min(1).max(80),
+  username: z.string().max(128).optional(),
+  authType: z.enum(['password', 'private-key', 'fido2-sk', 'ssh-certificate', 'agent']),
+  privateKeyPath: z.string().max(512).optional(),
+  certificatePath: z.string().max(512).optional(),
+  fido2Algorithm: z.enum(['ed25519-sk', 'ecdsa-sk']).optional(),
+  fido2Resident: z.boolean().optional(),
+  fido2VerifyRequired: z.boolean().optional(),
+  notes: z.string().max(300).optional(),
+  // Optional write-only secrets (encrypted via safeStorage fail-closed; never returned)
+  password: z.string().max(2048).optional(),
+  passphrase: z.string().max(2048).optional(),
+  privateKeyContent: z.string().max(32_768).optional(),
+  clearSecrets: z.boolean().optional(),
+});
+
+export const ConnDeleteIdentitySchema = z.object({
+  identityId: z.string().min(1).max(128),
+});
+
+export const ConnUpsertHostSchema = z.object({
+  id: z.string().min(1).max(128).optional(),
+  name: z.string().min(1).max(128),
+  hostName: z.string().min(1).max(260),
+  port: z.number().int().min(1).max(65535).default(22),
+  groupId: z.string().max(128).nullable().optional(),
+  identityId: z.string().max(128).nullable().optional(),
+  protocol: z.enum(['ssh', 'local', 'sftp', 'wsl']).optional(),
+  user: z.string().max(128).optional(),
+  privateKeyPath: z.string().max(512).optional(),
+  certificatePath: z.string().max(512).optional(),
+  proxyJump: z.string().max(260).optional(),
+  startupSnippet: z.string().max(2048).optional(),
+  env: z.record(z.string().min(1).max(128), z.string().max(1024)).optional(),
+  themeId: z.string().max(64).optional(),
+  tag: z.enum(['prod', 'staging', 'dev', 'default']).optional(),
+  tmuxAttach: z.boolean().optional(),
+  knownHostsFile: z.string().max(512).optional(),
+  sessionLoggingEnabled: z.boolean().optional(),
+});
+
+export const ConnDeleteHostSchema = z.object({
+  hostId: z.string().min(1).max(128),
+});
+
+export const ConnResolveHostSchema = z.object({
+  hostId: z.string().min(1).max(128),
+});
+
+export const ConnBulkActionSchema = z.object({
+  hostIds: z.array(z.string().min(1).max(128)).min(1).max(500),
+  action: z.enum(['move-group', 'assign-identity', 'delete']),
+  targetGroupId: z.string().max(128).nullable().optional(),
+  targetIdentityId: z.string().max(128).nullable().optional(),
+});
+
+export const ConnImportPreviewSchema = z.object({
+  format: z.enum(['ssh-config', 'known-hosts', 'putty-reg', 'putty-registry', 'mobaxterm', 'csv']),
+  content: z.string().max(2_000_000).optional(),
+  filePath: z.string().max(1024).optional(),
+});
+
+export const ConnImportApplySchema = z.object({
+  format: z.enum(['ssh-config', 'known-hosts', 'putty-reg', 'putty-registry', 'mobaxterm', 'csv']),
+  content: z.string().max(2_000_000).optional(),
+  filePath: z.string().max(1024).optional(),
+  overwriteDuplicates: z.boolean().optional(),
+  defaultGroupId: z.string().max(128).nullable().optional(),
+});
+
+export const ConnInspectCertSchema = z.object({
+  certPath: z.string().min(1).max(1024),
+});
+
+export const ConnFido2KeygenPreviewSchema = z.object({
+  algorithm: z.enum(['ed25519-sk', 'ecdsa-sk']).default('ed25519-sk'),
+  outputPath: z.string().min(1).max(512),
+  comment: z.string().max(128).optional(),
+  resident: z.boolean().optional(),
+  verifyRequired: z.boolean().optional(),
+});
+
+export const ConnFido2KeygenExecuteSchema = ConnFido2KeygenPreviewSchema.extend({
+  approvalToken: z.string().min(8).max(128),
+});
+
+export const LogUpdateConfigSchema = z.object({
+  enabledByDefault: z.boolean().optional(),
+  encryptAtRest: z.boolean().optional(),
+  retentionDays: z.number().int().min(1).max(365).optional(),
+  maxTotalMb: z.number().int().min(1).max(2048).optional(),
+});
+
+export const LogSetSessionLoggingSchema = z.object({
+  sessionId: z.string().min(1).max(128),
+  enabled: z.boolean(),
+  hostId: z.string().max(128).optional(),
+  hostName: z.string().max(128).optional(),
+});
+
+export const LogReadSchema = z.object({
+  logId: z.string().min(1).max(128),
+  offsetLine: z.number().int().min(0).optional(),
+  limitLines: z.number().int().min(1).max(5000).optional(),
+});
+
+export const LogSearchSchema = z.object({
+  query: z.string().min(1).max(200),
+  hostId: z.string().max(128).optional(),
+  maxMatches: z.number().int().min(1).max(500).optional(),
+});
+
+export const LogAddBookmarkSchema = z.object({
+  logId: z.string().min(1).max(128),
+  lineNumber: z.number().int().min(1),
+  label: z.string().min(1).max(120),
+});
+
+export const LogRemoveBookmarkSchema = z.object({
+  bookmarkId: z.string().min(1).max(128),
+});
+
+export const LogClearSchema = z.object({
+  hostId: z.string().max(128).optional(),
+});

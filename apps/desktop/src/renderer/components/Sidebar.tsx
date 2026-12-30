@@ -6,6 +6,7 @@ import {
   Loader2,
   Moon,
   Plus,
+  Server,
   Settings,
   Sun,
   Terminal,
@@ -50,6 +51,7 @@ export const Sidebar: React.FC = () => {
     { id: 'commands', label: t.nav.commands, icon: <BookOpen size={14} /> },
     { id: 'workflows', label: t.nav.workflows, icon: <Workflow size={14} /> },
     { id: 'devtools', label: t.nav.devtools, icon: <Wrench size={14} /> },
+    { id: 'connections', label: t.nav.connections, icon: <Server size={14} /> },
     { id: 'ai-hub', label: t.nav.aiHub, icon: <Bot size={14} /> },
   ];
 

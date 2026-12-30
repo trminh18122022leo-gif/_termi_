@@ -22,6 +22,7 @@ import { applyWindowThemeChrome, resolveActiveTheme } from './window.js';
 import { WindowManager } from './window-manager.js';
 import { registerIpcHandlers, type StartupTimings } from './ipc/handlers.js';
 import { registerEcosystemIpcHandlers } from './ipc/ecosystem-handlers.js';
+import { registerConnectionsIpcHandlers } from './ipc/connections-handlers.js';
 import { UpdateService } from './updater/update-service.js';
 import type { UpdateDistributionChannel } from '@termi/shared';
 import {
@@ -172,9 +173,12 @@ async function bootstrap(): Promise<void> {
   ecosystem.commands.mergeDynamicSpecs(intellisense.dynamicSpecProvider.getDynamicSpecs());
 
   const ptyCallbacks = {
-    onData: (evt: Parameters<ConstructorParameters<typeof PtyService>[2]['onData']>[0]) =>
-      windowManager?.sendToSessionOwner(evt.sessionId, IPC_CHANNELS.EVT_PTY_DATA, evt),
+    onData: (evt: Parameters<ConstructorParameters<typeof PtyService>[2]['onData']>[0]) => {
+      ecosystem?.sessionLogs.appendSessionOutput(evt.sessionId, evt.data);
+      windowManager?.sendToSessionOwner(evt.sessionId, IPC_CHANNELS.EVT_PTY_DATA, evt);
+    },
     onExit: (evt: Parameters<ConstructorParameters<typeof PtyService>[2]['onExit']>[0]) => {
+      ecosystem?.sessionLogs.stopSessionLog(evt.sessionId);
       intellisense?.engine.cancelSession(evt.sessionId);
       windowManager?.sendToSessionOwner(evt.sessionId, IPC_CHANNELS.EVT_PTY_EXIT, evt);
       windowManager?.removeSessionOwner(evt.sessionId);
@@ -530,10 +534,19 @@ async function bootstrap(): Promise<void> {
     rendererHtmlPath,
   });
 
+  ecosystem.sessionLogs.enforceRetention();
+
   registerEcosystemIpcHandlers({
     isManagedWebContents: (wc) => Boolean(windowManager?.isManagedWebContents(wc)),
     ecosystem,
     defaultCwd: platform.getDefaultCwd(),
+    devServerUrl,
+    rendererHtmlPath,
+  });
+
+  registerConnectionsIpcHandlers({
+    isManagedWebContents: (wc) => Boolean(windowManager?.isManagedWebContents(wc)),
+    ecosystem,
     devServerUrl,
     rendererHtmlPath,
   });

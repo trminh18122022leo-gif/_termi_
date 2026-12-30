@@ -203,12 +203,15 @@ export function parseKittyGraphicsApc(
     rejectedReason = `Kitty graphics payload exceeds ${maxPayloadBytes} byte cap`;
   } else if (width > 0 && height > 0 && width * height > maxPixels) {
     rejectedReason = `Kitty graphics dimensions (${width}x${height}) exceed ${maxPixels} pixel cap`;
-  } else if ((transmission === 'f' || transmission === 't') && payloadStr) {
-    const decodedPath = decodeBase64ToUtf8(payloadStr, 1024);
-    if (!decodedPath.ok) {
-      rejectedReason = `Invalid Kitty file path payload: ${decodedPath.reason}`;
-    } else {
-      filePath = decodedPath.text;
+  } else if (transmission === 'f' || transmission === 't' || transmission === 's') {
+    rejectedReason =
+      'Kitty graphics file/shared-memory transfer (t=f/t=t/t=s) is strictly disabled for security.';
+    if (payloadStr) {
+      const decodedPath = decodeBase64ToUtf8(payloadStr, 1024);
+      if (decodedPath.ok) {
+        // Inert diagnostic string only — NEVER opened or read from disk.
+        filePath = decodedPath.text;
+      }
     }
   }
 

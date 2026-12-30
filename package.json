@@ -24,6 +24,11 @@
     "package:win:prod": "corepack pnpm --filter @termi/desktop package:win:prod",
     "package:win:msix": "corepack pnpm --filter @termi/desktop package:win:msix",
     "verify:fuses": "node scripts/verify-fuses.mjs",
+    "pack:init": "node scripts/termi-pack-cli.mjs init",
+    "pack:keygen": "node scripts/termi-pack-cli.mjs keygen",
+    "pack:bundle": "node scripts/termi-pack-cli.mjs bundle",
+    "pack:sign": "node scripts/termi-pack-cli.mjs sign",
+    "pack:verify": "node scripts/termi-pack-cli.mjs verify",
     "package:mac": "corepack pnpm --filter @termi/desktop package:mac",
     "package:linux": "corepack pnpm --filter @termi/desktop package:linux"
   },

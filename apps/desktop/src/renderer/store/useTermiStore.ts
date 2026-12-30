@@ -118,8 +118,23 @@ function mapCockpitToLegacyState(status: AgentCockpitStatus): TrackedAgentSessio
   }
 }
 
+const MAX_HEURISTIC_INPUT_SLICE_BYTES = 2048;
+
 function appendRecentRawTail(sessionId: string, data: Uint8Array | string): string {
-  const txt = typeof data === 'string' ? data : heuristicTailDecoder.decode(data, { stream: true });
+  // During 5 MB bursts, decode only the trailing 2 KB slice to avoid multi-MB UTF-16 churn
+  let txt: string;
+  if (typeof data === 'string') {
+    txt =
+      data.length > MAX_HEURISTIC_INPUT_SLICE_BYTES
+        ? data.slice(-MAX_HEURISTIC_INPUT_SLICE_BYTES)
+        : data;
+  } else {
+    const slice =
+      data.byteLength > MAX_HEURISTIC_INPUT_SLICE_BYTES
+        ? data.subarray(data.byteLength - MAX_HEURISTIC_INPUT_SLICE_BYTES)
+        : data;
+    txt = heuristicTailDecoder.decode(slice, { stream: data.byteLength <= MAX_HEURISTIC_INPUT_SLICE_BYTES });
+  }
   const prev = recentRawChunkTail.get(sessionId) ?? '';
   const next = (prev + txt).slice(-1600);
   recentRawChunkTail.set(sessionId, next);

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import {
   Bot,
   Copy,
@@ -23,9 +23,19 @@ import type {
   WorkflowDefinition,
 } from '@termi/ecosystem';
 import { useTermiStore } from '../store/useTermiStore.js';
-import { ExtensionsManagerPanel } from '../components/ExtensionsManagerPanel.js';
-import { McpGatewayPanel } from '../components/McpGatewayPanel.js';
-import { MultiAgentCockpitPanel } from '../components/MultiAgentCockpitPanel.js';
+const ExtensionsManagerPanel = lazy(() =>
+  import('../components/ExtensionsManagerPanel.js').then((m) => ({
+    default: m.ExtensionsManagerPanel,
+  }))
+);
+const McpGatewayPanel = lazy(() =>
+  import('../components/McpGatewayPanel.js').then((m) => ({ default: m.McpGatewayPanel }))
+);
+const MultiAgentCockpitPanel = lazy(() =>
+  import('../components/MultiAgentCockpitPanel.js').then((m) => ({
+    default: m.MultiAgentCockpitPanel,
+  }))
+);
 
 export const AiHubView: React.FC = () => {
   const activeSession = useTermiStore((s) => s.getActiveSession());
@@ -139,14 +149,16 @@ export const AiHubView: React.FC = () => {
 
       {subTab === 'agents' && (
         <div className="termi-detail-stack">
-          <MultiAgentCockpitPanel
-            diffOpen={diffOpen}
-            onToggleDiff={() => {
-              const next = !diffOpen;
-              setDiffOpen(next);
-              if (next) void loadGitDiff();
-            }}
-          />
+          <Suspense fallback={null}>
+            <MultiAgentCockpitPanel
+              diffOpen={diffOpen}
+              onToggleDiff={() => {
+                const next = !diffOpen;
+                setDiffOpen(next);
+                if (next) void loadGitDiff();
+              }}
+            />
+          </Suspense>
 
           {diffOpen && (
             <div className="termi-info-card" data-testid="ai-git-diff-drawer">
@@ -379,7 +391,9 @@ export const AiHubView: React.FC = () => {
 
       {subTab === 'mcp' && (
         <div className="termi-detail-stack" data-testid="ai-mcp-panel">
-          <McpGatewayPanel />
+          <Suspense fallback={null}>
+            <McpGatewayPanel />
+          </Suspense>
           {mcp && (
             <>
           <div className="termi-info-card">{mcp.securityPolicy}</div>
@@ -573,7 +587,9 @@ export const AiHubView: React.FC = () => {
 
       {subTab === 'skills' && skillsPlugins && (
         <div className="termi-detail-stack" data-testid="ai-skills-panel">
-          <ExtensionsManagerPanel />
+          <Suspense fallback={null}>
+            <ExtensionsManagerPanel />
+          </Suspense>
 
           <div className="termi-setting-group">
             <h4 className="termi-setting-group-title">Reviewed Built-in Adapters ({skillsPlugins.plugins.length})</h4>

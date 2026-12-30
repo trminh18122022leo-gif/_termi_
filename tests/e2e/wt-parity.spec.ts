@@ -148,7 +148,14 @@ test.describe('Termi Windows Terminal Parity (M1–M6) Live Electron E2E', () =>
   test('M2: Tab Tear-Out to New Window preserves live PTY PID without restarting shell', async () => {
     // Create a second tab so current window stays open after tearing it out
     await page.click('[data-testid="btn-new-tab"]');
-    await page.waitForTimeout(800);
+    await expect
+      .poll(async () => page.locator('[role="tab"]').count(), { timeout: 10_000 })
+      .toBeGreaterThanOrEqual(2);
+    await expect
+      .poll(async () => (await page.evaluate(() => window.termi.pty.list())).sessions.length, {
+        timeout: 10_000,
+      })
+      .toBeGreaterThanOrEqual(2);
     const tabsBefore = await page.locator('[role="tab"]').count();
     expect(tabsBefore).toBeGreaterThanOrEqual(2);
 

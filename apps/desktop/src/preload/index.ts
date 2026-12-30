@@ -43,6 +43,7 @@ import {
   type SftpTransferItem,
   type SftpTransferKind,
   type ShellProfile,
+  type SignedPackErrorCode,
   type SshCertificateInfo,
   type SshEnvTag,
   type SshProxyConfig,
@@ -50,6 +51,7 @@ import {
   type TermiCliAction,
   type TerminalProgressState,
   type TerminalSessionInfo,
+  type TermiPackPermission,
   type TermiTheme,
   type TermiThemePackAmbient,
   type TransferredTabPayload,
@@ -78,6 +80,7 @@ import type {
   GitSyncRunResult,
   GpgOverview,
   InstalledCommunityPack,
+  InstalledSignedPackSummary,
   ListeningPortEntry,
   LocalAgentStatus,
   LocalProcessEntry,
@@ -102,12 +105,15 @@ import type {
   SessionLogStateSnapshot,
   SftpConnectionTarget,
   SftpRemoteEntry,
+  SignedPackPreviewResult,
   SkillsAndPluginsReport,
   SshOverview,
   ToolCollection,
+  TrustedPublisherRecord,
   VaultErrorCode,
   WasmExecutionResult,
   WasmPluginStatus,
+  WasmSecurityAuditEvent,
   WorkflowDefinition,
   WorkflowExecutionPreview,
   WorkflowRunRecord,
@@ -744,6 +750,32 @@ export interface TermiPreloadApi {
         lastExitCode?: number;
         failedBlocks?: number;
       }): Promise<WasmExecutionResult>;
+      listTrustedPublishers(): Promise<{ publishers: TrustedPublisherRecord[] }>;
+      addTrustedPublisher(req: { label: string; publicKeyPem: string }): Promise<
+        | { ok: true; publisher: TrustedPublisherRecord; publishers: TrustedPublisherRecord[] }
+        | { ok: false; error: string; publishers: TrustedPublisherRecord[] }
+      >;
+      removeTrustedPublisher(fingerprint: string): Promise<{ ok: boolean; publishers: TrustedPublisherRecord[] }>;
+      listSignedPacks(): Promise<{ packs: InstalledSignedPackSummary[] }>;
+      verifySignedPack(rawJson: string): Promise<SignedPackPreviewResult>;
+      installSignedPack(req: {
+        rawJson: string;
+        approvalToken: string;
+        approvedPermissions: TermiPackPermission[];
+      }): Promise<
+        | { ok: true; installed: InstalledSignedPackSummary; packs: InstalledSignedPackSummary[] }
+        | { ok: false; code: SignedPackErrorCode; error: string; packs: InstalledSignedPackSummary[] }
+      >;
+      uninstallSignedPack(packId: string): Promise<{ ok: boolean; packs: InstalledSignedPackSummary[] }>;
+      runSignedPackWasm(req: {
+        packId: string;
+        moduleId: string;
+        inputText?: string;
+        args?: number[];
+        terminalOutput?: string;
+        workspaceName?: string;
+      }): Promise<WasmExecutionResult>;
+      listWasmSecurityEvents(limit?: number): Promise<{ events: WasmSecurityAuditEvent[] }>;
     };
   };
   mcpGateway: {
@@ -1373,6 +1405,18 @@ const api: TermiPreloadApi = {
       approveWasmPlugin: (pluginId) => ipcRenderer.invoke('termi:eco:wasm:approve', { pluginId }),
       revokeWasmPlugin: (pluginId) => ipcRenderer.invoke('termi:eco:wasm:revoke', { pluginId }),
       runBuiltinWasmPlugin: (req) => ipcRenderer.invoke('termi:eco:wasm:runBuiltin', req),
+      listTrustedPublishers: () => ipcRenderer.invoke('termi:eco:signedPacks:listPublishers'),
+      addTrustedPublisher: (req) => ipcRenderer.invoke('termi:eco:signedPacks:addPublisher', req),
+      removeTrustedPublisher: (fingerprint) =>
+        ipcRenderer.invoke('termi:eco:signedPacks:removePublisher', { fingerprint }),
+      listSignedPacks: () => ipcRenderer.invoke('termi:eco:signedPacks:list'),
+      verifySignedPack: (rawJson) => ipcRenderer.invoke('termi:eco:signedPacks:verify', { rawJson }),
+      installSignedPack: (req) => ipcRenderer.invoke('termi:eco:signedPacks:install', req),
+      uninstallSignedPack: (packId) =>
+        ipcRenderer.invoke('termi:eco:signedPacks:uninstall', { packId }),
+      runSignedPackWasm: (req) => ipcRenderer.invoke('termi:eco:signedPacks:runWasm', req),
+      listWasmSecurityEvents: (limit) =>
+        ipcRenderer.invoke('termi:eco:signedPacks:securityEvents', limit ? { limit } : {}),
     },
   },
   mcpGateway: {

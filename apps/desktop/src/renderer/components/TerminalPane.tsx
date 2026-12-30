@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
@@ -29,8 +29,12 @@ import { terminalManager, type LinkHoverInfo } from '../terminal/TerminalInstanc
 import { IntelliSensePopup } from './IntelliSensePopup.js';
 import { CommandActivityOverlay } from './CommandActivityOverlay.js';
 import { CursorTrailOverlay } from './CursorTrailOverlay.js';
-import { CommandBlocksPanel } from './CommandBlocksPanel.js';
-import { SftpDrawer } from './SftpDrawer.js';
+const CommandBlocksPanel = lazy(() =>
+  import('./CommandBlocksPanel.js').then((m) => ({ default: m.CommandBlocksPanel }))
+);
+const SftpDrawer = lazy(() =>
+  import('./SftpDrawer.js').then((m) => ({ default: m.SftpDrawer }))
+);
 import { useI18n } from '../i18n/messages.js';
 
 interface TerminalPaneProps {
@@ -170,7 +174,8 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
       appInfo?.platform ?? 'win32',
       session ? { cols: session.cols, rows: session.rows } : undefined,
       profileId,
-      themes
+      themes,
+      isVisibleTab
     );
 
     const observer = new ResizeObserver(() => {
@@ -190,6 +195,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
   }, [sessionId]);
 
   useEffect(() => {
+    terminalManager.setSessionVisibility(sessionId, isVisibleTab);
     if (!isVisibleTab) return;
     const frame = requestAnimationFrame(() => {
       terminalManager.fit(sessionId);
@@ -202,6 +208,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
 
   useEffect(() => {
     if (isSearchOpen) {
+      terminalManager.prepareSearch(sessionId);
       requestAnimationFrame(() => {
         searchInputRef.current?.focus();
         searchInputRef.current?.select();
@@ -704,15 +711,21 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
         )}
       </div>
 
-      {isBlockMode && <CommandBlocksPanel sessionId={sessionId} />}
+      {isBlockMode && (
+        <Suspense fallback={null}>
+          <CommandBlocksPanel sessionId={sessionId} />
+        </Suspense>
+      )}
 
       {isSftpOpen && sshCtx && (
-        <SftpDrawer
-          sessionId={sessionId}
-          sshContext={sshCtx}
-          localCwd={session?.cwd || appInfo?.defaultCwd || ''}
-          onClose={() => setSftpDrawerSessionId(null)}
-        />
+        <Suspense fallback={null}>
+          <SftpDrawer
+            sessionId={sessionId}
+            sshContext={sshCtx}
+            localCwd={session?.cwd || appInfo?.defaultCwd || ''}
+            onClose={() => setSftpDrawerSessionId(null)}
+          />
+        </Suspense>
       )}
 
       {session?.status === 'exited' && (

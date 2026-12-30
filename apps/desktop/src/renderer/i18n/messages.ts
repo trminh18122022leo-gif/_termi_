@@ -303,6 +303,8 @@ export interface UiMessages {
     minutesUnit: string;
     sixelImages: string;
     sixelImagesDesc: string;
+    suspendHiddenTabs: string;
+    suspendHiddenTabsDesc: string;
     deepPsReadLine: string;
     deepPsReadLineDesc: string;
     dynamicSpecsTitle: string;
@@ -561,6 +563,62 @@ export interface UiMessages {
     builtinPlugins: {
       'termi.wasm.json-log-formatter': { name: string; description: string };
       'termi.wasm.status-telemetry': { name: string; description: string };
+    };
+    signedSdk: {
+      sectionTitle: string;
+      sectionDesc: string;
+      publishersTitle: string;
+      publishersEmpty: string;
+      publisherLabelPlaceholder: string;
+      publisherPemPlaceholder: string;
+      addPublisherBtn: string;
+      removePublisherAriaPrefix: string;
+      publisherAddedMsg: string;
+      publisherAddFailedPrefix: string;
+      packInputPlaceholder: string;
+      verifySignedPackBtn: string;
+      verifyRejectedPrefix: string;
+      installedPacksTitle: string;
+      installedPacksEmpty: string;
+      runWasmBtn: string;
+      uninstallSignedAriaPrefix: string;
+      installedSuccessPrefix: string;
+      installRejectedPrefix: string;
+      riskLow: string;
+      riskSensitive: string;
+      modalTitle: string;
+      modalSubtitle: string;
+      modalPublisherLabel: string;
+      modalFingerprintLabel: string;
+      modalPackHashLabel: string;
+      modalPermissionsHeading: string;
+      modalApproveBtn: string;
+      modalCancelBtn: string;
+      permissions: {
+        'theme.register': { label: string; desc: string };
+        'snippet.register': { label: string; desc: string };
+        'keymap.register': { label: string; desc: string };
+        'wasm.execute': { label: string; desc: string };
+        'terminal.read_output': { label: string; desc: string };
+        'terminal.transform_line': { label: string; desc: string };
+        'workspace.read_metadata': { label: string; desc: string };
+      };
+      errors: {
+        INVALID_JSON: string;
+        PAYLOAD_TOO_LARGE: string;
+        FORBIDDEN_KEY: string;
+        PATH_TRAVERSAL: string;
+        INVALID_MANIFEST: string;
+        UNSIGNED_PACK: string;
+        UNSUPPORTED_SIGNATURE_ALGORITHM: string;
+        UNTRUSTED_PUBLISHER: string;
+        KEY_ID_MISMATCH: string;
+        INVALID_SIGNATURE: string;
+        CHECKSUM_MISMATCH: string;
+        PERMISSION_MISMATCH: string;
+        WASM_VALIDATION_FAILED: string;
+        PERMISSION_APPROVAL_REQUIRED: string;
+      };
     };
   };
   palette: {
@@ -1401,6 +1459,9 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       sixelImages: 'Sixel & Inline Images (Memory-Bounded)',
       sixelImagesDesc:
         'Enables Sixel / iTerm2 inline graphics live with strict 4 MP / 32 MB anti-DoS caps (disabled in Performance Mode).',
+      suspendHiddenTabs: 'Suspend GPU Rendering for Hidden Tabs',
+      suspendHiddenTabsDesc:
+        'Releases WebGL2 contexts and Kitty image bitmaps while a tab is in the background to save VRAM (scrollback and running shells stay intact).',
       deepPsReadLine: 'Deep PowerShell Buffer Sync (PSReadLine)',
       deepPsReadLineDesc:
         'Session-only opt-in hook syncing PowerShell Up/Down history recall to IntelliSense via OSC 633;P;BufferB64 (never edits $PROFILE).',
@@ -1691,6 +1752,85 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
           name: 'Session Health Telemetry (WASM)',
           description:
             'Sandboxed WebAssembly status-bar widget computing deterministic session health score (0–100).',
+        },
+      },
+      signedSdk: {
+        sectionTitle: 'Signed Plugin Packs (SDK v2 · Ed25519 Fail-Closed)',
+        sectionDesc:
+          'Every external SDK v2 pack must carry a valid Ed25519 signature from a locally trusted publisher key plus verified SHA-256 asset digests. Zero public marketplace or silent bypasses.',
+        publishersTitle: 'Local Trusted Publishers',
+        publishersEmpty: 'No trusted publisher keys registered yet. Add an Ed25519 SPKI public key below.',
+        publisherLabelPlaceholder: 'Publisher label (e.g. Internal Dev Team)',
+        publisherPemPlaceholder: 'Paste Ed25519 SPKI public key PEM (-----BEGIN PUBLIC KEY-----)...',
+        addPublisherBtn: 'Add Trusted Key',
+        removePublisherAriaPrefix: 'Remove trusted publisher',
+        publisherAddedMsg: 'Trusted Ed25519 publisher key saved locally.',
+        publisherAddFailedPrefix: 'Could not add publisher key:',
+        packInputPlaceholder: 'Paste signed .termi-pack.json (schemaVersion: 2) payload here...',
+        verifySignedPackBtn: 'Verify Signature & Review Permissions',
+        verifyRejectedPrefix: 'Verification rejected',
+        installedPacksTitle: 'Installed Signed Packs',
+        installedPacksEmpty: 'No signed SDK v2 packs installed yet.',
+        runWasmBtn: 'Run in Sandbox',
+        uninstallSignedAriaPrefix: 'Uninstall signed pack',
+        installedSuccessPrefix: 'Installed signed pack',
+        installRejectedPrefix: 'Installation blocked',
+        riskLow: 'Low risk',
+        riskSensitive: 'Sensitive',
+        modalTitle: 'Approve Pack Permissions',
+        modalSubtitle:
+          'Signature and SHA-256 digests verified. Review the publisher fingerprint and requested capabilities before completing installation.',
+        modalPublisherLabel: 'Publisher',
+        modalFingerprintLabel: 'Ed25519 Fingerprint (SHA-256)',
+        modalPackHashLabel: 'Pack SHA-256',
+        modalPermissionsHeading: 'Requested Permissions',
+        modalApproveBtn: 'Approve & Install',
+        modalCancelBtn: 'Cancel',
+        permissions: {
+          'theme.register': {
+            label: 'Register Themes',
+            desc: 'Adds declarative JSON color themes (no code execution).',
+          },
+          'snippet.register': {
+            label: 'Register Snippets',
+            desc: 'Adds parameterized command templates for manual insertion.',
+          },
+          'keymap.register': {
+            label: 'Register Keymaps',
+            desc: 'Suggests declarative keyboard shortcut bindings.',
+          },
+          'wasm.execute': {
+            label: 'Execute WASM Module',
+            desc: 'Runs validated WebAssembly inside an isolated memory/timeout-bounded worker.',
+          },
+          'terminal.read_output': {
+            label: 'Read Terminal Output Length',
+            desc: 'Allows WASM host import to inspect bounded output length metadata.',
+          },
+          'terminal.transform_line': {
+            label: 'Emit Line Transform Metric',
+            desc: 'Allows WASM host import to emit structured numeric line transforms.',
+          },
+          'workspace.read_metadata': {
+            label: 'Read Workspace Metadata Hash',
+            desc: 'Allows WASM host import to read a hashed workspace identifier.',
+          },
+        },
+        errors: {
+          INVALID_JSON: 'Pack JSON could not be parsed.',
+          PAYLOAD_TOO_LARGE: 'Pack exceeds the 4 MB safety size limit.',
+          FORBIDDEN_KEY: 'Pack contains forbidden executable or unsafe keys.',
+          PATH_TRAVERSAL: 'Unsafe asset path traversal detected and blocked.',
+          INVALID_MANIFEST: 'Manifest failed strict v2 schema validation.',
+          UNSIGNED_PACK: 'Pack has no Ed25519 signature block (fail-closed rejection).',
+          UNSUPPORTED_SIGNATURE_ALGORITHM: 'Only Ed25519 signatures are accepted.',
+          UNTRUSTED_PUBLISHER: 'Publisher public key is not in your local Trusted Publishers list.',
+          KEY_ID_MISMATCH: 'Declared keyId does not match the Ed25519 public key fingerprint.',
+          INVALID_SIGNATURE: 'Ed25519 signature verification failed (payload tampered or invalid key).',
+          CHECKSUM_MISMATCH: 'Asset or WASM SHA-256 digest does not match the signed manifest.',
+          PERMISSION_MISMATCH: 'Pack assets require permissions omitted from the manifest.',
+          WASM_VALIDATION_FAILED: 'Embedded WASM binary failed WebAssembly validation.',
+          PERMISSION_APPROVAL_REQUIRED: 'Explicit user permission approval is required before install.',
         },
       },
     },
@@ -2548,6 +2688,9 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       sixelImages: 'Ảnh nội tuyến Sixel / iTerm2 (Giới hạn RAM)',
       sixelImagesDesc:
         'Bật/tắt trực tiếp hiển thị đồ họa Sixel / iTerm2 với giới hạn chống DoS 4 MP / 32 MB (tự tắt ở Chế độ hiệu năng).',
+      suspendHiddenTabs: 'Tạm dừng kết xuất GPU cho tab ẩn',
+      suspendHiddenTabsDesc:
+        'Giải phóng ngữ cảnh WebGL2 và bitmap ảnh Kitty khi tab ở nền để tiết kiệm VRAM (giữ nguyên bộ đệm cuộn ngược và shell đang chạy).',
       deepPsReadLine: 'Đồng bộ bộ đệm PowerShell sâu (PSReadLine)',
       deepPsReadLineDesc:
         'Hook tự chọn chỉ có hiệu lực theo phiên đồng bộ phím Lên/Xuống PowerShell qua OSC 633;P;BufferB64 (không sửa $PROFILE).',
@@ -2840,6 +2983,85 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
           name: 'Đo sức khỏe phiên làm việc (WASM)',
           description:
             'Tiện ích thanh trạng thái chạy trong hộp cát WebAssembly tính điểm sức khỏe phiên xác định (0–100).',
+        },
+      },
+      signedSdk: {
+        sectionTitle: 'Gói Plugin có chữ ký (SDK v2 · Ed25519 khóa chặt)',
+        sectionDesc:
+          'Mọi gói SDK v2 bên ngoài bắt buộc phải có chữ ký Ed25519 hợp lệ từ khóa nhà phát hành tin cậy cục bộ và khớp mã băm SHA-256 cho toàn bộ tài sản. Không có chợ công khai hay cơ chế bỏ qua xác minh.',
+        publishersTitle: 'Nhà phát hành tin cậy cục bộ',
+        publishersEmpty: 'Chưa có khóa nhà phát hành tin cậy nào. Hãy thêm khóa công khai Ed25519 SPKI bên dưới.',
+        publisherLabelPlaceholder: 'Nhãn nhà phát hành (ví dụ: Nhóm nội bộ)',
+        publisherPemPlaceholder: 'Dán khóa công khai Ed25519 SPKI định dạng PEM...',
+        addPublisherBtn: 'Thêm khóa tin cậy',
+        removePublisherAriaPrefix: 'Gỡ nhà phát hành tin cậy',
+        publisherAddedMsg: 'Đã lưu khóa công khai Ed25519 tin cậy trên máy.',
+        publisherAddFailedPrefix: 'Không thể thêm khóa nhà phát hành:',
+        packInputPlaceholder: 'Dán nội dung gói .termi-pack.json đã ký (phiên bản 2) tại đây...',
+        verifySignedPackBtn: 'Xác minh chữ ký & Xem quyền',
+        verifyRejectedPrefix: 'Từ chối xác minh',
+        installedPacksTitle: 'Gói đã ký đang cài',
+        installedPacksEmpty: 'Chưa có gói SDK v2 đã ký nào được cài đặt.',
+        runWasmBtn: 'Chạy trong hộp cát',
+        uninstallSignedAriaPrefix: 'Gỡ gói đã ký',
+        installedSuccessPrefix: 'Đã cài đặt gói đã ký',
+        installRejectedPrefix: 'Đã chặn cài đặt',
+        riskLow: 'Rủi ro thấp',
+        riskSensitive: 'Nhạy cảm',
+        modalTitle: 'Phê duyệt quyền gói plugin',
+        modalSubtitle:
+          'Chữ ký và mã băm SHA-256 đã hợp lệ. Vui lòng kiểm tra dấu vân tay nhà phát hành và danh sách quyền trước khi hoàn tất cài đặt.',
+        modalPublisherLabel: 'Nhà phát hành',
+        modalFingerprintLabel: 'Dấu vân tay Ed25519 (SHA-256)',
+        modalPackHashLabel: 'Mã băm gói SHA-256',
+        modalPermissionsHeading: 'Các quyền yêu cầu',
+        modalApproveBtn: 'Chấp thuận & Cài đặt',
+        modalCancelBtn: 'Hủy bỏ',
+        permissions: {
+          'theme.register': {
+            label: 'Đăng ký chủ đề màu',
+            desc: 'Thêm bảng màu JSON khai báo (không thực thi mã).',
+          },
+          'snippet.register': {
+            label: 'Đăng ký đoạn lệnh mẫu',
+            desc: 'Thêm mẫu lệnh tham số hóa để chèn thủ công.',
+          },
+          'keymap.register': {
+            label: 'Đăng ký phím tắt',
+            desc: 'Đề xuất các tổ hợp phím tắt khai báo.',
+          },
+          'wasm.execute': {
+            label: 'Thực thi mô-đun WASM',
+            desc: 'Chạy WebAssembly đã kiểm tra trong tiến trình Worker cô lập, giới hạn bộ nhớ và thời gian.',
+          },
+          'terminal.read_output': {
+            label: 'Đọc độ dài đầu ra terminal',
+            desc: 'Cho phép mô-đun WASM đọc siêu dữ liệu độ dài đầu ra có giới hạn.',
+          },
+          'terminal.transform_line': {
+            label: 'Xuất chỉ số biến đổi dòng',
+            desc: 'Cho phép mô-đun WASM trả về giá trị biến đổi dòng dạng số.',
+          },
+          'workspace.read_metadata': {
+            label: 'Đọc mã băm không gian làm việc',
+            desc: 'Cho phép mô-đun WASM đọc định danh không gian làm việc đã băm.',
+          },
+        },
+        errors: {
+          INVALID_JSON: 'Không thể đọc cú pháp JSON của gói.',
+          PAYLOAD_TOO_LARGE: 'Gói vượt quá giới hạn an toàn 4 MB.',
+          FORBIDDEN_KEY: 'Gói chứa khóa thực thi hoặc khóa nguy hiểm bị cấm.',
+          PATH_TRAVERSAL: 'Phát hiện đường dẫn tài sản vượt thư mục và đã bị chặn.',
+          INVALID_MANIFEST: 'Bảng kê gói không đạt chuẩn kiểm tra lược đồ v2.',
+          UNSIGNED_PACK: 'Gói thiếu chữ ký Ed25519 bắt buộc (từ chối an toàn).',
+          UNSUPPORTED_SIGNATURE_ALGORITHM: 'Chỉ chấp nhận thuật toán chữ ký Ed25519.',
+          UNTRUSTED_PUBLISHER: 'Khóa công khai nhà phát hành chưa có trong danh sách tin cậy cục bộ.',
+          KEY_ID_MISMATCH: 'Mã định danh khóa không khớp dấu vân tay khóa công khai Ed25519.',
+          INVALID_SIGNATURE: 'Xác minh chữ ký Ed25519 thất bại (gói đã bị chỉnh sửa hoặc khóa không hợp lệ).',
+          CHECKSUM_MISMATCH: 'Mã băm SHA-256 của tài sản hoặc WASM không khớp bảng kê đã ký.',
+          PERMISSION_MISMATCH: 'Tài sản trong gói yêu cầu quyền chưa được khai báo đầy đủ.',
+          WASM_VALIDATION_FAILED: 'Tệp nhị phân WASM nhúng không đạt kiểm tra hợp lệ WebAssembly.',
+          PERMISSION_APPROVAL_REQUIRED: 'Cần người dùng phê duyệt quyền tường minh trước khi cài đặt.',
         },
       },
     },

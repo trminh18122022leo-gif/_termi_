@@ -114,4 +114,32 @@ describe('TerminalOutputShield — live CWE-150 & replay sanitization', () => {
     const flushed = shield.flush({ isReplay: true });
     expect(dec.decode(first) + dec.decode(flushed)).toBe('OK');
   });
+
+  it('unconditionally blocks Kitty t=f, t=t, and t=s in LIVE mode even when chunk-split', () => {
+    const shield = new TerminalOutputShield();
+    const payload = [
+      'A',
+      '\x1b_Ga=T,t=f,f=100;QzpcV2luZG93c1xTeXN0ZW0zMlxjb25maWc=\x1b\\',
+      '\x1b_Ga=T,t=t,f=100;L3RtcC9zZWNyZXQ=\x1b\\',
+      '\x1b_Ga=T,t=s,f=32;c2htLW5hbWU=\x1b\\',
+      'B',
+    ].join('');
+    const out = filterChunked(shield, enc.encode(payload), 3, {
+      isReplay: false,
+      osc52ReadPolicy: 'ask',
+    });
+    expect(out).toBe('AB');
+    expect(shield.strippedCount).toBe(3);
+  });
+
+  it('preserves legitimate direct Kitty t=d APC sequences larger than 4 KiB split across chunks', () => {
+    const shield = new TerminalOutputShield();
+    const b64 = 'A'.repeat(6144);
+    const kitty = `\x1b_Ga=T,t=d,f=100;${b64}\x1b\\`;
+    const out = filterChunked(shield, enc.encode(`PRE${kitty}POST`), 512, {
+      isReplay: false,
+    });
+    expect(out).toBe(`PRE${kitty}POST`);
+    expect(shield.strippedCount).toBe(0);
+  });
 });

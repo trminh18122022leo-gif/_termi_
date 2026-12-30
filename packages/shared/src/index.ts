@@ -1,6 +1,7 @@
 export * from './terminal/types.js';
 export * from './terminal/activity.js';
 export * from './terminal/kitty-keyboard.js';
+export * from './terminal/kitty-graphics.js';
 export * from './terminal/command-blocks.js';
 export * from './terminal/resilient-session.js';
 export * from './terminal/osc7501-parser.js';
@@ -30,6 +31,7 @@ export * from './security/update-integrity.js';
 export * from './security/secret-redactor.js';
 export * from './extensions/contracts.js';
 export * from './extensions/community-pack.js';
+export * from './extensions/termi-pack-sdk.js';
 export * from './cli/cli-parser.js';
 export * from './keybindings/registry.js';
 export * from './ipc/schemas.js';

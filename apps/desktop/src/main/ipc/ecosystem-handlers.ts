@@ -2,6 +2,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import { z } from 'zod';
+import { TermiPackPermissionSchema, MAX_SIGNED_PACK_BYTES } from '@termi/shared';
 import type { TermiEcosystemServices } from '@termi/ecosystem';
 
 const ShellKindSchema = z.enum([
@@ -527,5 +528,90 @@ export function registerEcosystemIpcHandlers(deps: {
       })
       .parse(arg);
     return eco.wasmPlugins.runBuiltinPlugin(req.pluginId, req);
+  });
+
+  // --- Prompt 20: Plugin SDK v2 (Signed `.termi-pack.json`, Ed25519 Fail-Closed & Trusted Publishers) ---
+  handle('termi:eco:signedPacks:listPublishers', () => ({
+    publishers: eco.signedPacks.listTrustedPublishers(),
+  }));
+
+  handle('termi:eco:signedPacks:addPublisher', (_e, arg) => {
+    const req = z
+      .object({
+        label: z.string().min(1).max(80),
+        publicKeyPem: z.string().min(60).max(512),
+      })
+      .parse(arg);
+    return eco.signedPacks.addTrustedPublisher(req);
+  });
+
+  handle('termi:eco:signedPacks:removePublisher', (_e, arg) => {
+    const req = z
+      .object({
+        fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+      })
+      .parse(arg);
+    return eco.signedPacks.removeTrustedPublisher(req.fingerprint);
+  });
+
+  handle('termi:eco:signedPacks:list', () => ({
+    packs: eco.signedPacks.listInstalledPacks(),
+  }));
+
+  handle('termi:eco:signedPacks:verify', (_e, arg) => {
+    const req = z
+      .object({
+        rawJson: z.string().min(2).max(MAX_SIGNED_PACK_BYTES),
+      })
+      .parse(arg);
+    return eco.signedPacks.verifyPackForInstall(req.rawJson);
+  });
+
+  handle('termi:eco:signedPacks:install', (_e, arg) => {
+    const req = z
+      .object({
+        rawJson: z.string().min(2).max(MAX_SIGNED_PACK_BYTES),
+        approvalToken: z.string().min(8).max(128),
+        approvedPermissions: z.array(TermiPackPermissionSchema).max(16),
+      })
+      .parse(arg);
+    return eco.signedPacks.installApprovedPack(req);
+  });
+
+  handle('termi:eco:signedPacks:uninstall', (_e, arg) => {
+    const req = z
+      .object({
+        packId: z.string().min(1).max(64),
+      })
+      .parse(arg);
+    return eco.signedPacks.uninstallPack(req.packId);
+  });
+
+  handle('termi:eco:signedPacks:runWasm', (_e, arg) => {
+    const req = z
+      .object({
+        packId: z.string().min(1).max(64),
+        moduleId: z.string().min(1).max(64),
+        inputText: z.string().max(16_384).optional(),
+        args: z.array(z.number()).max(8).optional(),
+        terminalOutput: z.string().max(16_384).optional(),
+        workspaceName: z.string().max(128).optional(),
+      })
+      .parse(arg);
+    return eco.signedPacks.runInstalledWasmModule({
+      packId: req.packId,
+      moduleId: req.moduleId,
+      inputText: req.inputText,
+      args: req.args,
+      context: {
+        terminalOutput: req.terminalOutput,
+        workspaceName: req.workspaceName,
+      },
+    });
+  });
+
+  handle('termi:eco:signedPacks:securityEvents', (_e, arg) => {
+    const req = z.object({ limit: z.number().int().min(1).max(100).optional() }).parse(arg ?? {});
+    return { events: eco.signedPacks.getSecurityEvents(req.limit) };
   });
 }

@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import {
+  TERMI_SDK_HOST_IMPORT_PERMISSIONS,
   WasmPluginManifestSchema,
+  type TermiPackPermission,
   type WasmPluginCapability,
   type WasmPluginManifest,
 } from '@termi/shared';
@@ -35,6 +37,13 @@ export interface WasmPluginStatus {
   verifiedValidWasm: boolean;
 }
 
+export type WasmExecutionErrorCode =
+  | 'PERMISSION_DENIED'
+  | 'TIMEOUT'
+  | 'MEMORY_LIMIT'
+  | 'INVALID_WASM'
+  | 'EXECUTION_ERROR';
+
 export interface WasmExecutionResult {
   ok: boolean;
   pluginId: string;
@@ -43,9 +52,29 @@ export interface WasmExecutionResult {
   elapsedMs: number;
   terminatedByTimeout?: boolean;
   error?: string;
+  errorCode?: WasmExecutionErrorCode;
+  blockedImport?: string;
+  requiredPermission?: TermiPackPermission;
+  metrics?: number[];
+  transformedValues?: number[];
+}
+
+export interface WasmSecurityAuditEvent {
+  timestamp: number;
+  pluginId: string;
+  code: 'PERMISSION_DENIED' | 'TIMEOUT' | 'MEMORY_LIMIT' | 'INVALID_WASM';
+  detail: string;
+  attemptedImport?: string;
+  requiredPermission?: string;
+}
+
+export interface SdkWasmExecutionContext {
+  terminalOutput?: string;
+  workspaceName?: string;
 }
 
 const MAX_WASM_BYTES = 2 * 1024 * 1024;
+const MAX_SECURITY_EVENTS = 100;
 const ALLOWED_HOST_IMPORTS = new Map<string, WasmPluginCapability>([
   ['termi.status_read', 'read_status_bar'],
   ['termi.palette_register', 'register_command_palette_action'],
@@ -55,38 +84,84 @@ const ALLOWED_HOST_IMPORTS = new Map<string, WasmPluginCapability>([
 
 const SANDBOX_WORKER_CODE = `
 const { parentPort, workerData } = require('node:worker_threads');
+function fnv1a32(str) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
 (async () => {
   try {
     const bytes = new Uint8Array(workerData.wasmBytes);
     const mod = await WebAssembly.compile(bytes);
-    const inst = await WebAssembly.instantiate(mod, {});
+    let importObject = {};
+    const metrics = [];
+    const transformedValues = [];
+    if (workerData.sdkMode) {
+      const approved = new Set(Array.isArray(workerData.approvedPermissions) ? workerData.approvedPermissions : []);
+      const ctx = workerData.context || {};
+      const requirePerm = (perm, fnName) => {
+        if (!approved.has(perm)) {
+          const err = new Error('PERMISSION_DENIED: host import "termi.' + fnName + '" requires permission "' + perm + '".');
+          err.code = 'PERMISSION_DENIED';
+          throw err;
+        }
+      };
+      importObject = {
+        termi: {
+          log_metric: (v) => {
+            requirePerm('wasm.execute', 'log_metric');
+            if (metrics.length < 32) metrics.push(Number(v));
+          },
+          read_output_len: () => {
+            requirePerm('terminal.read_output', 'read_output_len');
+            return new TextEncoder().encode(String(ctx.terminalOutput || '')).byteLength;
+          },
+          transform_line_emit: (v) => {
+            requirePerm('terminal.transform_line', 'transform_line_emit');
+            if (transformedValues.length < 32) transformedValues.push(Number(v));
+          },
+          read_workspace_hash: () => {
+            requirePerm('workspace.read_metadata', 'read_workspace_hash');
+            return fnv1a32(String(ctx.workspaceName || ''));
+          },
+        },
+      };
+    }
+    const inst = await WebAssembly.instantiate(mod, importObject);
     const fn = inst.exports[workerData.exportName];
     if (typeof fn !== 'function') {
-      parentPort.postMessage({ ok: false, error: 'Exported function not found: ' + workerData.exportName });
+      parentPort.postMessage({ ok: false, errorCode: 'EXECUTION_ERROR', error: 'Exported function not found: ' + workerData.exportName });
       return;
     }
     if (workerData.inputText !== undefined) {
       const mem = inst.exports.memory;
       if (!(mem instanceof WebAssembly.Memory)) {
-        parentPort.postMessage({ ok: false, error: 'WASM module does not export linear memory.' });
+        parentPort.postMessage({ ok: false, errorCode: 'INVALID_WASM', error: 'WASM module does not export linear memory.' });
         return;
       }
       const enc = new TextEncoder().encode(String(workerData.inputText));
       const view = new Uint8Array(mem.buffer);
       if (enc.byteLength > view.byteLength) {
-        parentPort.postMessage({ ok: false, error: 'Input exceeds bounded WASM linear memory.' });
+        parentPort.postMessage({ ok: false, errorCode: 'MEMORY_LIMIT', error: 'Input exceeds bounded WASM linear memory.' });
         return;
       }
       view.set(enc, 0);
       const val = fn(0, enc.byteLength);
-      parentPort.postMessage({ ok: true, value: Number(val) });
+      parentPort.postMessage({ ok: true, value: Number(val), metrics, transformedValues });
     } else {
       const args = Array.isArray(workerData.args) ? workerData.args.map(Number) : [];
       const val = fn(...args);
-      parentPort.postMessage({ ok: true, value: Number(val) });
+      parentPort.postMessage({ ok: true, value: Number(val), metrics, transformedValues });
     }
   } catch (err) {
-    parentPort.postMessage({ ok: false, error: err && err.message ? err.message : String(err) });
+    const msg = err && err.message ? err.message : String(err);
+    const code = (err && err.code === 'PERMISSION_DENIED') || msg.includes('PERMISSION_DENIED')
+      ? 'PERMISSION_DENIED'
+      : 'EXECUTION_ERROR';
+    parentPort.postMessage({ ok: false, errorCode: code, error: msg });
   }
 })();
 `;
@@ -104,6 +179,7 @@ const { parentPort, workerData } = require('node:worker_threads');
  */
 export class WasmPluginHost {
   private approvals = new Map<string, WasmPluginCapability[]>();
+  private securityEvents: WasmSecurityAuditEvent[] = [];
   private readonly storagePath: string | null;
 
   constructor(storagePath?: string) {
@@ -111,6 +187,21 @@ export class WasmPluginHost {
     if (this.storagePath) {
       this.loadApprovals();
     }
+  }
+
+  private recordSecurityEvent(event: Omit<WasmSecurityAuditEvent, 'timestamp'>): void {
+    this.securityEvents.push({
+      ...event,
+      timestamp: Date.now(),
+    });
+    if (this.securityEvents.length > MAX_SECURITY_EVENTS) {
+      this.securityEvents.splice(0, this.securityEvents.length - MAX_SECURITY_EVENTS);
+    }
+  }
+
+  public getSecurityEvents(limit = 50): WasmSecurityAuditEvent[] {
+    const safeLimit = Math.max(1, Math.min(MAX_SECURITY_EVENTS, Math.floor(limit)));
+    return this.securityEvents.slice(-safeLimit).reverse();
   }
 
   private loadApprovals(): void {
@@ -220,6 +311,261 @@ export class WasmPluginHost {
     }
 
     return { ok: true };
+  }
+
+  /**
+   * Static capability inspection for signed SDK v2 `.termi-pack.json` WASM modules.
+   * Enforces declared AND user-approved permissions against every host import.
+   */
+  public inspectSdkWasmBinary(
+    wasmBytes: Uint8Array,
+    opts: {
+      pluginId: string;
+      maxMemoryPages: number;
+      declaredPermissions: readonly TermiPackPermission[];
+      approvedPermissions: readonly TermiPackPermission[];
+    }
+  ):
+    | { ok: true }
+    | {
+        ok: false;
+        errorCode: WasmExecutionErrorCode;
+        error: string;
+        blockedImport?: string;
+        requiredPermission?: TermiPackPermission;
+      } {
+    if (wasmBytes.byteLength === 0 || wasmBytes.byteLength > MAX_WASM_BYTES) {
+      const detail = `WASM binary size must be between 1 and ${MAX_WASM_BYTES} bytes.`;
+      this.recordSecurityEvent({ pluginId: opts.pluginId, code: 'INVALID_WASM', detail });
+      return { ok: false, errorCode: 'INVALID_WASM', error: detail };
+    }
+    if (!wasmApi.validate(wasmBytes)) {
+      const detail = 'Invalid WebAssembly binary format.';
+      this.recordSecurityEvent({ pluginId: opts.pluginId, code: 'INVALID_WASM', detail });
+      return { ok: false, errorCode: 'INVALID_WASM', error: detail };
+    }
+
+    const memPages = readWasmDeclaredInitialMemoryPages(wasmBytes);
+    if (memPages !== null && memPages > opts.maxMemoryPages) {
+      const detail = `WASM module requests ${memPages} memory pages (${memPages * 64} KB), exceeding limit of ${opts.maxMemoryPages} pages.`;
+      this.recordSecurityEvent({ pluginId: opts.pluginId, code: 'MEMORY_LIMIT', detail });
+      return { ok: false, errorCode: 'MEMORY_LIMIT', error: detail };
+    }
+
+    let mod: WasmModuleInstance;
+    try {
+      mod = new wasmApi.Module(Buffer.from(wasmBytes));
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : 'WASM compilation rejected.';
+      this.recordSecurityEvent({ pluginId: opts.pluginId, code: 'INVALID_WASM', detail });
+      return { ok: false, errorCode: 'INVALID_WASM', error: detail };
+    }
+
+    const declaredSet = new Set(opts.declaredPermissions);
+    const approvedSet = new Set(opts.approvedPermissions);
+    const imports = wasmApi.Module.imports(mod);
+    for (const imp of imports) {
+      const key = `${imp.module}.${imp.name}`;
+      const requiredPerm = TERMI_SDK_HOST_IMPORT_PERMISSIONS[key];
+      if (!requiredPerm) {
+        const detail = `PERMISSION_DENIED: Disallowed host import "${key}" inside WASM plugin "${opts.pluginId}".`;
+        this.recordSecurityEvent({
+          pluginId: opts.pluginId,
+          code: 'PERMISSION_DENIED',
+          detail,
+          attemptedImport: key,
+        });
+        return {
+          ok: false,
+          errorCode: 'PERMISSION_DENIED',
+          blockedImport: key,
+          error: detail,
+        };
+      }
+      if (!declaredSet.has(requiredPerm) || !approvedSet.has(requiredPerm)) {
+        const detail = `PERMISSION_DENIED: Missing approved permission "${requiredPerm}" for host import "${key}".`;
+        this.recordSecurityEvent({
+          pluginId: opts.pluginId,
+          code: 'PERMISSION_DENIED',
+          detail,
+          attemptedImport: key,
+          requiredPermission: requiredPerm,
+        });
+        return {
+          ok: false,
+          errorCode: 'PERMISSION_DENIED',
+          blockedImport: key,
+          requiredPermission: requiredPerm,
+          error: detail,
+        };
+      }
+    }
+
+    return { ok: true };
+  }
+
+  /**
+   * Executes a signed SDK v2 WASM module inside an isolated Worker thread with
+   * strict static AND runtime capability enforcement (`PERMISSION_DENIED`).
+   */
+  public async executeSignedPackWasm(params: {
+    pluginId: string;
+    wasmBytes: Uint8Array;
+    exportName: string;
+    maxMemoryPages: number;
+    timeoutMs: number;
+    declaredPermissions: readonly TermiPackPermission[];
+    approvedPermissions: readonly TermiPackPermission[];
+    inputText?: string;
+    args?: number[];
+    context?: SdkWasmExecutionContext;
+  }): Promise<WasmExecutionResult> {
+    const startedAt = Date.now();
+    const declaredSet = new Set(params.declaredPermissions);
+    const approvedSet = new Set(params.approvedPermissions);
+
+    if (!declaredSet.has('wasm.execute') || !approvedSet.has('wasm.execute')) {
+      const error = `PERMISSION_DENIED: Plugin "${params.pluginId}" requires approved "wasm.execute" permission.`;
+      this.recordSecurityEvent({
+        pluginId: params.pluginId,
+        code: 'PERMISSION_DENIED',
+        detail: error,
+        requiredPermission: 'wasm.execute',
+      });
+      return {
+        ok: false,
+        pluginId: params.pluginId,
+        elapsedMs: Date.now() - startedAt,
+        errorCode: 'PERMISSION_DENIED',
+        requiredPermission: 'wasm.execute',
+        error,
+      };
+    }
+
+    const inspect = this.inspectSdkWasmBinary(params.wasmBytes, {
+      pluginId: params.pluginId,
+      maxMemoryPages: params.maxMemoryPages,
+      declaredPermissions: params.declaredPermissions,
+      approvedPermissions: params.approvedPermissions,
+    });
+    if (!inspect.ok) {
+      return {
+        ok: false,
+        pluginId: params.pluginId,
+        elapsedMs: Date.now() - startedAt,
+        errorCode: inspect.errorCode,
+        blockedImport: inspect.blockedImport,
+        requiredPermission: inspect.requiredPermission,
+        error: inspect.error,
+      };
+    }
+
+    const timeoutMs = Math.max(50, Math.min(1000, params.timeoutMs || 250));
+    const effectiveApproved = params.declaredPermissions.filter((p) => approvedSet.has(p));
+
+    return new Promise<WasmExecutionResult>((resolve) => {
+      let settled = false;
+      const worker = new Worker(SANDBOX_WORKER_CODE, {
+        eval: true,
+        workerData: {
+          sdkMode: true,
+          wasmBytes: Buffer.from(params.wasmBytes),
+          exportName: params.exportName,
+          args: params.args,
+          inputText: params.inputText,
+          approvedPermissions: effectiveApproved,
+          context: {
+            terminalOutput: effectiveApproved.includes('terminal.read_output')
+              ? params.context?.terminalOutput ?? params.inputText ?? ''
+              : '',
+            workspaceName: effectiveApproved.includes('workspace.read_metadata')
+              ? params.context?.workspaceName ?? ''
+              : '',
+          },
+        },
+        resourceLimits: {
+          maxOldGenerationSizeMb: 32,
+          maxYoungGenerationSizeMb: 8,
+        },
+      });
+
+      const finish = (res: WasmExecutionResult) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        void worker.terminate();
+        resolve(res);
+      };
+
+      const timer = setTimeout(() => {
+        const error = `WASM sandbox terminated after ${timeoutMs}ms timeout (infinite loop / hang protection).`;
+        this.recordSecurityEvent({
+          pluginId: params.pluginId,
+          code: 'TIMEOUT',
+          detail: error,
+        });
+        finish({
+          ok: false,
+          pluginId: params.pluginId,
+          elapsedMs: Date.now() - startedAt,
+          terminatedByTimeout: true,
+          errorCode: 'TIMEOUT',
+          error,
+        });
+      }, timeoutMs);
+
+      worker.on(
+        'message',
+        (msg: {
+          ok: boolean;
+          value?: number;
+          error?: string;
+          errorCode?: WasmExecutionErrorCode;
+          metrics?: number[];
+          transformedValues?: number[];
+        }) => {
+          if (!msg.ok && msg.errorCode === 'PERMISSION_DENIED') {
+            this.recordSecurityEvent({
+              pluginId: params.pluginId,
+              code: 'PERMISSION_DENIED',
+              detail: msg.error ?? 'PERMISSION_DENIED',
+            });
+          }
+          finish({
+            ok: msg.ok,
+            pluginId: params.pluginId,
+            value: msg.value,
+            metrics: msg.metrics,
+            transformedValues: msg.transformedValues,
+            elapsedMs: Date.now() - startedAt,
+            errorCode: msg.ok ? undefined : msg.errorCode ?? 'EXECUTION_ERROR',
+            error: msg.error,
+          });
+        }
+      );
+
+      worker.on('error', (err) => {
+        finish({
+          ok: false,
+          pluginId: params.pluginId,
+          elapsedMs: Date.now() - startedAt,
+          errorCode: 'EXECUTION_ERROR',
+          error: err.message,
+        });
+      });
+
+      worker.on('exit', (code) => {
+        if (!settled) {
+          finish({
+            ok: false,
+            pluginId: params.pluginId,
+            elapsedMs: Date.now() - startedAt,
+            errorCode: 'EXECUTION_ERROR',
+            error: `WASM sandbox worker exited unexpectedly (code ${code}).`,
+          });
+        }
+      });
+    });
   }
 
   public async executeSandboxed(params: {

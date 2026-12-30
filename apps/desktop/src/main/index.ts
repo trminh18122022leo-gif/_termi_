@@ -218,6 +218,7 @@ async function bootstrap(): Promise<void> {
       (settings.terminal.backgroundHostIdleTtlMinutes ?? 30) * 60_000,
     crashRecoveryTtlMs: settings.terminal.crashRecoveryTtlMs ?? 300_000,
     osc52ReadPolicy: settings.terminal.osc52ReadPolicy ?? 'deny',
+    osc7501TrustMode: settings.terminal.osc7501TrustMode ?? 'local-only',
     blockDangerousQueries: settings.terminal.blockDangerousQueries ?? true,
   };
   fallbackPtyService.setPolicy(initialPolicy);

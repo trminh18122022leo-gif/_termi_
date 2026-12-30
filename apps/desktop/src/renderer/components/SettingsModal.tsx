@@ -71,6 +71,7 @@ const SETTINGS_SEARCH_INDEX: Array<{
   { id: 'cliShim', tab: 'security', keywords: 'cmd shim' },
   { id: 'defaultTerm', tab: 'security', keywords: 'windows settings' },
   { id: 'mcpGateway', tab: 'security', keywords: 'mcp agent gateway loopback rbac approval token' },
+  { id: 'osc7501', tab: 'security', keywords: 'osc 7501 agent status notification privacy remote ssh heuristic' },
   { id: 'extensions', tab: 'extensions', keywords: 'plugin wasm pack extension sandbox' },
   { id: 'diagnostics', tab: 'diagnostics', keywords: 'ram cpu telemetry latency' },
 ];
@@ -2613,6 +2614,50 @@ export const SettingsModal: React.FC = () => {
                           {t.mcpGateway.openInAiHubBtn}
                         </button>
                       </div>
+                    </div>
+                  </section>
+
+                  <section className="termi-setting-group" data-testid="settings-osc7501-card">
+                    <h3 className="termi-setting-group-title">{t.cockpit.settingsSectionTitle}</h3>
+                    <div className="termi-setting-row">
+                      <div className="termi-setting-row-text">
+                        <span className="termi-setting-label">{t.cockpit.trustModeLabel}</span>
+                        <span className="termi-setting-desc">{t.cockpit.trustModeDesc}</span>
+                      </div>
+                      <select
+                        className="termi-select"
+                        data-testid="settings-select-osc7501-trust"
+                        value={settings.terminal.osc7501TrustMode ?? 'local-only'}
+                        onChange={(e) =>
+                          void updateSettings({
+                            terminal: {
+                              osc7501TrustMode: e.target.value as 'local-only' | 'allow-remote' | 'off',
+                            },
+                          })
+                        }
+                      >
+                        <option value="local-only">{t.cockpit.trustModes['local-only']}</option>
+                        <option value="allow-remote">{t.cockpit.trustModes['allow-remote']}</option>
+                        <option value="off">{t.cockpit.trustModes.off}</option>
+                      </select>
+                    </div>
+                    <div className="termi-setting-row">
+                      <div className="termi-setting-row-text">
+                        <span className="termi-setting-label">{t.cockpit.privacyLabel}</span>
+                        <span className="termi-setting-desc">{t.cockpit.privacyDesc}</span>
+                      </div>
+                      <Switch.Root
+                        className="termi-switch"
+                        data-testid="settings-switch-agent-privacy"
+                        checked={settings.terminal.aiAgentNotificationPrivacy !== false}
+                        onCheckedChange={(checked) =>
+                          void updateSettings({
+                            terminal: { aiAgentNotificationPrivacy: checked },
+                          })
+                        }
+                      >
+                        <Switch.Thumb className="termi-switch-thumb" />
+                      </Switch.Root>
                     </div>
                   </section>
 

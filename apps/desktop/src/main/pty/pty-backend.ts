@@ -1,5 +1,6 @@
 import type {
   Osc52ReadPolicy,
+  Osc7501TrustMode,
   PtyHostMode,
   PtyHostStatus,
   ShellIntegrationCapability,
@@ -25,6 +26,7 @@ export interface PtyHostPolicyConfig {
   idleTtlMs: number;
   crashRecoveryTtlMs: number;
   osc52ReadPolicy: Osc52ReadPolicy;
+  osc7501TrustMode?: Osc7501TrustMode;
   blockDangerousQueries: boolean;
 }
 

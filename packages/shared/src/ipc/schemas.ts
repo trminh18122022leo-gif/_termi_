@@ -141,6 +141,7 @@ export const TerminalSettingsSchema = z.object({
   kittyKeyboardProtocol: z.boolean().default(true),
   osc52ReadPolicy: z.enum(['deny', 'ask']).default('deny'),
   osc52WritePolicy: z.enum(['focused-only', 'deny']).default('focused-only'),
+  osc7501TrustMode: z.enum(['local-only', 'allow-remote', 'off']).default('local-only'),
   blockDangerousQueries: z.boolean().default(true),
   deepPsReadLineSync: z.boolean().default(false),
   keepPreWarmedInTray: z.boolean().default(false),
@@ -152,6 +153,8 @@ export const TerminalSettingsSchema = z.object({
   defaultTerminalMode: z.enum(['stream', 'blocks']).default('stream'),
   durableSessions: z.boolean().default(true),
   aiAgentNotifications: z.boolean().default(false),
+  aiAgentNotificationPrivacy: z.boolean().default(true),
+  aiAgentNotifyOnError: z.boolean().default(true),
   lineHeight: z.number().min(1.0).max(1.8).default(1.32),
   padding: z.number().int().min(0).max(32).default(8),
   cursorStyle: z.enum(['bar', 'block', 'underline']).default('bar'),
@@ -225,6 +228,7 @@ export const UserSettingsSchema = z.object({
     kittyKeyboardProtocol: true,
     osc52ReadPolicy: 'deny',
     osc52WritePolicy: 'focused-only',
+    osc7501TrustMode: 'local-only',
     blockDangerousQueries: true,
     deepPsReadLineSync: false,
     keepPreWarmedInTray: false,
@@ -235,6 +239,8 @@ export const UserSettingsSchema = z.object({
     defaultTerminalMode: 'stream',
     durableSessions: true,
     aiAgentNotifications: false,
+    aiAgentNotificationPrivacy: true,
+    aiAgentNotifyOnError: true,
     lineHeight: 1.32,
     padding: 8,
     cursorStyle: 'bar',
@@ -546,6 +552,11 @@ export type ProjectWorkspacePreset = z.infer<typeof ProjectWorkspacePresetSchema
 export const AppNotifyRequestSchema = z.object({
   title: z.string().min(1).max(120),
   body: z.string().min(1).max(360),
+  sessionId: z.string().min(1).max(128).optional(),
+  sessionLabel: z.string().max(80).optional(),
+  status: z.enum(['idle', 'running', 'waiting_input', 'done', 'error']).optional(),
+  source: z.enum(['osc7501', 'heuristic']).optional(),
+  detailMessage: z.string().max(240).optional(),
 });
 
 export const PtyReattachRequestSchema = z.object({

@@ -1,4 +1,5 @@
 import type { SshSessionContext } from './resilient-session.js';
+import type { AgentStatusSnapshot } from './osc7501-parser.js';
 
 export type ShellKind =
   | 'pwsh'
@@ -120,6 +121,7 @@ export interface TerminalSessionInfo {
   shellIntegrationActive: boolean;
   progress?: TerminalProgressState;
   sshContext?: SshSessionContext;
+  agentStatus?: AgentStatusSnapshot;
 }
 
 export type PaneNode =

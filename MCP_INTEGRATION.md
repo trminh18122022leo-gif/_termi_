@@ -74,3 +74,60 @@ bearer_token_env_var = "TERMI_MCP_TOKEN"
 
 - Because tokens are regenerated on each start by default (unless OS `safeStorage` persistence is enabled), rotate/update your client config after restarting Termi if persistence is turned off.
 - If an approval dialog is ignored past the configured timeout (default `60s`), the request fails closed (`expired`) and nothing is written to the PTY.
+
+## OSC 7501 Program Status Hooks (Claude Code)
+
+Termi supports the **OSC 7501 (Program Status Protocol)** (`ESC ] 7501 ; key=value[:...] (BEL | ST)`), introduced by Mitchell Hashimoto (Oct 2026), to display live `running` / `waiting_input` / `done` / `error` badges in tabs, the sidebar, and the Multi-Agent Cockpit.
+
+Per official Claude Code hooks documentation (`code.claude.com`), you can wire `PreToolUse`, `Notification`, and `Stop` command hooks in `~/.claude/settings.json` (or project-scoped `.claude/settings.json`) to emit OSC 7501 sequences directly to the terminal TTY:
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "printf '\\033]7501;state=working:app=claude\\007' > /dev/tty 2>/dev/null || true"
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "printf '\\033]7501;state=blocked:kind=permission:app=claude\\007' > /dev/tty 2>/dev/null || true"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "printf '\\033]7501;state=done:app=claude\\007' > /dev/tty 2>/dev/null || true"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+### Verification & Windows Notes
+
+- On **Windows PowerShell**, emit OSC 7501 using `[char]27` and `[char]7`:
+  ```powershell
+  Write-Host -NoNewline "$([char]27)]7501;state=blocked:kind=permission:app=claude$([char]7)"
+  ```
+- Termi defaults to **Local sessions only** (`osc7501TrustMode: "local-only"`), so untrusted remote SSH sessions cannot spoof agent statuses unless you opt in under **Settings → Security**.
+- **Notification privacy mode** (`aiAgentNotificationPrivacy: true`) is ON by default so OS notifications show only generic localized status text and never leak terminal output, commands, or secrets.
+- *Status:* OSC 7501 protocol parsing, trust gating, privacy notifications, and Cockpit UI are verified against real PowerShell sessions under `termi-pty-host.exe`. Automatic injection into `~/.claude/settings.json` is intentionally NOT performed by Termi (`AGENTS.md` §5).
+

@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import {
   IPC_CHANNELS,
+  type AgentStatusSnapshot,
   type CompletionResponse,
   type McpAgentRole,
   type PartialUserSettings,
@@ -139,6 +140,7 @@ export interface PtyMetaPayload {
   isAlternateScreen?: boolean;
   isSecretInput?: boolean;
   shellIntegrationActive?: boolean;
+  agentStatus?: AgentStatusSnapshot | null;
 }
 
 export interface SecurityStatusResponse {
@@ -270,10 +272,19 @@ export interface TermiPreloadApi {
         lowMemoryMode: boolean;
       }) => void
     ): () => void;
-    notify(req: { title: string; body: string }): Promise<{
+    notify(req: {
+      title: string;
+      body: string;
+      sessionId?: string;
+      sessionLabel?: string;
+      status?: AgentStatusSnapshot['status'];
+      source?: AgentStatusSnapshot['source'];
+      detailMessage?: string;
+    }): Promise<{
       ok: boolean;
       shown: boolean;
       suppressedReason?: string;
+      payload?: { title: string; body: string };
     }>;
     resolveQuitPolicy(choice: QuitPolicyChoice): Promise<{ ok: boolean }>;
     quitCompletely(): Promise<{ ok: boolean }>;

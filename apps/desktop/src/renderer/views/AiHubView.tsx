@@ -1,10 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Bell,
   Bot,
   Copy,
   CornerDownLeft,
-  GitCompare,
   Plug,
   Puzzle,
   RefreshCw,
@@ -27,14 +25,11 @@ import type {
 import { useTermiStore } from '../store/useTermiStore.js';
 import { ExtensionsManagerPanel } from '../components/ExtensionsManagerPanel.js';
 import { McpGatewayPanel } from '../components/McpGatewayPanel.js';
+import { MultiAgentCockpitPanel } from '../components/MultiAgentCockpitPanel.js';
 
 export const AiHubView: React.FC = () => {
   const activeSession = useTermiStore((s) => s.getActiveSession());
-  const agentSessions = useTermiStore((s) => s.agentSessions);
-  const settings = useTermiStore((s) => s.settings);
-  const updateSettings = useTermiStore((s) => s.updateSettings);
   const launchAgentInTab = useTermiStore((s) => s.launchAgentInTab);
-  const focusSessionPane = useTermiStore((s) => s.focusSessionPane);
   const insertCommandIntoTerminal = useTermiStore((s) => s.insertCommandIntoTerminal);
   const setActiveView = useTermiStore((s) => s.setActiveView);
   const pendingMcpApprovals = useTermiStore(
@@ -144,68 +139,14 @@ export const AiHubView: React.FC = () => {
 
       {subTab === 'agents' && (
         <div className="termi-detail-stack">
-          <div className="termi-info-card" data-testid="ai-cockpit-strip">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-              <strong style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <Bot size={14} /> Multi-Agent Cockpit ({Object.keys(agentSessions).length} active)
-              </strong>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11.5 }}>
-                  <input
-                    type="checkbox"
-                    checked={Boolean(settings.terminal.aiAgentNotifications)}
-                    onChange={(e) =>
-                      void updateSettings({ terminal: { aiAgentNotifications: e.target.checked } })
-                    }
-                  />
-                  <Bell size={11} /> Desktop toast alerts (opt-in)
-                </label>
-                <button
-                  type="button"
-                  className="termi-btn-secondary"
-                  data-testid="btn-toggle-ai-git-diff"
-                  onClick={() => {
-                    const next = !diffOpen;
-                    setDiffOpen(next);
-                    if (next) void loadGitDiff();
-                  }}
-                >
-                  <GitCompare size={12} /> {diffOpen ? 'Hide Diff Drawer' : 'Review Git Diff'}
-                </button>
-              </div>
-            </div>
-            {Object.values(agentSessions).length === 0 ? (
-              <div className="termi-muted-sm">
-                Launch Claude Code, Codex CLI, Gemini CLI, OpenCode, or AutoTask below to track parallel states (Running, Waiting for Approval, Completed, Error).
-              </div>
-            ) : (
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                {Object.values(agentSessions).map((as) => (
-                  <button
-                    key={as.sessionId}
-                    type="button"
-                    className="termi-btn-secondary"
-                    onClick={() => focusSessionPane(as.sessionId)}
-                  >
-                    <span>{as.agentName}</span>
-                    <span
-                      className={`termi-badge ${
-                        as.state === 'waiting-approval'
-                          ? 'is-warning'
-                          : as.state === 'error'
-                            ? 'is-error'
-                            : as.state === 'completed'
-                              ? 'is-success'
-                              : ''
-                      }`}
-                    >
-                      {as.state}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          <MultiAgentCockpitPanel
+            diffOpen={diffOpen}
+            onToggleDiff={() => {
+              const next = !diffOpen;
+              setDiffOpen(next);
+              if (next) void loadGitDiff();
+            }}
+          />
 
           {diffOpen && (
             <div className="termi-info-card" data-testid="ai-git-diff-drawer">

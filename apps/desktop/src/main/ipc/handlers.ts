@@ -7,6 +7,7 @@ import {
   AmbientMediaReadSchema,
   AppNotifyRequestSchema,
   BackgroundImageReadSchema,
+  buildAgentNotificationPayload,
   DynamicSpecIndexRequestSchema,
   evaluateUpdateIntegrityPolicy,
   ExportBufferSchema,
@@ -32,6 +33,7 @@ import {
   PtyWriteRequestSchema,
   QuitPolicyChoiceSchema,
   RawSettingsJsonSaveSchema,
+  redactMcpSecrets,
   SignedSpecBundleSyncSchema,
   ThemeIdRequestSchema,
   ThemeImportRequestSchema,
@@ -282,6 +284,7 @@ export function registerIpcHandlers(deps: {
       idleTtlMs: s.backgroundHostIdleTtlMs ?? (s.backgroundHostIdleTtlMinutes ?? 30) * 60_000,
       crashRecoveryTtlMs: s.crashRecoveryTtlMs ?? 300_000,
       osc52ReadPolicy: s.osc52ReadPolicy ?? 'deny',
+      osc7501TrustMode: s.osc7501TrustMode ?? 'local-only',
       blockDangerousQueries: s.blockDangerousQueries ?? true,
     });
   };
@@ -304,21 +307,48 @@ export function registerIpcHandlers(deps: {
   handle(IPC_CHANNELS.APP_NOTIFY, (_event, rawArg) => {
     const req = AppNotifyRequestSchema.parse(rawArg);
     const settings = deps.settingsStore.getSettings();
+    const privacyMode = settings.terminal.aiAgentNotificationPrivacy !== false;
+    const locale = settings.locale === 'vi' ? 'vi' : 'en';
+
+    // Server-side privacy enforcement: never leak terminal output/secrets when privacyMode is enabled
+    const finalPayload = req.status
+      ? buildAgentNotificationPayload({
+          sessionId: req.sessionId ?? 'unknown',
+          sessionLabel: req.sessionLabel ?? req.title.replace(/^Termi\s*·\s*/i, ''),
+          status: req.status,
+          source: req.source ?? 'heuristic',
+          detailMessage: privacyMode ? undefined : req.detailMessage ?? req.body,
+          locale,
+          privacyMode,
+        })
+      : {
+          title: redactMcpSecrets(req.title),
+          body: privacyMode
+            ? locale === 'vi'
+              ? 'Có cập nhật trạng thái phiên terminal.'
+              : 'Terminal session status updated.'
+            : redactMcpSecrets(req.body),
+        };
+
     if (!settings.terminal.aiAgentNotifications) {
-      return { ok: true, shown: false, suppressedReason: 'disabled-by-setting' };
+      return { ok: true, shown: false, suppressedReason: 'disabled-by-setting', payload: finalPayload };
     }
     if (process.env.TERMI_USER_DATA_DIR || process.env.TERMI_HEADLESS === '1') {
-      return { ok: true, shown: false, suppressedReason: 'headless-test' };
+      return { ok: true, shown: false, suppressedReason: 'headless-test', payload: finalPayload };
     }
     try {
       if (Notification.isSupported()) {
-        const n = new Notification({ title: req.title, body: req.body, silent: false });
+        const n = new Notification({
+          title: finalPayload.title,
+          body: finalPayload.body,
+          silent: false,
+        });
         n.show();
-        return { ok: true, shown: true };
+        return { ok: true, shown: true, payload: finalPayload };
       }
-      return { ok: true, shown: false, suppressedReason: 'unsupported' };
+      return { ok: true, shown: false, suppressedReason: 'unsupported', payload: finalPayload };
     } catch {
-      return { ok: false, shown: false, suppressedReason: 'error' };
+      return { ok: false, shown: false, suppressedReason: 'error', payload: finalPayload };
     }
   });
 

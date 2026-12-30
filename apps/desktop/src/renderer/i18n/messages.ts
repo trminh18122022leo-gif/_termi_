@@ -153,6 +153,7 @@ export interface UiMessages {
       cliShim: string;
       defaultTerm: string;
       mcpGateway: string;
+      osc7501: string;
       extensions: string;
       diagnostics: string;
     };
@@ -644,6 +645,45 @@ export interface UiMessages {
       expired: string;
     };
   };
+  cockpit: {
+    title: string;
+    subtitle: string;
+    emptyState: string;
+    groupByProject: string;
+    projectLabel: string;
+    ungroupedLabel: string;
+    focusSession: string;
+    notifyLabel: string;
+    privacyLabel: string;
+    privacyDesc: string;
+    notifyOnErrorLabel: string;
+    trustModeLabel: string;
+    trustModeDesc: string;
+    trustModes: {
+      'local-only': string;
+      'allow-remote': string;
+      off: string;
+    };
+    reviewGitDiff: string;
+    hideDiffDrawer: string;
+    statuses: {
+      idle: string;
+      running: string;
+      waiting_input: string;
+      done: string;
+      error: string;
+    };
+    sources: {
+      osc7501: string;
+      heuristic: string;
+    };
+    blockKinds: {
+      permission: string;
+      question: string;
+      auth: string;
+    };
+    settingsSectionTitle: string;
+  };
 }
 
 export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
@@ -803,6 +843,7 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
         cliShim: 'CLI Launcher (`termi` in User PATH)',
         defaultTerm: 'Default Terminal Policy (MSIX / ITerminalHandoff)',
         mcpGateway: 'Local MCP Agent Gateway (Loopback RBAC)',
+        osc7501: 'OSC 7501 Agent Status & Notification Privacy',
         extensions: 'Packs & WASM Sandbox Plugins',
         diagnostics: 'Process Memory, ConPTY & PID Diagnostics',
       },
@@ -1352,6 +1393,49 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
         expired: 'Expired',
       },
     },
+    cockpit: {
+      title: 'Multi-Agent Cockpit',
+      subtitle:
+        'Live OSC 7501 Program Status Protocol telemetry plus explicitly labeled heuristic fallback, grouped by workspace/project.',
+      emptyState:
+        'Emit OSC 7501 status updates or launch Claude Code / Codex CLI / Gemini CLI below to monitor parallel sessions.',
+      groupByProject: 'Group by project',
+      projectLabel: 'Project',
+      ungroupedLabel: 'All Sessions',
+      focusSession: 'Focus',
+      notifyLabel: 'Desktop alerts (opt-in)',
+      privacyLabel: 'Notification privacy mode',
+      privacyDesc:
+        'When enabled (default), OS notifications show only generic status labels and never include terminal output, commands, or secrets.',
+      notifyOnErrorLabel: 'Notify on errors',
+      trustModeLabel: 'OSC 7501 trust policy',
+      trustModeDesc:
+        'Controls which terminal sessions may emit OSC 7501 agent status metadata. Remote SSH sessions are blocked by default.',
+      trustModes: {
+        'local-only': 'Local sessions only (default)',
+        'allow-remote': 'Allow remote SSH sessions',
+        off: 'Disabled (ignore OSC 7501)',
+      },
+      reviewGitDiff: 'Review Git Diff',
+      hideDiffDrawer: 'Hide Diff Drawer',
+      statuses: {
+        idle: 'Idle',
+        running: 'Running',
+        waiting_input: 'Waiting',
+        done: 'Done',
+        error: 'Error',
+      },
+      sources: {
+        osc7501: 'OSC 7501',
+        heuristic: 'Heuristic',
+      },
+      blockKinds: {
+        permission: 'Permission',
+        question: 'Question',
+        auth: 'Auth',
+      },
+      settingsSectionTitle: 'Agent Status (OSC 7501) & Notification Privacy',
+    },
   },
   vi: {
     nav: {
@@ -1509,6 +1593,7 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
         cliShim: 'Trình khởi chạy CLI (`termi` trong User PATH)',
         defaultTerm: 'Chính sách Terminal mặc định (MSIX / ITerminalHandoff)',
         mcpGateway: 'Cổng Agent MCP cục bộ (Loopback RBAC)',
+        osc7501: 'Trạng thái Agent OSC 7501 & Quyền riêng tư thông báo',
         extensions: 'Gói mở rộng & Plugin Sandbox WASM',
         diagnostics: 'Chẩn đoán RAM tiến trình, ConPTY & PID',
       },
@@ -2059,6 +2144,49 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
         rejected: 'Đã bác bỏ',
         expired: 'Hết hạn',
       },
+    },
+    cockpit: {
+      title: 'Bảng điều phối đa Agent',
+      subtitle:
+        'Trạng thái thời gian thực theo giao thức OSC 7501 kèm chế độ suy đoán được gắn nhãn rõ ràng, gom nhóm theo dự án/thư mục.',
+      emptyState:
+        'Phát tín hiệu OSC 7501 hoặc khởi chạy Claude Code / Codex CLI / Gemini CLI bên dưới để theo dõi song song nhiều phiên.',
+      groupByProject: 'Gom theo dự án',
+      projectLabel: 'Dự án',
+      ungroupedLabel: 'Tất cả phiên',
+      focusSession: 'Chuyển tới',
+      notifyLabel: 'Thông báo hệ điều hành (tùy chọn)',
+      privacyLabel: 'Chế độ riêng tư thông báo',
+      privacyDesc:
+        'Khi bật (mặc định), thông báo hệ điều hành chỉ hiển thị nhãn trạng thái chung, tuyệt đối không lộ đầu ra terminal, lệnh đang chạy hay bí mật.',
+      notifyOnErrorLabel: 'Báo khi lỗi',
+      trustModeLabel: 'Chính sách tin cậy OSC 7501',
+      trustModeDesc:
+        'Giới hạn phiên nào được phép gửi trạng thái agent qua OSC 7501. Phiên SSH/từ xa bị chặn mặc định.',
+      trustModes: {
+        'local-only': 'Chỉ phiên cục bộ (mặc định)',
+        'allow-remote': 'Cho phép phiên SSH từ xa',
+        off: 'Tắt (bỏ qua OSC 7501)',
+      },
+      reviewGitDiff: 'Xem Git Diff',
+      hideDiffDrawer: 'Ẩn khung Diff',
+      statuses: {
+        idle: 'Đang chờ',
+        running: 'Đang chạy',
+        waiting_input: 'Chờ nhập',
+        done: 'Hoàn tất',
+        error: 'Lỗi',
+      },
+      sources: {
+        osc7501: 'Tín hiệu OSC 7501',
+        heuristic: 'Suy đoán',
+      },
+      blockKinds: {
+        permission: 'Cấp quyền',
+        question: 'Câu hỏi',
+        auth: 'Xác thực',
+      },
+      settingsSectionTitle: 'Trạng thái Agent (OSC 7501) & Riêng tư thông báo',
     },
   },
 };

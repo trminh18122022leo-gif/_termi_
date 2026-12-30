@@ -4,9 +4,13 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import * as pty from 'node-pty';
 import {
+  isRemoteTransportCommand,
+  Osc7501StreamParser,
   OscIntegrationParser,
   TerminalOutputShield,
+  type AgentStatusSnapshot,
   type Osc52ReadPolicy,
+  type Osc7501TrustMode,
   type PtyHostMode,
   type PtyHostStatus,
   type ShellIntegrationCapability,
@@ -51,6 +55,7 @@ export interface PtyMetaEvent {
   isAlternateScreen?: boolean;
   isSecretInput?: boolean;
   shellIntegrationActive?: boolean;
+  agentStatus?: AgentStatusSnapshot | null;
 }
 
 export interface PtyServiceCallbacks {
@@ -74,6 +79,7 @@ interface ManagedSession {
   info: TerminalSessionInfo;
   process: pty.IPty;
   parser: OscIntegrationParser;
+  osc7501: Osc7501StreamParser;
   liveShield: TerminalOutputShield;
   queue: Buffer[];
   queuedBytes: number;
@@ -203,6 +209,7 @@ export class PtyService implements PtyBackend {
   private conptyVersion: string | null = null;
   private conptyFallbackReason: string | null = null;
   private osc52ReadPolicy: Osc52ReadPolicy = 'deny';
+  private osc7501TrustMode: Osc7501TrustMode = 'local-only';
   private blockDangerousQueries = true;
   private ptyHostFallbackReason: string | null = null;
 
@@ -217,6 +224,7 @@ export class PtyService implements PtyBackend {
 
   public setPolicy(policy: PtyHostPolicyConfig): void {
     this.osc52ReadPolicy = policy.osc52ReadPolicy;
+    this.osc7501TrustMode = policy.osc7501TrustMode ?? 'local-only';
     this.blockDangerousQueries = policy.blockDangerousQueries;
   }
 
@@ -343,6 +351,7 @@ export class PtyService implements PtyBackend {
       info,
       process: ptyProc,
       parser: new OscIntegrationParser(),
+      osc7501: new Osc7501StreamParser(),
       liveShield: new TerminalOutputShield(),
       queue: [],
       queuedBytes: 0,
@@ -390,10 +399,36 @@ export class PtyService implements PtyBackend {
         blockDangerousQueries: this.blockDangerousQueries,
       }
     );
-    const chunkBuf = Buffer.from(
+    const rawBuf = Buffer.from(
       filteredUint8.buffer,
       filteredUint8.byteOffset,
       filteredUint8.byteLength
+    );
+    if (rawBuf.byteLength === 0) return;
+
+    const isTrustedOsc7501 =
+      this.osc7501TrustMode === 'allow-remote'
+        ? true
+        : this.osc7501TrustMode === 'off'
+          ? false
+          : !managed.info.sshContext && !isRemoteTransportCommand(managed.activeCommandLine);
+
+    const osc7501Res = managed.osc7501.feedBytes(
+      new Uint8Array(rawBuf.buffer, rawBuf.byteOffset, rawBuf.byteLength),
+      { trusted: isTrustedOsc7501, isReplay: false }
+    );
+    if (osc7501Res.changed) {
+      managed.info.agentStatus = osc7501Res.snapshot ?? undefined;
+      this.callbacks.onMeta({
+        sessionId: managed.info.sessionId,
+        agentStatus: osc7501Res.snapshot,
+      });
+    }
+
+    const chunkBuf = Buffer.from(
+      osc7501Res.cleanedBytes.buffer,
+      osc7501Res.cleanedBytes.byteOffset,
+      osc7501Res.cleanedBytes.byteLength
     );
     if (chunkBuf.byteLength === 0) return;
 
@@ -445,6 +480,13 @@ export class PtyService implements PtyBackend {
       }
       if (metaEvent.osc133Marker) {
         update.osc133Marker = metaEvent.osc133Marker;
+        if (metaEvent.osc133Marker === 'A') {
+          const resetRes = managed.osc7501.onPromptReset();
+          if (resetRes.changed) {
+            managed.info.agentStatus = resetRes.snapshot ?? undefined;
+            update.agentStatus = resetRes.snapshot;
+          }
+        }
         if (metaEvent.osc133Marker === 'C' && managed.activeCommandStartedAt === null) {
           managed.activeCommandStartedAt = Date.now();
         }

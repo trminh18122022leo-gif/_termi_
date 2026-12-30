@@ -12,6 +12,8 @@ import {
   encodeTph1Json,
   encodeTph1Resize,
   encodeTph1Write,
+  isRemoteTransportCommand,
+  Osc7501StreamParser,
   OscIntegrationParser,
   TerminalOutputShield,
   TPH1_MSG,
@@ -50,6 +52,7 @@ interface HostMetaFile {
 interface HostSessionRecord {
   info: TerminalSessionInfo;
   parser: OscIntegrationParser;
+  osc7501: Osc7501StreamParser;
   liveShield: TerminalOutputShield;
   activeCommandLine: string;
   activeCommandStartedAt: number | null;
@@ -661,6 +664,16 @@ export class PtyHostClient implements PtyBackend {
     }
   }
 
+  private isSessionTrustedForOsc7501(rec: HostSessionRecord): boolean {
+    const mode = this.policy.osc7501TrustMode ?? 'local-only';
+    if (mode === 'off') return false;
+    if (mode === 'allow-remote') return true;
+    // local-only (default): block untrusted SSH/remote sessions & remote transport commands
+    if (rec.info.sshContext) return false;
+    if (isRemoteTransportCommand(rec.activeCommandLine)) return false;
+    return true;
+  }
+
   private handleDataOut(sessionId: string, seq: bigint, rawBytes: Uint8Array): void {
     const rec = this.sessions.get(sessionId);
     if (!rec) return;
@@ -677,13 +690,32 @@ export class PtyHostClient implements PtyBackend {
       return;
     }
 
-    this.totalBytesStreamed += filtered.byteLength;
-    const text = Buffer.from(filtered.buffer, filtered.byteOffset, filtered.byteLength).toString('utf8');
+    // Extract & strip OSC 7501 Program Status Protocol metadata safely (preserves split UTF-8 & fast-path)
+    const osc7501Res = rec.osc7501.feedBytes(filtered, {
+      trusted: this.isSessionTrustedForOsc7501(rec),
+      isReplay: false,
+    });
+    if (osc7501Res.changed) {
+      rec.info.agentStatus = osc7501Res.snapshot ?? undefined;
+      this.callbacks.onMeta({
+        sessionId,
+        agentStatus: osc7501Res.snapshot,
+      });
+    }
+
+    const emitBytes = osc7501Res.cleanedBytes;
+    if (emitBytes.byteLength === 0) {
+      this.acknowledgeData(sessionId, rawBytes.byteLength);
+      return;
+    }
+
+    this.totalBytesStreamed += emitBytes.byteLength;
+    const text = Buffer.from(emitBytes.buffer, emitBytes.byteOffset, emitBytes.byteLength).toString('utf8');
     this.processOscMeta(rec, text, false);
 
     // Emit raw Uint8Array slice (copy only if pooled buffer) to Electron IPC
-    const safeSlice = new Uint8Array(filtered.byteLength);
-    safeSlice.set(filtered);
+    const safeSlice = new Uint8Array(emitBytes.byteLength);
+    safeSlice.set(emitBytes);
     this.callbacks.onData({
       sessionId,
       data: safeSlice,
@@ -733,6 +765,13 @@ export class PtyHostClient implements PtyBackend {
     }
     if (metaEvent.osc133Marker) {
       update.osc133Marker = metaEvent.osc133Marker;
+      if (metaEvent.osc133Marker === 'A' && !isReplay) {
+        const resetRes = rec.osc7501.onPromptReset();
+        if (resetRes.changed) {
+          rec.info.agentStatus = resetRes.snapshot ?? undefined;
+          update.agentStatus = resetRes.snapshot;
+        }
+      }
       if (metaEvent.osc133Marker === 'D' && rec.activeCommandLine && !rec.info.isSecretInput && !isReplay) {
         const durationMs =
           rec.activeCommandStartedAt !== null ? Math.max(0, Date.now() - rec.activeCommandStartedAt) : 0;
@@ -781,12 +820,17 @@ export class PtyHostClient implements PtyBackend {
   private ensureSessionRecord(info: TerminalSessionInfo): HostSessionRecord {
     const existing = this.sessions.get(info.sessionId);
     if (existing) {
-      existing.info = info;
+      // Preserve live parsed OSC 7501 metadata when LIST/ATTACH metadata arrives from host
+      const preservedAgentStatus = existing.info.agentStatus ?? info.agentStatus;
+      existing.info = preservedAgentStatus
+        ? { ...info, agentStatus: preservedAgentStatus }
+        : info;
       return existing;
     }
     const rec: HostSessionRecord = {
       info,
       parser: new OscIntegrationParser(),
+      osc7501: new Osc7501StreamParser(),
       liveShield: new TerminalOutputShield(),
       activeCommandLine: '',
       activeCommandStartedAt: null,

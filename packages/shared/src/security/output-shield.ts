@@ -77,6 +77,7 @@ function shouldDropOsc(body: string, opts: OutputShieldOptions): boolean {
   }
 
   if (opts.isReplay) {
+    if (code === '7501') return true; // Never re-emit stale OSC 7501 agent status on replay
     if (code === '9' && rest.startsWith('4;')) return true; // Stale download progress bar
     if ((code === '10' || code === '11' || code === '12') && rest === '?') return true; // Color queries
   }

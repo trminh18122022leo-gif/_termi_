@@ -10,6 +10,10 @@ import {
   type DualSftpStateSnapshot,
   type EffectiveHostConfig,
   type Fido2Algorithm,
+  type GitSyncCommitEntry,
+  type GitSyncConflictResolution,
+  type GitSyncRemoteCheckResult,
+  type GitSyncStatusSnapshot,
   type HostImportPreview,
   type ImportFormatKind,
   type KeychainAuthType,
@@ -25,6 +29,7 @@ import {
   type QuitPolicyChoice,
   type RemoteConflictReason,
   type RemoteEditSessionView,
+  type SecretStorageMode,
   type SessionLogBookmark,
   type SessionLogMetadata,
   type SessionLogRetentionConfig,
@@ -47,6 +52,9 @@ import {
   type UpdaterStateSnapshot,
   type UserSettings,
   type WindowsFido2Capability,
+  type ZeroSecretProviderId,
+  type ZeroSecretProviderStatus,
+  type ZeroSecretResolveSummary,
 } from '@termi/shared';
 import type { KeyboardConventions, WindowBehaviorConfig, DefaultTerminalPolicyInfo } from '@termi/platform';
 import type {
@@ -62,6 +70,7 @@ import type {
   ExecutionResult,
   FavoriteCommand,
   GitRepositoryOverview,
+  GitSyncRunResult,
   GpgOverview,
   InstalledCommunityPack,
   ListeningPortEntry,
@@ -802,6 +811,10 @@ export interface TermiPreloadApi {
       fido2Algorithm?: Fido2Algorithm;
       fido2Resident?: boolean;
       fido2VerifyRequired?: boolean;
+      secretStorageMode?: SecretStorageMode;
+      secretProvider?: ZeroSecretProviderId;
+      secretReference?: string;
+      keepassDbPath?: string;
       notes?: string;
       password?: string;
       passphrase?: string;
@@ -1031,6 +1044,43 @@ export interface TermiPreloadApi {
     removeBookmark(bookmarkId: string): Promise<{ ok: boolean; state: SessionLogStateSnapshot }>;
     clear(hostId?: string): Promise<{ deletedLogCount: number; freedBytes: number; state: SessionLogStateSnapshot }>;
     enforceRetention(): Promise<{ deletedLogCount: number; freedBytes: number; state: SessionLogStateSnapshot }>;
+  };
+  zeroSecret: {
+    getStatus(): Promise<{ globalMode: boolean; providers: ZeroSecretProviderStatus[] }>;
+    setGlobalMode(enabled: boolean): Promise<{ ok: boolean; globalMode: boolean; state: ConnectionVaultState }>;
+    probeProviders(): Promise<ZeroSecretProviderStatus[]>;
+    testReference(req: {
+      reference: string;
+      keepassDbPath?: string;
+      keepassMasterPassword?: string;
+      keepassKeyFilePath?: string;
+      bwSessionKey?: string;
+    }): Promise<ZeroSecretResolveSummary>;
+  };
+  gitSync: {
+    getStatus(): Promise<GitSyncStatusSnapshot>;
+    updateConfig(patch: {
+      enabled?: boolean;
+      remoteUrl?: string;
+      branch?: string;
+      syncSettings?: boolean;
+    }): Promise<{ ok: boolean; error?: string; state: GitSyncStatusSnapshot }>;
+    checkRemote(remoteUrl?: string): Promise<GitSyncRemoteCheckResult>;
+    sync(req: {
+      passphrase: string;
+      confirmFirstPush?: boolean;
+      confirmPublicRepo?: boolean;
+    }): Promise<GitSyncRunResult & { vaultState: ConnectionVaultState; pfState: PortForwardStateSnapshot }>;
+    resolveConflict(req: {
+      entityPath: string;
+      resolution: GitSyncConflictResolution;
+      passphrase: string;
+    }): Promise<GitSyncRunResult & { vaultState: ConnectionVaultState; pfState: PortForwardStateSnapshot }>;
+    listHistory(limit?: number): Promise<GitSyncCommitEntry[]>;
+    restoreCommit(req: {
+      commitHash: string;
+      passphrase: string;
+    }): Promise<GitSyncRunResult & { vaultState: ConnectionVaultState; pfState: PortForwardStateSnapshot }>;
   };
 }
 
@@ -1323,6 +1373,21 @@ const api: TermiPreloadApi = {
     removeBookmark: (bookmarkId) => ipcRenderer.invoke(IPC_CHANNELS.LOG_REMOVE_BOOKMARK, { bookmarkId }),
     clear: (hostId) => ipcRenderer.invoke(IPC_CHANNELS.LOG_CLEAR, { hostId }),
     enforceRetention: () => ipcRenderer.invoke(IPC_CHANNELS.LOG_ENFORCE_RETENTION),
+  },
+  zeroSecret: {
+    getStatus: () => ipcRenderer.invoke(IPC_CHANNELS.ZERO_SECRET_GET_STATUS),
+    setGlobalMode: (enabled) => ipcRenderer.invoke(IPC_CHANNELS.ZERO_SECRET_SET_GLOBAL_MODE, { enabled }),
+    probeProviders: () => ipcRenderer.invoke(IPC_CHANNELS.ZERO_SECRET_PROBE_PROVIDERS),
+    testReference: (req) => ipcRenderer.invoke(IPC_CHANNELS.ZERO_SECRET_TEST_REFERENCE, req),
+  },
+  gitSync: {
+    getStatus: () => ipcRenderer.invoke(IPC_CHANNELS.GIT_SYNC_GET_STATUS),
+    updateConfig: (patch) => ipcRenderer.invoke(IPC_CHANNELS.GIT_SYNC_UPDATE_CONFIG, patch),
+    checkRemote: (remoteUrl) => ipcRenderer.invoke(IPC_CHANNELS.GIT_SYNC_CHECK_REMOTE, { remoteUrl }),
+    sync: (req) => ipcRenderer.invoke(IPC_CHANNELS.GIT_SYNC_RUN, req),
+    resolveConflict: (req) => ipcRenderer.invoke(IPC_CHANNELS.GIT_SYNC_RESOLVE_CONFLICT, req),
+    listHistory: (limit) => ipcRenderer.invoke(IPC_CHANNELS.GIT_SYNC_LIST_HISTORY, { limit }),
+    restoreCommit: (req) => ipcRenderer.invoke(IPC_CHANNELS.GIT_SYNC_RESTORE_COMMIT, req),
   },
 };
 

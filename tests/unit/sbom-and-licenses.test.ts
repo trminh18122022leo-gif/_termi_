@@ -131,7 +131,7 @@ describe('SBOM diff & license/notice CI gate', () => {
     expect(parsed.notices.errors.join('\n')).toContain('node-sixel');
   });
 
-  it('handles CRLF-formatted pnpm-lock.yaml identically to LF (475 components)', () => {
+  it('handles CRLF-formatted pnpm-lock.yaml identically to LF (476 components)', () => {
     const rawLock = fs.readFileSync(lockfilePath, 'utf8');
     const lfText = rawLock.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
     const crlfText = lfText.replace(/\n/g, '\r\n');
@@ -154,13 +154,13 @@ describe('SBOM diff & license/notice CI gate', () => {
     expect(genRes.status, `${genRes.stdout}\n${genRes.stderr}`).toBe(0);
 
     const crlfSbom = JSON.parse(fs.readFileSync(crlfSbomPath, 'utf8'));
-    expect(crlfSbom.components.length).toBe(475);
+    expect(crlfSbom.components.length).toBe(476);
 
     const verifyRes = runVerifier(crlfSbomPath, realBaselinePath, realNoticesPath);
     expect(verifyRes.status, `${verifyRes.stdout}\n${verifyRes.stderr}`).toBe(0);
     const parsed = JSON.parse(verifyRes.stdout);
     expect(parsed.ok).toBe(true);
-    expect(parsed.diff.currentCount).toBe(475);
+    expect(parsed.diff.currentCount).toBe(476);
     expect(parsed.diff.added).toEqual([]);
     expect(parsed.diff.removed).toEqual([]);
     expect(parsed.diff.changed).toEqual([]);

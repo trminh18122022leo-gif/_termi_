@@ -24,7 +24,7 @@ import { registerIpcHandlers, type StartupTimings } from './ipc/handlers.js';
 import { registerEcosystemIpcHandlers } from './ipc/ecosystem-handlers.js';
 import { registerConnectionsIpcHandlers } from './ipc/connections-handlers.js';
 import { UpdateService } from './updater/update-service.js';
-import type { UpdateDistributionChannel } from '@termi/shared';
+import type { PartialUserSettings, UpdateDistributionChannel } from '@termi/shared';
 import {
   detectProcessElevatedSync,
   updateWindowsJumpList,
@@ -544,6 +544,23 @@ async function bootstrap(): Promise<void> {
   });
   ecosystem.dualSftp.setOnStateChanged((snapshot) => {
     windowManager?.broadcast(IPC_CHANNELS.EVT_SFTP_DUAL_STATE, snapshot);
+  });
+  ecosystem.gitSync.setSettingsAdapter({
+    getSyncableSettings: () => {
+      const s = settingsStore!.getSettings();
+      return {
+        locale: s.locale,
+        themeId: s.themeId,
+        appearanceMode: s.appearanceMode,
+        terminal: s.terminal,
+        ambient: s.ambient,
+        intellisense: s.intellisense,
+        keybindings: s.keybindings,
+      };
+    },
+    applySyncableSettings: (patch) => {
+      settingsStore!.updateSettings(patch as PartialUserSettings);
+    },
   });
 
   registerEcosystemIpcHandlers({

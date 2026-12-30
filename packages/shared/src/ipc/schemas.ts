@@ -747,6 +747,17 @@ export const IPC_CHANNELS = {
   LOG_REMOVE_BOOKMARK: 'termi:log:removeBookmark',
   LOG_CLEAR: 'termi:log:clear',
   LOG_ENFORCE_RETENTION: 'termi:log:enforceRetention',
+  ZERO_SECRET_GET_STATUS: 'termi:zeroSecret:getStatus',
+  ZERO_SECRET_SET_GLOBAL_MODE: 'termi:zeroSecret:setGlobalMode',
+  ZERO_SECRET_PROBE_PROVIDERS: 'termi:zeroSecret:probeProviders',
+  ZERO_SECRET_TEST_REFERENCE: 'termi:zeroSecret:testReference',
+  GIT_SYNC_GET_STATUS: 'termi:gitSync:getStatus',
+  GIT_SYNC_UPDATE_CONFIG: 'termi:gitSync:updateConfig',
+  GIT_SYNC_CHECK_REMOTE: 'termi:gitSync:checkRemote',
+  GIT_SYNC_RUN: 'termi:gitSync:run',
+  GIT_SYNC_RESOLVE_CONFLICT: 'termi:gitSync:resolveConflict',
+  GIT_SYNC_LIST_HISTORY: 'termi:gitSync:listHistory',
+  GIT_SYNC_RESTORE_COMMIT: 'termi:gitSync:restoreCommit',
   SETTINGS_GET: 'termi:settings:get',
   SETTINGS_UPDATE: 'termi:settings:update',
   SETTINGS_RESET: 'termi:settings:reset',
@@ -845,6 +856,10 @@ export const ConnUpsertIdentitySchema = z.object({
   fido2Algorithm: z.enum(['ed25519-sk', 'ecdsa-sk']).optional(),
   fido2Resident: z.boolean().optional(),
   fido2VerifyRequired: z.boolean().optional(),
+  secretStorageMode: z.enum(['safe-storage', 'zero-secret']).optional(),
+  secretProvider: z.enum(['onepassword', 'bitwarden', 'keepassxc', 'wincred']).optional(),
+  secretReference: z.string().max(512).optional(),
+  keepassDbPath: z.string().max(512).optional(),
   notes: z.string().max(300).optional(),
   // Optional write-only secrets (encrypted via safeStorage fail-closed; never returned)
   password: z.string().max(2048).optional(),
@@ -1066,4 +1081,50 @@ export const SftpDualEditUploadSchema = z.object({
 
 export const SftpDualEditIdSchema = z.object({
   editId: z.string().min(1).max(128),
+});
+
+// --- Zero-Secret External Providers IPC schemas ---
+export const ZeroSecretSetGlobalModeSchema = z.object({
+  enabled: z.boolean(),
+});
+
+export const ZeroSecretTestReferenceSchema = z.object({
+  reference: z.string().min(1).max(512),
+  keepassDbPath: z.string().max(512).optional(),
+  keepassMasterPassword: z.string().max(1024).optional(),
+  keepassKeyFilePath: z.string().max(512).optional(),
+  bwSessionKey: z.string().max(1024).optional(),
+});
+
+// --- Encrypted Private Git Sync IPC schemas ---
+export const GitSyncUpdateConfigSchema = z.object({
+  enabled: z.boolean().optional(),
+  remoteUrl: z.string().max(512).optional(),
+  branch: z.string().max(64).optional(),
+  syncSettings: z.boolean().optional(),
+});
+
+export const GitSyncCheckRemoteSchema = z.object({
+  remoteUrl: z.string().max(512).optional(),
+});
+
+export const GitSyncRunSchema = z.object({
+  passphrase: z.string().min(1).max(1024),
+  confirmFirstPush: z.boolean().optional(),
+  confirmPublicRepo: z.boolean().optional(),
+});
+
+export const GitSyncResolveConflictSchema = z.object({
+  entityPath: z.string().min(1).max(260),
+  resolution: z.enum(['keep-local', 'keep-remote', 'keep-both']),
+  passphrase: z.string().min(1).max(1024),
+});
+
+export const GitSyncListHistorySchema = z.object({
+  limit: z.number().int().min(1).max(100).optional(),
+});
+
+export const GitSyncRestoreCommitSchema = z.object({
+  commitHash: z.string().min(7).max(40),
+  passphrase: z.string().min(1).max(1024),
 });

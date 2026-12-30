@@ -8,6 +8,8 @@ export * from './terminal/agent-heuristics.js';
 export * from './terminal/agent-notifications.js';
 export * from './terminal/agent-cockpit.js';
 export * from './connections/models.js';
+export * from './connections/zero-secret.js';
+export * from './connections/git-sync.js';
 export * from './connections/importers.js';
 export * from './connections/port-forwarding.js';
 export * from './connections/sftp-models.js';

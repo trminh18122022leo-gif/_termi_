@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { app, BrowserWindow, nativeTheme } from 'electron';
+import { app, BrowserWindow, nativeTheme, shell } from 'electron';
 import {
   extractUserCliArgs,
   IPC_CHANNELS,
@@ -539,6 +539,12 @@ async function bootstrap(): Promise<void> {
   ecosystem.portForwards.setOnStateChanged((snapshot) => {
     windowManager?.broadcast(IPC_CHANNELS.EVT_PF_STATE, snapshot);
   });
+  ecosystem.dualSftp.setOpenDefaultEditor((fp) => {
+    void shell.openPath(fp);
+  });
+  ecosystem.dualSftp.setOnStateChanged((snapshot) => {
+    windowManager?.broadcast(IPC_CHANNELS.EVT_SFTP_DUAL_STATE, snapshot);
+  });
 
   registerEcosystemIpcHandlers({
     isManagedWebContents: (wc) => Boolean(windowManager?.isManagedWebContents(wc)),
@@ -630,6 +636,17 @@ async function performOrderedShutdown(keepSessionsInBackground?: boolean): Promi
     keepSessionsInBackground ?? windowManager?.shouldKeepSessionsInBackgroundOnQuit() ?? false;
   windowManager?.markQuitting();
   windowManager?.disposeAll();
+
+  if (ecosystem?.dualSftp) {
+    try {
+      await Promise.race([
+        ecosystem.dualSftp.disposeAll(),
+        new Promise<void>((r) => setTimeout(r, 3000)),
+      ]);
+    } catch {
+      // Ignore shutdown error
+    }
+  }
 
   if (ecosystem?.portForwards) {
     try {

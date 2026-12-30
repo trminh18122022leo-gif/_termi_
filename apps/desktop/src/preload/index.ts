@@ -7,6 +7,7 @@ import {
   type ConnectionGroupDefaults,
   type ConnectionHost,
   type ConnectionProtocol,
+  type DualSftpStateSnapshot,
   type EffectiveHostConfig,
   type Fido2Algorithm,
   type HostImportPreview,
@@ -22,9 +23,15 @@ import {
   type ProjectWorkspacePreset,
   type PtyHostStatus,
   type QuitPolicyChoice,
+  type RemoteConflictReason,
+  type RemoteEditSessionView,
   type SessionLogBookmark,
   type SessionLogMetadata,
   type SessionLogRetentionConfig,
+  type SftpEditorPreset,
+  type SftpEntryItem,
+  type SftpTransferItem,
+  type SftpTransferKind,
   type ShellProfile,
   type SshCertificateInfo,
   type SshEnvTag,
@@ -927,6 +934,49 @@ export interface TermiPreloadApi {
     stop(ruleId: string): Promise<{ ok: boolean; state: PortForwardStateSnapshot }>;
     onStateChanged(cb: (snapshot: PortForwardStateSnapshot) => void): () => void;
   };
+  dualSftp: {
+    getState(): Promise<DualSftpStateSnapshot>;
+    listLocal(dirPath?: string): Promise<{ ok: boolean; path: string; entries: SftpEntryItem[]; error?: string }>;
+    listRemote(hostId: string, remotePath?: string): Promise<{ ok: boolean; path: string; entries: SftpEntryItem[]; error?: string }>;
+    mkdir(req: { side: 'local' | 'remote'; hostId?: string; parentPath: string; name: string }): Promise<{ ok: boolean; error?: string }>;
+    rename(req: { side: 'local' | 'remote'; hostId?: string; oldPath: string; newName: string }): Promise<{ ok: boolean; error?: string }>;
+    deleteEntry(req: { side: 'local' | 'remote'; hostId?: string; targetPath: string; isDir?: boolean }): Promise<{ ok: boolean; error?: string }>;
+    enqueueTransfer(req: {
+      kind: SftpTransferKind;
+      sourceHostId?: string;
+      destHostId?: string;
+      sourcePath: string;
+      destDir: string;
+      fileName?: string;
+    }): Promise<{ ok: boolean; item?: SftpTransferItem; error?: string; state: DualSftpStateSnapshot }>;
+    transferAction(req: {
+      action: 'pause' | 'resume' | 'retry' | 'cancel' | 'clear-finished';
+      transferId?: string;
+    }): Promise<{ ok: boolean; error?: string; state: DualSftpStateSnapshot }>;
+    editOpen(req: {
+      hostId: string;
+      remotePath: string;
+      editor: SftpEditorPreset;
+      launchEditor?: boolean;
+    }): Promise<{ ok: boolean; session?: RemoteEditSessionView; error?: string; state: DualSftpStateSnapshot }>;
+    editUpload(req: {
+      editId: string;
+      resolution: 'check' | 'overwrite' | 'save-as';
+      saveAsPath?: string;
+      sudoPassword?: string;
+    }): Promise<{
+      ok: boolean;
+      conflict?: boolean;
+      conflictReasons?: RemoteConflictReason[];
+      needsSudo?: boolean;
+      session?: RemoteEditSessionView;
+      error?: string;
+      state: DualSftpStateSnapshot;
+    }>;
+    editReload(editId: string): Promise<{ ok: boolean; error?: string; session?: RemoteEditSessionView; state: DualSftpStateSnapshot }>;
+    editClose(editId: string): Promise<{ ok: boolean; state: DualSftpStateSnapshot }>;
+    onStateChanged(cb: (snapshot: DualSftpStateSnapshot) => void): () => void;
+  };
   sessionLogs: {
     getState(): Promise<SessionLogStateSnapshot>;
     updateConfig(
@@ -1247,6 +1297,21 @@ const api: TermiPreloadApi = {
     start: (req) => ipcRenderer.invoke(IPC_CHANNELS.PF_START, req),
     stop: (ruleId) => ipcRenderer.invoke(IPC_CHANNELS.PF_STOP, { ruleId }),
     onStateChanged: (cb) => subscribe(IPC_CHANNELS.EVT_PF_STATE, cb),
+  },
+  dualSftp: {
+    getState: () => ipcRenderer.invoke(IPC_CHANNELS.SFTP_DUAL_GET_STATE),
+    listLocal: (dirPath) => ipcRenderer.invoke(IPC_CHANNELS.SFTP_DUAL_LIST_LOCAL, { dirPath }),
+    listRemote: (hostId, remotePath = '.') => ipcRenderer.invoke(IPC_CHANNELS.SFTP_DUAL_LIST_REMOTE, { hostId, remotePath }),
+    mkdir: (req) => ipcRenderer.invoke(IPC_CHANNELS.SFTP_DUAL_MKDIR, req),
+    rename: (req) => ipcRenderer.invoke(IPC_CHANNELS.SFTP_DUAL_RENAME, req),
+    deleteEntry: (req) => ipcRenderer.invoke(IPC_CHANNELS.SFTP_DUAL_DELETE, req),
+    enqueueTransfer: (req) => ipcRenderer.invoke(IPC_CHANNELS.SFTP_DUAL_ENQUEUE_TRANSFER, req),
+    transferAction: (req) => ipcRenderer.invoke(IPC_CHANNELS.SFTP_DUAL_TRANSFER_ACTION, req),
+    editOpen: (req) => ipcRenderer.invoke(IPC_CHANNELS.SFTP_DUAL_EDIT_OPEN, req),
+    editUpload: (req) => ipcRenderer.invoke(IPC_CHANNELS.SFTP_DUAL_EDIT_UPLOAD, req),
+    editReload: (editId) => ipcRenderer.invoke(IPC_CHANNELS.SFTP_DUAL_EDIT_RELOAD, { editId }),
+    editClose: (editId) => ipcRenderer.invoke(IPC_CHANNELS.SFTP_DUAL_EDIT_CLOSE, { editId }),
+    onStateChanged: (cb) => subscribe(IPC_CHANNELS.EVT_SFTP_DUAL_STATE, cb),
   },
   sessionLogs: {
     getState: () => ipcRenderer.invoke(IPC_CHANNELS.LOG_GET_STATE),

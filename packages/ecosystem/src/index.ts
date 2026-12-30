@@ -18,6 +18,7 @@ import { CommunityPackManager } from './ai/pack-manager.js';
 import { WasmPluginHost } from './ai/wasm-plugin-host.js';
 import { ConnectionVaultService } from './connections/connection-vault.js';
 import { PortForwardManagerService } from './connections/port-forward-manager.js';
+import { DualSftpManagerService } from './connections/dual-sftp-manager.js';
 import { SessionLogService } from './connections/session-log-service.js';
 
 export * from './execution/types.js';
@@ -44,6 +45,7 @@ export * from './security/kitty-file-guard.js';
 export * from './connections/connection-vault.js';
 export * from './connections/proxy-bridge.js';
 export * from './connections/port-forward-manager.js';
+export * from './connections/dual-sftp-manager.js';
 export * from './connections/ssh-cert-fido2.js';
 export * from './connections/session-log-service.js';
 
@@ -67,6 +69,7 @@ export interface TermiEcosystemServices {
   wasmPlugins: WasmPluginHost;
   connections: ConnectionVaultService;
   portForwards: PortForwardManagerService;
+  dualSftp: DualSftpManagerService;
   sessionLogs: SessionLogService;
 }
 
@@ -91,6 +94,8 @@ export function createTermiEcosystemServices(
   const runner = new SafeProcessRunner(policy);
 
   const connections = new ConnectionVaultService(storageDir, secretProtector);
+  const portForwards = new PortForwardManagerService(storageDir, connections);
+  const sftp = new SftpService(policy, runner);
   return {
     policy,
     runner,
@@ -102,7 +107,7 @@ export function createTermiEcosystemServices(
     workspace: new WorkspaceInspectorService(runner),
     workflows: new WorkflowEngineService(policy, runner, storageDir),
     ssh: new SshManagerService(policy, runner),
-    sftp: new SftpService(policy, runner),
+    sftp,
     gpg: new GpgManagerService(runner),
     git: new GitCenterService(policy, runner),
     aiHub: new AiHubService(
@@ -122,7 +127,8 @@ export function createTermiEcosystemServices(
       storageDir ? path.join(storageDir, 'wasm-plugins.json') : undefined
     ),
     connections,
-    portForwards: new PortForwardManagerService(storageDir, connections),
+    portForwards,
+    dualSftp: new DualSftpManagerService(storageDir, connections, portForwards, sftp, policy),
     sessionLogs: new SessionLogService(storageDir, secretProtector),
   };
 }

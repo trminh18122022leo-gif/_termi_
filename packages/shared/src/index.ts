@@ -10,6 +10,7 @@ export * from './terminal/agent-cockpit.js';
 export * from './connections/models.js';
 export * from './connections/importers.js';
 export * from './connections/port-forwarding.js';
+export * from './connections/sftp-models.js';
 export * from './themes/schema.js';
 export * from './themes/color-engine.js';
 export * from './themes/ambient.js';

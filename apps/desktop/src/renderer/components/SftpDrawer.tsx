@@ -12,6 +12,7 @@ import {
 import type { SftpRemoteEntry } from '@termi/ecosystem';
 import type { SshSessionContext } from '@termi/shared';
 import { useTermiStore } from '../store/useTermiStore.js';
+import { useI18n } from '../i18n/messages.js';
 
 interface SftpDrawerProps {
   sessionId: string;
@@ -26,6 +27,8 @@ export const SftpDrawer: React.FC<SftpDrawerProps> = ({
   onClose,
 }) => {
   const setStatusBanner = useTermiStore((s) => s.setStatusBanner);
+  const setActiveView = useTermiStore((s) => s.setActiveView);
+  const t = useI18n();
   const [remotePath, setRemotePath] = useState('.');
   const [entries, setEntries] = useState<SftpRemoteEntry[]>([]);
   const [loading, setLoading] = useState(false);
@@ -162,6 +165,14 @@ export const SftpDrawer: React.FC<SftpDrawerProps> = ({
           </span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          <button
+            type="button"
+            className="termi-pane-action-btn"
+            title={t.dualSftp.openDualSftpBtn}
+            onClick={() => setActiveView('connections')}
+          >
+            <Upload size={12} />
+          </button>
           <button
             type="button"
             className="termi-pane-action-btn"

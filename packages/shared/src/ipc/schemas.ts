@@ -726,6 +726,18 @@ export const IPC_CHANNELS = {
   PF_DELETE_RULE: 'termi:pf:deleteRule',
   PF_START: 'termi:pf:start',
   PF_STOP: 'termi:pf:stop',
+  SFTP_DUAL_GET_STATE: 'termi:sftpDual:getState',
+  SFTP_DUAL_LIST_LOCAL: 'termi:sftpDual:listLocal',
+  SFTP_DUAL_LIST_REMOTE: 'termi:sftpDual:listRemote',
+  SFTP_DUAL_MKDIR: 'termi:sftpDual:mkdir',
+  SFTP_DUAL_RENAME: 'termi:sftpDual:rename',
+  SFTP_DUAL_DELETE: 'termi:sftpDual:delete',
+  SFTP_DUAL_ENQUEUE_TRANSFER: 'termi:sftpDual:enqueueTransfer',
+  SFTP_DUAL_TRANSFER_ACTION: 'termi:sftpDual:transferAction',
+  SFTP_DUAL_EDIT_OPEN: 'termi:sftpDual:editOpen',
+  SFTP_DUAL_EDIT_UPLOAD: 'termi:sftpDual:editUpload',
+  SFTP_DUAL_EDIT_RELOAD: 'termi:sftpDual:editReload',
+  SFTP_DUAL_EDIT_CLOSE: 'termi:sftpDual:editClose',
   LOG_GET_STATE: 'termi:log:getState',
   LOG_UPDATE_CONFIG: 'termi:log:updateConfig',
   LOG_SET_SESSION_LOGGING: 'termi:log:setSessionLogging',
@@ -781,6 +793,7 @@ export const IPC_CHANNELS = {
   EVT_PTY_HOST_STATE: 'termi:evt:pty:hostState',
   EVT_MCP_GATEWAY_STATE: 'termi:evt:mcpGateway:state',
   EVT_PF_STATE: 'termi:evt:pf:state',
+  EVT_SFTP_DUAL_STATE: 'termi:evt:sftpDual:state',
 } as const;
 
 export const ImportedThemeOutputSchema = TermiThemeSchema;
@@ -989,4 +1002,68 @@ export const PfStartRuleSchema = z.object({
 
 export const PfStopRuleSchema = z.object({
   ruleId: z.string().min(1).max(128),
+});
+
+// --- Dual-Pane SFTP, Resumable Queue & Remote Edit IPC schemas ---
+export const SftpDualListLocalSchema = z.object({
+  dirPath: z.string().max(1024).optional(),
+});
+
+export const SftpDualListRemoteSchema = z.object({
+  hostId: z.string().min(1).max(128),
+  remotePath: z.string().max(1024).default('.'),
+});
+
+export const SftpDualMkdirSchema = z.object({
+  side: z.enum(['local', 'remote']),
+  hostId: z.string().max(128).optional(),
+  parentPath: z.string().min(1).max(1024),
+  name: z.string().min(1).max(200),
+});
+
+export const SftpDualRenameSchema = z.object({
+  side: z.enum(['local', 'remote']),
+  hostId: z.string().max(128).optional(),
+  oldPath: z.string().min(1).max(1024),
+  newName: z.string().min(1).max(200),
+});
+
+export const SftpDualDeleteSchema = z.object({
+  side: z.enum(['local', 'remote']),
+  hostId: z.string().max(128).optional(),
+  targetPath: z.string().min(1).max(1024),
+  isDir: z.boolean().optional(),
+});
+
+export const SftpDualEnqueueTransferSchema = z.object({
+  kind: z.enum(['upload', 'download', 'remote-to-remote']),
+  sourceHostId: z.string().max(128).optional(),
+  destHostId: z.string().max(128).optional(),
+  sourcePath: z.string().min(1).max(1024),
+  destDir: z.string().min(1).max(1024),
+  fileName: z.string().max(240).optional(),
+});
+
+export const SftpDualTransferActionSchema = z.object({
+  transferId: z.string().max(128).optional(),
+  action: z.enum(['pause', 'resume', 'retry', 'cancel', 'clear-finished']),
+});
+
+export const SftpDualEditOpenSchema = z.object({
+  hostId: z.string().min(1).max(128),
+  remotePath: z.string().min(1).max(1024),
+  editor: z.enum(['default', 'vscode', 'notepadpp']).default('default'),
+  launchEditor: z.boolean().optional(),
+});
+
+export const SftpDualEditUploadSchema = z.object({
+  editId: z.string().min(1).max(128),
+  resolution: z.enum(['check', 'overwrite', 'save-as']).default('check'),
+  saveAsPath: z.string().max(1024).optional(),
+  // Strictly ephemeral write-only sudo password — never persisted or logged
+  sudoPassword: z.string().max(1024).optional(),
+});
+
+export const SftpDualEditIdSchema = z.object({
+  editId: z.string().min(1).max(128),
 });

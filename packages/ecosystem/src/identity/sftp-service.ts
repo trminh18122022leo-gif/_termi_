@@ -10,6 +10,9 @@ export interface SftpConnectionTarget {
   port?: string;
   identityFile?: string;
   knownHostsFile?: string;
+  configFile?: string;
+  targetAlias?: string;
+  proxyJump?: string;
 }
 
 export interface SftpRemoteEntry {
@@ -17,8 +20,10 @@ export interface SftpRemoteEntry {
   path: string;
   isDir: boolean;
   isSymlink: boolean;
+  symlinkTarget?: string;
   size: number;
   permissions: string;
+  mtime?: string;
 }
 
 const MAX_PREVIEW_BYTES = 64 * 1024;
@@ -174,16 +179,17 @@ export function parseSftpLsOutput(output: string, parentDir: string): SftpRemote
     const line = rawLine.trim();
     if (!line || line.startsWith('sftp>') || line.startsWith('total ')) continue;
     const match =
-      /^([dlcbsp-][rwxstST*-]{9})\s+(?:\d+|\?)\s+\S+\s+\S+\s+(\d+)\s+[A-Za-z]{3}\s+\d+\s+[\d:]+\s+(.+)$/.exec(
+      /^([dlcbsp-][rwxstST*-]{9})\s+(?:\d+|\?)\s+\S+\s+\S+\s+(\d+)\s+([A-Za-z]{3}\s+\d+\s+[\d:]+)\s+(.+)$/.exec(
         line
       );
     if (!match) continue;
     const permissions = match[1];
     const size = Number.parseInt(match[2], 10) || 0;
-    const rawName = match[3].trim();
+    const rawName = match[4].trim();
     const isSymlink = permissions.startsWith('l');
     const isDir = permissions.startsWith('d');
-    const rawTarget = isSymlink ? rawName.split(' -> ')[0].trim() : rawName;
+    const arrowIdx = isSymlink ? rawName.indexOf(' -> ') : -1;
+    const rawTarget = arrowIdx >= 0 ? rawName.slice(0, arrowIdx).trim() : rawName;
     const name = rawTarget.includes('/') ? path.posix.basename(rawTarget) : rawTarget;
     if (!name || name === '.' || name === '..') continue;
     entries.push({
@@ -226,6 +232,21 @@ export class SftpService {
       activeHandles: this.activeHandles,
       activeProcesses: this.runner.getActiveProcessCount('sftp:'),
       totalOperations: this.totalOperations,
+    };
+  }
+
+  /**
+   * Shared handle tracker used by `DualSftpManagerService` so diagnostics always
+   * reflect every open SFTP/SSH transfer or edit handle accurately.
+   */
+  public trackExternalHandle(): () => void {
+    this.activeHandles++;
+    this.totalOperations++;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.activeHandles = Math.max(0, this.activeHandles - 1);
     };
   }
 

@@ -878,6 +878,70 @@ export interface UiMessages {
     proxyPassPlaceholder: string;
     retryCounterLabel: string;
   };
+  dualSftp: {
+    tabSftp: string;
+    title: string;
+    subtitle: string;
+    modeLocalRemote: string;
+    modeRemoteRemote: string;
+    editorLabel: string;
+    editors: {
+      default: string;
+      vscode: string;
+      notepadpp: string;
+    };
+    localPaneTitle: string;
+    remotePaneTitle: string;
+    selectHostPlaceholder: string;
+    goUpBtn: string;
+    refreshBtn: string;
+    newFolderPlaceholder: string;
+    newFolderBtn: string;
+    renamePlaceholder: string;
+    renameBtn: string;
+    deleteBtn: string;
+    confirmDeleteBtn: string;
+    cancelBtn: string;
+    transferBtn: string;
+    editRemoteBtn: string;
+    symlinkBadge: string;
+    emptyDirLabel: string;
+    dropHint: string;
+    queueHeading: string;
+    clearFinishedBtn: string;
+    noTransfersYet: string;
+    pauseBtn: string;
+    resumeBtn: string;
+    retryBtn: string;
+    verifiedBadge: string;
+    transferStatuses: {
+      queued: string;
+      running: string;
+      paused: string;
+      resuming: string;
+      completed: string;
+      failed: string;
+      cancelled: string;
+    };
+    editSessionsHeading: string;
+    dirtyPromptTitle: string;
+    dirtyPromptDesc: string;
+    uploadNowBtn: string;
+    reloadRemoteBtn: string;
+    closeEditBtn: string;
+    conflictModalTitle: string;
+    conflictModalDesc: string;
+    conflictBaselineLabel: string;
+    conflictCurrentLabel: string;
+    overwriteBtn: string;
+    saveAsBtn: string;
+    saveAsPlaceholder: string;
+    sudoModalTitle: string;
+    sudoModalDesc: string;
+    sudoPasswordPlaceholder: string;
+    sudoSaveBtn: string;
+    openDualSftpBtn: string;
+  };
 }
 
 export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
@@ -1824,6 +1888,70 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       proxyPassPlaceholder: 'Proxy password (write-only, safeStorage)',
       retryCounterLabel: 'Retry {attempts}/{max}',
     },
+    dualSftp: {
+      tabSftp: 'SFTP Files',
+      title: 'Dual-Pane SFTP & Remote Editor',
+      subtitle: 'Local ↔ Remote and Remote ↔ Remote transfers with resume, conflict detection, and safe memory-only sudo.',
+      modeLocalRemote: 'Local ↔ Remote',
+      modeRemoteRemote: 'Remote ↔ Remote',
+      editorLabel: 'Remote Editor',
+      editors: {
+        default: 'System Default App',
+        vscode: 'VS Code Editor',
+        notepadpp: 'Notepad++ Editor',
+      },
+      localPaneTitle: 'Local Files',
+      remotePaneTitle: 'Remote Host',
+      selectHostPlaceholder: 'Select SSH host...',
+      goUpBtn: 'Parent',
+      refreshBtn: 'Refresh',
+      newFolderPlaceholder: 'New folder name',
+      newFolderBtn: 'Create Folder',
+      renamePlaceholder: 'New name',
+      renameBtn: 'Rename',
+      deleteBtn: 'Delete',
+      confirmDeleteBtn: 'Confirm Delete',
+      cancelBtn: 'Cancel',
+      transferBtn: 'Transfer',
+      editRemoteBtn: 'Edit',
+      symlinkBadge: 'symlink',
+      emptyDirLabel: 'Directory is empty.',
+      dropHint: 'Drag files between panes or drop local files here to queue.',
+      queueHeading: 'Transfer Queue',
+      clearFinishedBtn: 'Clear Finished',
+      noTransfersYet: 'No active or queued transfers.',
+      pauseBtn: 'Pause',
+      resumeBtn: 'Resume',
+      retryBtn: 'Retry',
+      verifiedBadge: 'SHA-256 Verified',
+      transferStatuses: {
+        queued: 'Queued',
+        running: 'Transferring',
+        paused: 'Paused',
+        resuming: 'Resuming',
+        completed: 'Completed',
+        failed: 'Failed',
+        cancelled: 'Cancelled',
+      },
+      editSessionsHeading: 'Remote Edit Watchers',
+      dirtyPromptTitle: 'Remote file changed locally',
+      dirtyPromptDesc: 'Detected a saved change to "{file}". Upload back to the remote server?',
+      uploadNowBtn: 'Check & Upload',
+      reloadRemoteBtn: 'Reload Remote',
+      closeEditBtn: 'Close & Clean Temp',
+      conflictModalTitle: 'Remote File Conflict Detected',
+      conflictModalDesc: 'The remote file changed on the server after you downloaded it. Silent overwrite was blocked.',
+      conflictBaselineLabel: 'Original snapshot',
+      conflictCurrentLabel: 'Current on server',
+      overwriteBtn: 'Overwrite Server File',
+      saveAsBtn: 'Save As New Path',
+      saveAsPlaceholder: '/path/to/new-file.conf',
+      sudoModalTitle: 'Save With Root Privileges (sudo)',
+      sudoModalDesc: 'Permission denied. Enter your sudo password once (held strictly in memory, never logged or saved).',
+      sudoPasswordPlaceholder: 'Sudo password (memory-only)',
+      sudoSaveBtn: 'Save with sudo',
+      openDualSftpBtn: 'Open Dual-Pane SFTP',
+    },
   },
   vi: {
     nav: {
@@ -2769,6 +2897,70 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       proxyUserPlaceholder: 'Tài khoản proxy (tùy chọn)',
       proxyPassPlaceholder: 'Mật khẩu proxy (chỉ ghi, safeStorage)',
       retryCounterLabel: 'Thử lại {attempts}/{max}',
+    },
+    dualSftp: {
+      tabSftp: 'Tệp SFTP',
+      title: 'SFTP Hai khung & Sửa tệp từ xa',
+      subtitle: 'Truyền Cục bộ ↔ Từ xa và Từ xa ↔ Từ xa hỗ trợ nối tiếp, phát hiện xung đột và nâng quyền sudo an toàn.',
+      modeLocalRemote: 'Cục bộ ↔ Từ xa',
+      modeRemoteRemote: 'Từ xa ↔ Từ xa',
+      editorLabel: 'Trình soạn thảo',
+      editors: {
+        default: 'Ứng dụng mặc định hệ thống',
+        vscode: 'Trình soạn thảo VS Code',
+        notepadpp: 'Trình soạn thảo Notepad++',
+      },
+      localPaneTitle: 'Tệp cục bộ',
+      remotePaneTitle: 'Máy chủ từ xa',
+      selectHostPlaceholder: 'Chọn máy chủ SSH...',
+      goUpBtn: 'Lên cấp',
+      refreshBtn: 'Làm mới',
+      newFolderPlaceholder: 'Tên thư mục mới',
+      newFolderBtn: 'Tạo thư mục',
+      renamePlaceholder: 'Tên mới',
+      renameBtn: 'Đổi tên',
+      deleteBtn: 'Xóa',
+      confirmDeleteBtn: 'Xác nhận xóa',
+      cancelBtn: 'Hủy',
+      transferBtn: 'Truyền',
+      editRemoteBtn: 'Sửa',
+      symlinkBadge: 'liên kết',
+      emptyDirLabel: 'Thư mục trống.',
+      dropHint: 'Kéo tệp giữa hai khung hoặc thả tệp từ máy tính để xếp hàng truyền.',
+      queueHeading: 'Hàng đợi truyền tệp',
+      clearFinishedBtn: 'Xóa mục xong',
+      noTransfersYet: 'Chưa có tác vụ truyền tệp nào.',
+      pauseBtn: 'Tạm dừng',
+      resumeBtn: 'Tiếp tục',
+      retryBtn: 'Thử lại',
+      verifiedBadge: 'Khớp SHA-256',
+      transferStatuses: {
+        queued: 'Đang chờ',
+        running: 'Đang truyền',
+        paused: 'Tạm dừng',
+        resuming: 'Đang nối tiếp',
+        completed: 'Hoàn tất',
+        failed: 'Thất bại',
+        cancelled: 'Đã hủy',
+      },
+      editSessionsHeading: 'Tệp từ xa đang theo dõi',
+      dirtyPromptTitle: 'Tệp từ xa vừa được lưu cục bộ',
+      dirtyPromptDesc: 'Phát hiện thay đổi mới trên "{file}". Bạn có muốn tải ngược lên máy chủ?',
+      uploadNowBtn: 'Kiểm tra & Tải lên',
+      reloadRemoteBtn: 'Tải lại từ máy chủ',
+      closeEditBtn: 'Đóng & Xóa tệp tạm',
+      conflictModalTitle: 'Phát hiện xung đột tệp từ xa',
+      conflictModalDesc: 'Tệp trên máy chủ đã thay đổi sau khi bạn tải về. Đã chặn ghi đè im lặng.',
+      conflictBaselineLabel: 'Trạng thái gốc',
+      conflictCurrentLabel: 'Hiện tại trên máy chủ',
+      overwriteBtn: 'Ghi đè bản mới',
+      saveAsBtn: 'Lưu sang tên khác',
+      saveAsPlaceholder: '/duong/dan/tep-moi.conf',
+      sudoModalTitle: 'Lưu với quyền quản trị (sudo)',
+      sudoModalDesc: 'Bị từ chối quyền ghi. Nhập mật khẩu sudo một lần (chỉ giữ tạm trong bộ nhớ, không lưu hay ghi log).',
+      sudoPasswordPlaceholder: 'Mật khẩu sudo (chỉ trong bộ nhớ)',
+      sudoSaveBtn: 'Lưu bằng sudo',
+      openDualSftpBtn: 'Mở SFTP hai khung',
     },
   },
 };

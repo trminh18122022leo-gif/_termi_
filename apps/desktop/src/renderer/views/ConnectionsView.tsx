@@ -5,6 +5,7 @@ import {
   FileText,
   FolderPlus,
   FolderTree,
+  HardDrive,
   KeyRound,
   Lock,
   Network,
@@ -45,8 +46,9 @@ import type {
 } from '@termi/ecosystem';
 import { useI18n } from '../i18n/messages.js';
 import { useTermiStore } from '../store/useTermiStore.js';
+import { DualPaneSftpPanel } from '../components/DualPaneSftpPanel.js';
 
-type SubTab = 'hosts' | 'identities' | 'tunnels' | 'logs';
+type SubTab = 'hosts' | 'identities' | 'tunnels' | 'sftp' | 'logs';
 
 function buildGroupTreeOrder(groups: ConnectionGroup[]): Array<{ group: ConnectionGroup; depth: number }> {
   const byParent = new Map<string | null, ConnectionGroup[]>();
@@ -378,6 +380,17 @@ export const ConnectionsView: React.FC = () => {
             }}
           >
             <Network size={13} /> {t.portForwarding.tabTunnels}
+          </button>
+          <button
+            type="button"
+            data-testid="connections-tab-sftp"
+            className={subTab === 'sftp' ? 'termi-btn-primary' : 'termi-btn-secondary'}
+            onClick={() => {
+              setSubTab('sftp');
+              void loadAll();
+            }}
+          >
+            <HardDrive size={13} /> {t.dualSftp.tabSftp}
           </button>
           <button
             type="button"
@@ -1787,7 +1800,12 @@ export const ConnectionsView: React.FC = () => {
         </div>
       )}
 
-      {/* ==================== SUB-TAB 4: SESSION LOGS ==================== */}
+      {/* ==================== SUB-TAB 4: DUAL-PANE SFTP ==================== */}
+      {subTab === 'sftp' && vault && (
+        <DualPaneSftpPanel hosts={vault.hosts} initialLocalDir={activeSession?.cwd || undefined} />
+      )}
+
+      {/* ==================== SUB-TAB 5: SESSION LOGS ==================== */}
       {subTab === 'logs' && logState && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: 1 }} data-testid="conn-logs-panel">
           <div className="termi-info-card" style={{ gap: 8 }}>

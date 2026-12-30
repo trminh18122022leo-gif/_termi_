@@ -30,6 +30,16 @@ import {
   PfStartRuleSchema,
   PfStopRuleSchema,
   PfUpsertRuleSchema,
+  SftpDualDeleteSchema,
+  SftpDualEditIdSchema,
+  SftpDualEditOpenSchema,
+  SftpDualEditUploadSchema,
+  SftpDualEnqueueTransferSchema,
+  SftpDualListLocalSchema,
+  SftpDualListRemoteSchema,
+  SftpDualMkdirSchema,
+  SftpDualRenameSchema,
+  SftpDualTransferActionSchema,
 } from '@termi/shared';
 import {
   createFido2KeygenApproval,
@@ -80,6 +90,7 @@ export function registerConnectionsIpcHandlers(deps: {
 
   const conn = deps.ecosystem.connections;
   const pf = deps.ecosystem.portForwards;
+  const dualSftp = deps.ecosystem.dualSftp;
   const logs = deps.ecosystem.sessionLogs;
   const policy = deps.ecosystem.policy;
 
@@ -276,5 +287,103 @@ export function registerConnectionsIpcHandlers(deps: {
     const req = PfStopRuleSchema.parse(rawArg);
     await pf.stopTunnel(req.ruleId);
     return { ok: true, state: pf.getState() };
+  });
+
+  // --- Dual-Pane SFTP, Resumable Transfer Queue & Remote Edit ---
+  handle(IPC_CHANNELS.SFTP_DUAL_GET_STATE, () => dualSftp.getState());
+
+  handle(IPC_CHANNELS.SFTP_DUAL_LIST_LOCAL, (_e, rawArg) => {
+    const req = SftpDualListLocalSchema.parse(rawArg ?? {});
+    return dualSftp.listLocalDir(req.dirPath);
+  });
+
+  handle(IPC_CHANNELS.SFTP_DUAL_LIST_REMOTE, async (_e, rawArg) => {
+    const req = SftpDualListRemoteSchema.parse(rawArg);
+    return dualSftp.listRemoteDir({ hostId: req.hostId }, req.remotePath);
+  });
+
+  handle(IPC_CHANNELS.SFTP_DUAL_MKDIR, async (_e, rawArg) => {
+    const req = SftpDualMkdirSchema.parse(rawArg);
+    return dualSftp.mkdir({
+      side: req.side,
+      ref: req.side === 'remote' && req.hostId ? { hostId: req.hostId } : undefined,
+      parentPath: req.parentPath,
+      name: req.name,
+    });
+  });
+
+  handle(IPC_CHANNELS.SFTP_DUAL_RENAME, async (_e, rawArg) => {
+    const req = SftpDualRenameSchema.parse(rawArg);
+    return dualSftp.rename({
+      side: req.side,
+      ref: req.side === 'remote' && req.hostId ? { hostId: req.hostId } : undefined,
+      oldPath: req.oldPath,
+      newName: req.newName,
+    });
+  });
+
+  handle(IPC_CHANNELS.SFTP_DUAL_DELETE, async (_e, rawArg) => {
+    const req = SftpDualDeleteSchema.parse(rawArg);
+    return dualSftp.deleteEntry({
+      side: req.side,
+      ref: req.side === 'remote' && req.hostId ? { hostId: req.hostId } : undefined,
+      targetPath: req.targetPath,
+      isDir: req.isDir,
+    });
+  });
+
+  handle(IPC_CHANNELS.SFTP_DUAL_ENQUEUE_TRANSFER, (_e, rawArg) => {
+    const req = SftpDualEnqueueTransferSchema.parse(rawArg);
+    const res = dualSftp.enqueueTransfer({
+      kind: req.kind,
+      sourceRef: req.sourceHostId ? { hostId: req.sourceHostId } : undefined,
+      destRef: req.destHostId ? { hostId: req.destHostId } : undefined,
+      sourcePath: req.sourcePath,
+      destDir: req.destDir,
+      fileName: req.fileName,
+    });
+    if (!res.ok) return { ok: false, error: res.error, state: dualSftp.getState() };
+    return { ok: true, item: res.item, state: dualSftp.getState() };
+  });
+
+  handle(IPC_CHANNELS.SFTP_DUAL_TRANSFER_ACTION, async (_e, rawArg) => {
+    const req = SftpDualTransferActionSchema.parse(rawArg);
+    const res = await dualSftp.transferAction(req.action, req.transferId);
+    return { ...res, state: dualSftp.getState() };
+  });
+
+  handle(IPC_CHANNELS.SFTP_DUAL_EDIT_OPEN, async (_e, rawArg) => {
+    const req = SftpDualEditOpenSchema.parse(rawArg);
+    const res = await dualSftp.openRemoteEdit({
+      ref: { hostId: req.hostId },
+      hostId: req.hostId,
+      remotePath: req.remotePath,
+      editor: req.editor,
+      launchEditor: req.launchEditor,
+    });
+    return { ...res, state: dualSftp.getState() };
+  });
+
+  handle(IPC_CHANNELS.SFTP_DUAL_EDIT_UPLOAD, async (_e, rawArg) => {
+    const req = SftpDualEditUploadSchema.parse(rawArg);
+    const res = await dualSftp.uploadRemoteEdit({
+      editId: req.editId,
+      resolution: req.resolution,
+      saveAsPath: req.saveAsPath,
+      sudoPassword: req.sudoPassword,
+    });
+    return { ...res, state: dualSftp.getState() };
+  });
+
+  handle(IPC_CHANNELS.SFTP_DUAL_EDIT_RELOAD, async (_e, rawArg) => {
+    const req = SftpDualEditIdSchema.parse(rawArg);
+    const res = await dualSftp.reloadRemoteEdit(req.editId);
+    return { ...res, state: dualSftp.getState() };
+  });
+
+  handle(IPC_CHANNELS.SFTP_DUAL_EDIT_CLOSE, async (_e, rawArg) => {
+    const req = SftpDualEditIdSchema.parse(rawArg);
+    await dualSftp.closeRemoteEdit(req.editId);
+    return { ok: true, state: dualSftp.getState() };
   });
 }

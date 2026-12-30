@@ -284,11 +284,18 @@ describe('P5 CI Gates — Electron Lifecycle, RAM Regression, Packaged ASAR & Wo
 
     const weekly = fs.readFileSync(path.join(workflowsDir, 'weekly-security-check.yml'), 'utf8');
     expect(weekly).toContain("cron: '0 3 * * 1'");
+    expect(weekly).toContain("ELECTRON_SKIP_BINARY_DOWNLOAD: '1'");
     expect(weekly).toContain('--offline-policy fail');
     expect(weekly).toContain('--check-latest-patch');
     expect(weekly).toContain('corepack pnpm audit --prod');
     expect(weekly).toContain('corepack pnpm audit');
     expect(weekly).toContain('node scripts/sync-conpty.mjs');
     expect(weekly).toContain('verify-sbom-and-licenses.mjs');
+
+    const parsedWeekly = yaml.load(weekly);
+    const weeklyInstallStep = parsedWeekly.jobs['weekly-security-check'].steps.find(
+      (step) => step.name === 'Install dependencies (frozen lockfile)'
+    );
+    expect(weeklyInstallStep?.env?.ELECTRON_SKIP_BINARY_DOWNLOAD).toBe('1');
   });
 });

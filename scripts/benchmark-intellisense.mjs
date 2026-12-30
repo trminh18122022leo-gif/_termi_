@@ -2,10 +2,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { fileURLToPath } from 'node:url';
 import { _electron as electron } from '@playwright/test';
 
-const appRoot = path.resolve(process.cwd(), 'apps', 'desktop');
-const outPath = path.resolve(process.cwd(), 'reports', 'benchmarks-phase2.json');
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const appRoot = path.resolve(repoRoot, 'apps', 'desktop');
+const outPath = path.resolve(repoRoot, 'reports', 'benchmarks-phase2.json');
 
 function percentile(arr, p) {
   if (arr.length === 0) return 0;
@@ -30,11 +32,12 @@ async function main() {
     });
     await page.waitForTimeout(1500);
 
-    // cd into c:\termi so real Git repo + real package.json + real paths are benchmarked
+    // cd into repo root so real Git repo + real package.json + real paths are benchmarked
     const sessions = await page.evaluate(async () => (await window.termi.pty.list()).sessions);
     const sid = sessions[0].sessionId;
 
-    await page.evaluate(async ({ sessionId }) => {
+    await page.evaluate(async ({ sessionId, targetCwd }) => {
+      const escapedCwd = targetCwd.replace(/'/g, "''");
       return new Promise((resolve) => {
         const decoder = new TextDecoder();
         let buf = '';
@@ -46,9 +49,9 @@ async function main() {
             resolve(true);
           }
         });
-        void window.termi.pty.write(sessionId, "Set-Location 'C:\\termi'; echo BENCH_READY\r");
+        void window.termi.pty.write(sessionId, `Set-Location '${escapedCwd}'; echo BENCH_READY\r`);
       });
-    }, { sessionId: sid });
+    }, { sessionId: sid, targetCwd: repoRoot });
     await page.waitForTimeout(500);
 
     const workloads = [
@@ -129,7 +132,7 @@ async function main() {
       measuredAt: new Date().toISOString(),
       platform: process.platform,
       arch: process.arch,
-      cwd: 'C:\\termi',
+      cwd: repoRoot,
       summary: {
         uncachedIpcP50Ms: percentile(uIpc, 50),
         uncachedIpcP95Ms: percentile(uIpc, 95),

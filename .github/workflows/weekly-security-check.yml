@@ -27,6 +27,8 @@ jobs:
         run: corepack enable
 
       - name: Install dependencies (frozen lockfile)
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
         run: corepack pnpm install --frozen-lockfile
 
       - name: Production dependency CVE audit (strict, zero ignores)

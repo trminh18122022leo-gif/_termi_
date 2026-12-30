@@ -32,6 +32,7 @@ export const Sidebar: React.FC = () => {
   const settings = useTermiStore((s) => s.settings);
   const tabAttention = useTermiStore((s) => s.tabAttention);
   const agentSessions = useTermiStore((s) => s.agentSessions);
+  const sessionAgentStatuses = useTermiStore((s) => s.sessionAgentStatuses);
   const activeView = useTermiStore((s) => s.activeView);
   const activeTheme = useTermiStore((s) => s.getActiveTheme());
 
@@ -209,9 +210,32 @@ export const Sidebar: React.FC = () => {
                         {shortPath(session?.cwd ?? '')}
                       </span>
                     </div>
-                    {session?.exitCode !== null && session?.exitCode !== undefined && session.exitCode !== 0 && (
-                      <span className="termi-badge is-error">{session.exitCode}</span>
+                    {sessionAgentStatuses[leaf.sessionId] && (
+                      <span
+                        className={`termi-badge ${
+                          sessionAgentStatuses[leaf.sessionId].status === 'waiting_input'
+                            ? 'is-warning'
+                            : sessionAgentStatuses[leaf.sessionId].status === 'error'
+                              ? 'is-error'
+                              : sessionAgentStatuses[leaf.sessionId].status === 'done'
+                                ? 'is-success'
+                                : ''
+                        }`}
+                        data-testid={`sidebar-agent-status-${leaf.sessionId}`}
+                        data-status={sessionAgentStatuses[leaf.sessionId].status}
+                        data-source={sessionAgentStatuses[leaf.sessionId].source}
+                        title={t.cockpit.sources[sessionAgentStatuses[leaf.sessionId].source]}
+                        style={{ fontSize: 9, padding: '1px 4px' }}
+                      >
+                        {t.cockpit.statuses[sessionAgentStatuses[leaf.sessionId].status]}
+                      </span>
                     )}
+                    {!sessionAgentStatuses[leaf.sessionId] &&
+                      session?.exitCode !== null &&
+                      session?.exitCode !== undefined &&
+                      session.exitCode !== 0 && (
+                        <span className="termi-badge is-error">{session.exitCode}</span>
+                      )}
                   </button>
                 );
               });

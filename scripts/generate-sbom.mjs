@@ -229,6 +229,14 @@ const openConsolePath = path.join(rootDir, 'resources', 'conpty', 'OpenConsole.e
 const conptyDllSha = sha256File(conptyDllPath);
 const openConsoleSha = sha256File(openConsolePath);
 
+const ptyHostCandidates = [
+  path.join(rootDir, 'apps', 'desktop', 'resources', 'pty-host', 'termi-pty-host.exe'),
+  path.join(rootDir, 'native', 'pty-host', 'target', 'release', 'termi-pty-host.exe'),
+];
+const ptyHostPath = ptyHostCandidates.find((p) => fs.existsSync(p)) ?? null;
+const ptyHostSha = ptyHostPath ? sha256File(ptyHostPath) : null;
+const ptyHostBytes = ptyHostPath ? fs.statSync(ptyHostPath).size : 0;
+
 const nodePtyDir = findPnpmPkgDir('node-pty@', 'node-pty');
 if (!nodePtyDir) throw new Error('node-pty package directory not found in node_modules/.pnpm');
 const nodePtyReleaseDir = path.join(nodePtyDir, 'build', 'Release');
@@ -294,6 +302,21 @@ const chromiumVersion = '156.0.8078.159';
 const nodeEmbeddedVersion = '24.24.0';
 
 const vendoredAndEmbedded = [
+  {
+    type: 'application',
+    name: 'termi-pty-host',
+    version: rootPkg.version,
+    purl: `pkg:generic/termi-pty-host@${rootPkg.version}`,
+    scope: 'required',
+    licenses: [{ license: { id: 'MIT' } }],
+    ...(ptyHostSha ? { hashes: [{ alg: 'SHA-256', content: ptyHostSha }] } : {}),
+    properties: [
+      { name: 'termi:origin', value: 'first-party-native-rust' },
+      { name: 'termi:externalCrates', value: '0' },
+      { name: 'termi:compiler', value: 'rustc 1.98.1' },
+      ...(ptyHostBytes > 0 ? [{ name: 'termi:bytes', value: String(ptyHostBytes) }] : []),
+    ],
+  },
   {
     type: 'library',
     name: 'Microsoft.Windows.Console.ConPTY',
@@ -547,6 +570,7 @@ const noticesLines = [
   '| Component | Version | License | Artifact / Source & SHA-256 |',
   '| :--- | :--- | :--- | :--- |',
   `| \`Microsoft.Windows.Console.ConPTY\` | \`${conptyVersionJson.packageVersion}\` | \`MIT\` | Windows Terminal \`${conptyVersionJson.releaseTag}\` (${conptyVersionJson.releaseUrl}); \`conpty.dll\` SHA-256 \`${conptyDllSha}\`, \`OpenConsole.exe\` SHA-256 \`${openConsoleSha}\` (mirrored in \`resources/conpty\`, \`node-pty/build/Release/conpty\`, \`node-pty/prebuilds/win32-x64/conpty\`) |`,
+  `| \`termi-pty-host\` | \`${rootPkg.version}\` | \`MIT\` | First-party out-of-process Windows ConPTY host (\`native/pty-host\`, Rust 1.98.1, **0 external crates**)${ptyHostSha ? `; \`termi-pty-host.exe\` (${ptyHostBytes} bytes, SHA-256 \`${ptyHostSha}\`)` : ''} |`,
   `| \`ghostty-web\` / \`ghostty-vt.wasm\` | \`0.4.0\` | \`MIT\` | \`https://github.com/coder/ghostty-web\` (Experimental/Beta VT engine); \`ghostty-vt.wasm\` (${ghosttyWasmBytes} bytes, SHA-256 \`${ghosttyWasmSha}\`) |`,
   `| \`node-pty\` (native Win32 x64) | \`${installedByName.get('node-pty')?.version ?? '1.1.0'}\` | \`MIT\` | Built from source for Electron ABI 150 (\`conpty.node\`, \`conpty_console_list.node\`, \`pty.node\`, \`winpty.dll\`, \`winpty-agent.exe\`); includes \`winpty\` (MIT, Copyright 2011–2016 Ryan Prichard) |`,
   '',

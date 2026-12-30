@@ -20,7 +20,7 @@ import {
   type UserSettings,
 } from '@termi/shared';
 import type { PlatformAdapter } from '@termi/platform';
-import type { PtyService } from './pty/pty-service.js';
+import type { PtyBackend } from './pty/pty-backend.js';
 import type { SettingsStore } from './storage/settings-store.js';
 import { applyWindowThemeChrome, createMainWindow, resolveActiveTheme } from './window.js';
 
@@ -79,6 +79,7 @@ export class WindowManager {
   private lastFocusedWindowId: number | null = null;
   private tray: Tray | null = null;
   private isQuitting = false;
+  private keepBackgroundOnQuit: boolean | null = null;
   private onBattery = false;
   private systemSuspended = false;
   private screenLocked = false;
@@ -92,10 +93,11 @@ export class WindowManager {
       rendererUrl?: string;
       rendererHtmlPath: string;
       settingsStore: SettingsStore;
-      ptyService: PtyService;
+      ptyService: PtyBackend;
       isElevated: boolean;
       lowMemoryMode?: boolean;
       onFirstWindowReadyToShow?: (win: BrowserWindow) => void;
+      onRequestQuit?: (keepSessionsInBackground: boolean) => void;
     }
   ) {
     this.initPowerMonitor();
@@ -176,6 +178,22 @@ export class WindowManager {
       IPC_CHANNELS.EVT_POWER_STATE,
       this.getPowerStateForWebContents(entry.win.webContents)
     );
+    this.syncEcoPausedToPtyBackend();
+  }
+
+  private syncEcoPausedToPtyBackend(): void {
+    const settings = this.deps.settingsStore.getSettings();
+    const anyFocused = Array.from(this.windows.values()).some(
+      (e) => !e.win.isDestroyed() && e.win.isFocused() && !e.win.isMinimized()
+    );
+    const shouldPause =
+      Boolean(this.deps.lowMemoryMode) ||
+      settings.performanceMode ||
+      this.systemSuspended ||
+      this.screenLocked ||
+      (this.onBattery && settings.ambient.pauseOnBattery) ||
+      (!anyFocused && settings.ambient.pauseWhenUnfocused);
+    this.deps.ptyService.setEcoPaused(shouldPause);
   }
 
   private emitPowerStateToAll(): void {
@@ -364,29 +382,57 @@ export class WindowManager {
     });
 
     win.on('close', (e) => {
+      const curSettings = this.deps.settingsStore.getSettings();
+      const regularCount = Array.from(this.windows.values()).filter(
+        (w) => !w.win.isDestroyed() && !w.isQuake
+      ).length;
+
       // M7.4 Opt-in System Tray pre-warming: when closing the last regular window and tray mode
       // is active (and not quitting completely), hide it so subsequent launches open in <200ms.
       if (
         !this.isQuitting &&
         !entry.isQuake &&
-        this.deps.settingsStore.getSettings().terminal.keepPreWarmedInTray
+        curSettings.terminal.keepPreWarmedInTray &&
+        regularCount <= 1
       ) {
-        const regularCount = Array.from(this.windows.values()).filter(
-          (w) => !w.win.isDestroyed() && !w.isQuake
-        ).length;
-        if (regularCount <= 1) {
-          e.preventDefault();
-          win.hide();
+        e.preventDefault();
+        win.hide();
+        return;
+      }
+
+      // Prompt 8: First-time close confirmation when live sessions exist and user hasn't decided yet
+      if (
+        !this.isQuitting &&
+        !entry.isQuake &&
+        regularCount <= 1 &&
+        !curSettings.terminal.keepSessionsPrompted &&
+        this.sessionOwners.size > 0
+      ) {
+        e.preventDefault();
+        if (!win.webContents.isDestroyed()) {
+          win.webContents.send(IPC_CHANNELS.EVT_QUIT_PROMPT, {
+            activeSessionCount: this.sessionOwners.size,
+          });
         }
       }
     });
 
     win.on('closed', () => {
-      // Kill ONLY PTY sessions owned by this window; never affect other Termi windows
-      for (const sid of Array.from(entry.ownedSessions)) {
-        if (this.sessionOwners.get(sid) === entry.id) {
-          this.sessionOwners.delete(sid);
-          this.deps.ptyService.killSession(sid);
+      // Kill ONLY PTY sessions owned by this window when NOT shutting down the app
+      // or preserving sessions in background mode on last window close;
+      // during app quit, index.ts orchestrates `shutdownHost('kill-all' | 'detach-idle')`.
+      const remainingRegular = Array.from(this.windows.values()).filter(
+        (w) => w.id !== entry.id && !w.win.isDestroyed() && !w.isQuake
+      ).length;
+      const preservingForQuit =
+        this.isQuitting ||
+        (!entry.isQuake && remainingRegular === 0 && this.shouldKeepSessionsInBackgroundOnQuit());
+      if (!preservingForQuit) {
+        for (const sid of Array.from(entry.ownedSessions)) {
+          if (this.sessionOwners.get(sid) === entry.id) {
+            this.sessionOwners.delete(sid);
+            void this.deps.ptyService.killSession(sid);
+          }
         }
       }
       entry.ownedSessions.clear();
@@ -826,10 +872,41 @@ export class WindowManager {
     }
   }
 
-  public quitCompletely(): void {
+  public shouldKeepSessionsInBackgroundOnQuit(): boolean {
+    if (this.keepBackgroundOnQuit !== null) return this.keepBackgroundOnQuit;
+    return Boolean(this.deps.settingsStore.getSettings().terminal.keepSessionsAliveOnQuit);
+  }
+
+  public resolveQuitPolicy(choice: {
+    action: 'quit-all' | 'keep-background' | 'cancel';
+    rememberChoice: boolean;
+  }): { ok: boolean } {
+    if (choice.action === 'cancel') {
+      return { ok: true };
+    }
+    const keepBg = choice.action === 'keep-background';
+    if (choice.rememberChoice) {
+      const updated = this.deps.settingsStore.updateSettings({
+        terminal: {
+          keepSessionsPrompted: true,
+          keepSessionsAliveOnQuit: keepBg,
+        },
+      });
+      this.applySettingsToAllWindows(updated);
+    }
+    this.quitCompletely(keepBg);
+    return { ok: true };
+  }
+
+  public quitCompletely(keepSessionsInBackground = false): void {
     this.isQuitting = true;
+    this.keepBackgroundOnQuit = keepSessionsInBackground;
+    if (this.deps.onRequestQuit) {
+      this.deps.onRequestQuit(keepSessionsInBackground);
+      return;
+    }
     this.disposeAll();
-    this.deps.ptyService.disposeAll();
+    void this.deps.ptyService.shutdownHost(keepSessionsInBackground ? 'detach-idle' : 'kill-all');
     for (const entry of Array.from(this.windows.values())) {
       if (!entry.win.isDestroyed()) {
         entry.win.destroy();

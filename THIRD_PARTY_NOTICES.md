@@ -1,6 +1,6 @@
 # THIRD_PARTY_NOTICES.md — Termi Third-Party Software & License Notices
 
-Generated deterministically from `pnpm-lock.yaml` and verified on-disk vendored assets (474 total SBOM components: 416 installed win32-x64 locked npm packages + 49 non-win32-x64 platform optionalDependencies + 9 vendored/native/WASM/embedded components; 17 stale unpruned `.pnpm` directories ignored). See `reports/sbom.cdx.json` for the complete CycloneDX 1.5 SBOM.
+Generated deterministically from `pnpm-lock.yaml` and verified on-disk vendored assets (475 total SBOM components: 416 installed win32-x64 locked npm packages + 49 non-win32-x64 platform optionalDependencies + 10 vendored/native/WASM/embedded components; 17 stale unpruned `.pnpm` directories ignored). See `reports/sbom.cdx.json` for the complete CycloneDX 1.5 SBOM.
 
 ## 1. Runtime Platform & Direct Runtime Dependencies (`@termi/desktop`)
 
@@ -33,6 +33,7 @@ Generated deterministically from `pnpm-lock.yaml` and verified on-disk vendored 
 | Component | Version | License | Artifact / Source & SHA-256 |
 | :--- | :--- | :--- | :--- |
 | `Microsoft.Windows.Console.ConPTY` | `1.25.261221001` | `MIT` | Windows Terminal `v1.25.3551.0` (https://github.com/microsoft/terminal/releases/tag/v1.25.3551.0); `conpty.dll` SHA-256 `e8df1f6736d612ce87e98f297df525886cd2e084c63957fef9788c514e3b4eed`, `OpenConsole.exe` SHA-256 `2e5cc8d417a065b55815b5ad8e9ade134a7fe6f964025f4ca7a81f32fd67d952` (mirrored in `resources/conpty`, `node-pty/build/Release/conpty`, `node-pty/prebuilds/win32-x64/conpty`) |
+| `termi-pty-host` | `0.2.0` | `MIT` | First-party out-of-process Windows ConPTY host (`native/pty-host`, Rust 1.98.1, **0 external crates**); `termi-pty-host.exe` (317952 bytes, SHA-256 `f3b91a1adc0a4cf7c811938d95cb917ca74596b30b945e5d2cdf5710be9aac45`) |
 | `ghostty-web` / `ghostty-vt.wasm` | `0.4.0` | `MIT` | `https://github.com/coder/ghostty-web` (Experimental/Beta VT engine); `ghostty-vt.wasm` (423045 bytes, SHA-256 `d6f0326f1874ad2ce9f289e3a4a0c5f3507d4cb38d8747e4b287def470a0c60a`) |
 | `node-pty` (native Win32 x64) | `1.1.0` | `MIT` | Built from source for Electron ABI 150 (`conpty.node`, `conpty_console_list.node`, `pty.node`, `winpty.dll`, `winpty-agent.exe`); includes `winpty` (MIT, Copyright 2011–2016 Ryan Prichard) |
 
@@ -47,11 +48,11 @@ Verified directly from `@xterm/addon-image/lib/addon-image.js.map`:
 | `xterm-wasm-parts` | `0.1.0` *(declared `^0.1.0`)* | `MIT` | `https://github.com/jerch/xterm-wasm-parts` (`Base64Decoder.wasm.js`) |
 | Microsoft VS Code `out/vs/base/common/*` subset | Bundled in `0.9.0` | `MIT` | `arrays`, `arraysFind`, `collections`, `errors`, `functional`, `iterator`, `lifecycle`, `map` |
 
-## 4. License Distribution (All 474 Locked, Platform Optional & Vendored Components)
+## 4. License Distribution (All 475 Locked, Platform Optional & Vendored Components)
 
 | License Identifier | Component Count |
 | :--- | :--- |
-| `MIT` | 397 |
+| `MIT` | 398 |
 | `ISC` | 35 |
 | `Apache-2.0` | 12 |
 | `BSD-3-Clause` | 11 |

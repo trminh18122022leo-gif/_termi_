@@ -1,4 +1,5 @@
 import type { SshSessionContext } from './resilient-session.js';
+import type { AgentStatusSnapshot } from './osc7501-parser.js';
 
 export type ShellKind =
   | 'pwsh'
@@ -83,6 +84,24 @@ export interface ShellProfile {
   tabColor?: string | null;
 }
 
+export type PtyHostMode = 'external-host' | 'in-process-fallback';
+
+export interface PtyHostStatus {
+  mode: PtyHostMode;
+  hostPid: number | null;
+  pipeConnected: boolean;
+  breakawaySupported: boolean;
+  persistentRestartEnabled: boolean;
+  recoveredSessionCount: number;
+  fallbackReason: string | null;
+  state: 'ready' | 'reconnecting' | 'crashed' | 'fallback';
+}
+
+export interface QuitPolicyChoice {
+  action: 'quit-all' | 'keep-background' | 'cancel';
+  rememberChoice: boolean;
+}
+
 export interface TerminalSessionInfo {
   sessionId: string;
   profileId: string;
@@ -102,6 +121,7 @@ export interface TerminalSessionInfo {
   shellIntegrationActive: boolean;
   progress?: TerminalProgressState;
   sshContext?: SshSessionContext;
+  agentStatus?: AgentStatusSnapshot;
 }
 
 export type PaneNode =

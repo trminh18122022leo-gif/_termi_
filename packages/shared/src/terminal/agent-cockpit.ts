@@ -4,6 +4,8 @@
  * Strictly local heuristic over recent terminal state — zero network or cloud API calls.
  */
 
+import type { AgentCockpitStatus, Osc7501BlockKind } from './osc7501-parser.js';
+
 export type AgentRunState = 'idle' | 'running' | 'waiting-approval' | 'completed' | 'error';
 
 export interface TrackedAgentSession {
@@ -12,6 +14,11 @@ export interface TrackedAgentSession {
   agentName: string;
   cwd: string;
   state: AgentRunState;
+  cockpitStatus?: AgentCockpitStatus;
+  source?: 'osc7501' | 'heuristic';
+  kind?: Osc7501BlockKind;
+  progress?: number;
+  app?: string;
   startedAt: number;
   updatedAt: number;
   lastMessage: string;

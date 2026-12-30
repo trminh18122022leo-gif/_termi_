@@ -36,6 +36,7 @@ export const TitleBar: React.FC = () => {
   const settings = useTermiStore((s) => s.settings);
   const tabAttention = useTermiStore((s) => s.tabAttention);
   const agentSessions = useTermiStore((s) => s.agentSessions);
+  const sessionAgentStatuses = useTermiStore((s) => s.sessionAgentStatuses);
   const isVerticalTabs = settings.ambient?.tabLayout === 'vertical';
 
   const createTab = useTermiStore((s) => s.createTab);
@@ -229,11 +230,42 @@ export const TitleBar: React.FC = () => {
                     {leaves.length > 1 ? ` (${leaves.length})` : ''}
                   </span>
                 )}
-                {leaves.some((l) => agentSessions[l.sessionId]?.state === 'waiting-approval') && (
-                  <span className="termi-badge is-warning" style={{ fontSize: 9, padding: '1px 4px' }}>
-                    WAIT
-                  </span>
-                )}
+                {(() => {
+                  const statusEntry = leaves
+                    .map((l) => sessionAgentStatuses[l.sessionId])
+                    .find(Boolean);
+                  if (statusEntry) {
+                    const cls =
+                      statusEntry.status === 'waiting_input'
+                        ? 'is-warning'
+                        : statusEntry.status === 'error'
+                          ? 'is-error'
+                          : statusEntry.status === 'done'
+                            ? 'is-success'
+                            : '';
+                    return (
+                      <span
+                        className={`termi-badge ${cls}`}
+                        data-testid="tab-agent-status"
+                        data-status={statusEntry.status}
+                        data-source={statusEntry.source}
+                        title={`${t.cockpit.statuses[statusEntry.status]} (${t.cockpit.sources[statusEntry.source]})`}
+                        style={{ fontSize: 9, padding: '1px 4px' }}
+                      >
+                        {t.cockpit.statuses[statusEntry.status]}
+                        {statusEntry.source === 'heuristic' ? ' ~' : ''}
+                      </span>
+                    );
+                  }
+                  if (leaves.some((l) => agentSessions[l.sessionId]?.state === 'waiting-approval')) {
+                    return (
+                      <span className="termi-badge is-warning" style={{ fontSize: 9, padding: '1px 4px' }}>
+                        {t.cockpit.statuses.waiting_input}
+                      </span>
+                    );
+                  }
+                  return null;
+                })()}
                 {leaves.some((l) => sessions[l.sessionId]?.sshContext?.connectionState === 'reconnecting') && (
                   <span className="termi-badge is-warning" style={{ fontSize: 9, padding: '1px 4px' }}>
                     SSH…

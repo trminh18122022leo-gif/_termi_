@@ -7,6 +7,7 @@ import {
   AmbientMediaReadSchema,
   AppNotifyRequestSchema,
   BackgroundImageReadSchema,
+  buildAgentNotificationPayload,
   DynamicSpecIndexRequestSchema,
   evaluateUpdateIntegrityPolicy,
   ExportBufferSchema,
@@ -14,6 +15,11 @@ import {
   IntelliSenseQueryHistorySchema,
   IntelliSenseQueryRequestSchema,
   LaunchElevatedRequestSchema,
+  McpGatewayDeleteAgentSchema,
+  McpGatewayResolveApprovalSchema,
+  McpGatewayRotateTokenSchema,
+  McpGatewaySetEnabledSchema,
+  McpGatewayUpsertAgentSchema,
   OpenExternalUrlSchema,
   OpenLocalPathSchema,
   PartialUserSettingsSchema,
@@ -25,7 +31,9 @@ import {
   PtyReattachRequestSchema,
   PtyResizeRequestSchema,
   PtyWriteRequestSchema,
+  QuitPolicyChoiceSchema,
   RawSettingsJsonSaveSchema,
+  redactMcpSecrets,
   SignedSpecBundleSyncSchema,
   ThemeIdRequestSchema,
   ThemeImportRequestSchema,
@@ -43,9 +51,9 @@ import {
   type UpdateDistributionChannel,
 } from '@termi/shared';
 import type { DefaultIntelliSenseBundle } from '@termi/intellisense';
-import type { TermiEcosystemServices } from '@termi/ecosystem';
+import type { McpAgentGateway, TermiEcosystemServices } from '@termi/ecosystem';
 import type { PlatformAdapter } from '@termi/platform';
-import type { PtyService } from '../pty/pty-service.js';
+import type { PtyBackend } from '../pty/pty-backend.js';
 import type { SettingsStore } from '../storage/settings-store.js';
 import type { CredentialVaultService } from '../security/credentials.js';
 import type { UpdateService } from '../updater/update-service.js';
@@ -90,9 +98,10 @@ const MAX_AMBIENT_VIDEO_BYTES = 12 * 1024 * 1024;
 export function registerIpcHandlers(deps: {
   windowManager: WindowManager;
   platform: PlatformAdapter;
-  ptyService: PtyService;
+  ptyService: PtyBackend;
   intellisense: DefaultIntelliSenseBundle;
   ecosystem: TermiEcosystemServices;
+  mcpGateway?: McpAgentGateway;
   settingsStore: SettingsStore;
   credentialVault: CredentialVaultService;
   updateService: UpdateService;
@@ -268,24 +277,78 @@ export function registerIpcHandlers(deps: {
     return deps.windowManager.getPowerStateForWebContents(event.sender);
   });
 
+  const syncPtyPolicy = () => {
+    const s = deps.settingsStore.getSettings().terminal;
+    deps.ptyService.setPolicy({
+      keepSessionsAliveOnQuit: Boolean(s.keepSessionsAliveOnQuit),
+      idleTtlMs: s.backgroundHostIdleTtlMs ?? (s.backgroundHostIdleTtlMinutes ?? 30) * 60_000,
+      crashRecoveryTtlMs: s.crashRecoveryTtlMs ?? 300_000,
+      osc52ReadPolicy: s.osc52ReadPolicy ?? 'deny',
+      osc7501TrustMode: s.osc7501TrustMode ?? 'local-only',
+      blockDangerousQueries: s.blockDangerousQueries ?? true,
+    });
+  };
+
+  handle(IPC_CHANNELS.APP_RESOLVE_QUIT_POLICY, (_event, rawArg) => {
+    const choice = QuitPolicyChoiceSchema.parse(rawArg);
+    return deps.windowManager.resolveQuitPolicy(choice);
+  });
+
+  handle(IPC_CHANNELS.APP_QUIT_COMPLETELY, () => {
+    deps.windowManager.quitCompletely(false);
+    return { ok: true };
+  });
+
+  handle(IPC_CHANNELS.PTY_HOST_GET_STATUS, async () => {
+    await deps.ptyService.init();
+    return deps.ptyService.getHostStatus();
+  });
+
   handle(IPC_CHANNELS.APP_NOTIFY, (_event, rawArg) => {
     const req = AppNotifyRequestSchema.parse(rawArg);
     const settings = deps.settingsStore.getSettings();
+    const privacyMode = settings.terminal.aiAgentNotificationPrivacy !== false;
+    const locale = settings.locale === 'vi' ? 'vi' : 'en';
+
+    // Server-side privacy enforcement: never leak terminal output/secrets when privacyMode is enabled
+    const finalPayload = req.status
+      ? buildAgentNotificationPayload({
+          sessionId: req.sessionId ?? 'unknown',
+          sessionLabel: req.sessionLabel ?? req.title.replace(/^Termi\s*·\s*/i, ''),
+          status: req.status,
+          source: req.source ?? 'heuristic',
+          detailMessage: privacyMode ? undefined : req.detailMessage ?? req.body,
+          locale,
+          privacyMode,
+        })
+      : {
+          title: redactMcpSecrets(req.title),
+          body: privacyMode
+            ? locale === 'vi'
+              ? 'Có cập nhật trạng thái phiên terminal.'
+              : 'Terminal session status updated.'
+            : redactMcpSecrets(req.body),
+        };
+
     if (!settings.terminal.aiAgentNotifications) {
-      return { ok: true, shown: false, suppressedReason: 'disabled-by-setting' };
+      return { ok: true, shown: false, suppressedReason: 'disabled-by-setting', payload: finalPayload };
     }
     if (process.env.TERMI_USER_DATA_DIR || process.env.TERMI_HEADLESS === '1') {
-      return { ok: true, shown: false, suppressedReason: 'headless-test' };
+      return { ok: true, shown: false, suppressedReason: 'headless-test', payload: finalPayload };
     }
     try {
       if (Notification.isSupported()) {
-        const n = new Notification({ title: req.title, body: req.body, silent: false });
+        const n = new Notification({
+          title: finalPayload.title,
+          body: finalPayload.body,
+          silent: false,
+        });
         n.show();
-        return { ok: true, shown: true };
+        return { ok: true, shown: true, payload: finalPayload };
       }
-      return { ok: true, shown: false, suppressedReason: 'unsupported' };
+      return { ok: true, shown: false, suppressedReason: 'unsupported', payload: finalPayload };
     } catch {
-      return { ok: false, shown: false, suppressedReason: 'error' };
+      return { ok: false, shown: false, suppressedReason: 'error', payload: finalPayload };
     }
   });
 
@@ -507,7 +570,7 @@ export function registerIpcHandlers(deps: {
         }
       : baseProfile;
 
-    const session = deps.ptyService.createSession({
+    const session = await deps.ptyService.createSession({
       profile: effectiveProfile,
       cwd: req.cwd || effectiveProfile.cwd || settings.terminal.defaultCwd || undefined,
       cols: req.cols,
@@ -536,11 +599,11 @@ export function registerIpcHandlers(deps: {
     return { ok: deps.ptyService.resize(sessionId, cols, rows) };
   });
 
-  handle(IPC_CHANNELS.PTY_KILL, (_event, rawArg) => {
+  handle(IPC_CHANNELS.PTY_KILL, async (_event, rawArg) => {
     const { sessionId } = PtyKillRequestSchema.parse(rawArg);
     deps.intellisense.engine.cancelSession(sessionId);
     deps.windowManager.removeSessionOwner(sessionId);
-    return { ok: deps.ptyService.killSession(sessionId) };
+    return { ok: await deps.ptyService.killSession(sessionId) };
   });
 
   handle(IPC_CHANNELS.PTY_ACK, (_event, rawArg) => {
@@ -549,19 +612,25 @@ export function registerIpcHandlers(deps: {
     return { ok: true };
   });
 
-  handle(IPC_CHANNELS.PTY_LIST, () => ({
-    sessions: deps.ptyService.listSessions(),
+  handle(IPC_CHANNELS.PTY_LIST, async () => ({
+    sessions: await deps.ptyService.listSessions(),
   }));
 
-  handle(IPC_CHANNELS.PTY_REATTACH, (event, rawArg) => {
-    const { sessionId } = PtyReattachRequestSchema.parse(rawArg);
-    const snap = deps.ptyService.getReattachSnapshot(sessionId);
+  handle(IPC_CHANNELS.PTY_REATTACH, async (event, rawArg) => {
+    const { sessionId, fromSeq, maxLines } = PtyReattachRequestSchema.parse(rawArg);
+    const snap = await deps.ptyService.getReattachSnapshot(sessionId, { fromSeq, maxLines });
     if (!snap) return { ok: false };
     const entry = deps.windowManager.getEntryByWebContents(event.sender);
     if (entry) {
       deps.windowManager.assignSessionOwner(sessionId, entry.id);
     }
-    return { ok: true, session: snap.session, replayBase64: snap.replayBase64 };
+    return {
+      ok: true,
+      session: snap.session,
+      replayBase64: snap.replayBase64,
+      ...(snap.currentSeq !== undefined ? { currentSeq: snap.currentSeq } : {}),
+      ...(snap.inAltScreen !== undefined ? { inAltScreen: snap.inAltScreen } : {}),
+    };
   });
 
   // --- Settings & Raw JSON Editor ---
@@ -573,12 +642,14 @@ export function registerIpcHandlers(deps: {
   handle(IPC_CHANNELS.SETTINGS_UPDATE, (event, rawArg) => {
     const patch = PartialUserSettingsSchema.parse(rawArg);
     const settings = deps.settingsStore.updateSettings(patch);
+    syncPtyPolicy();
     deps.windowManager.applySettingsToAllWindows(settings, event.sender);
     return { settings };
   });
 
   handle(IPC_CHANNELS.SETTINGS_RESET, (event) => {
     const settings = deps.settingsStore.resetSettings();
+    syncPtyPolicy();
     deps.windowManager.applySettingsToAllWindows(settings, event.sender);
     return { settings };
   });
@@ -591,6 +662,7 @@ export function registerIpcHandlers(deps: {
     const { rawJson } = RawSettingsJsonSaveSchema.parse(rawArg);
     const res = deps.settingsStore.saveRawSettingsJson(rawJson);
     if (res.ok && res.settings) {
+      syncPtyPolicy();
       deps.windowManager.applySettingsToAllWindows(res.settings);
     }
     return res;
@@ -839,5 +911,88 @@ export function registerIpcHandlers(deps: {
       ...res,
       status: deps.intellisense.dynamicSpecProvider.getStatus(),
     };
+  });
+
+  // --- Prompt 9: Local RBAC MCP Agent Gateway (127.0.0.1 loopback only) ---
+  handle(IPC_CHANNELS.MCP_GATEWAY_GET_STATE, () => {
+    if (!deps.mcpGateway) {
+      throw new Error('MCP Agent Gateway is not initialized');
+    }
+    return deps.mcpGateway.getStateSnapshot();
+  });
+
+  handle(IPC_CHANNELS.MCP_GATEWAY_SET_ENABLED, async (_event, rawArg) => {
+    if (!deps.mcpGateway) {
+      throw new Error('MCP Agent Gateway is not initialized');
+    }
+    const req = McpGatewaySetEnabledSchema.parse(rawArg);
+    const cur = deps.settingsStore.getSettings().mcpGateway ?? {
+      enabled: false,
+      port: 0,
+      persistTokenWithSafeStorage: false,
+      approvalTimeoutMs: 60_000,
+    };
+    const nextCfg = {
+      enabled: req.enabled,
+      port: req.port ?? cur.port,
+      persistTokenWithSafeStorage:
+        req.persistTokenWithSafeStorage ?? cur.persistTokenWithSafeStorage,
+      approvalTimeoutMs: req.approvalTimeoutMs ?? cur.approvalTimeoutMs,
+    };
+    const updatedSettings = deps.settingsStore.updateSettings({ mcpGateway: nextCfg });
+    deps.windowManager.broadcast(IPC_CHANNELS.EVT_SETTINGS_SYNC, { settings: updatedSettings });
+    const state = await deps.mcpGateway.configure(nextCfg);
+    return state;
+  });
+
+  handle(IPC_CHANNELS.MCP_GATEWAY_ROTATE_TOKEN, (_event, rawArg) => {
+    if (!deps.mcpGateway) {
+      throw new Error('MCP Agent Gateway is not initialized');
+    }
+    const req = McpGatewayRotateTokenSchema.parse(rawArg ?? {});
+    return deps.mcpGateway.rotateToken(req.agentId);
+  });
+
+  handle(IPC_CHANNELS.MCP_GATEWAY_UPSERT_AGENT, (_event, rawArg) => {
+    if (!deps.mcpGateway) {
+      throw new Error('MCP Agent Gateway is not initialized');
+    }
+    const req = McpGatewayUpsertAgentSchema.parse(rawArg);
+    return deps.mcpGateway.upsertAgent(req);
+  });
+
+  handle(IPC_CHANNELS.MCP_GATEWAY_DELETE_AGENT, (_event, rawArg) => {
+    if (!deps.mcpGateway) {
+      throw new Error('MCP Agent Gateway is not initialized');
+    }
+    const req = McpGatewayDeleteAgentSchema.parse(rawArg);
+    return deps.mcpGateway.deleteAgent(req.agentId);
+  });
+
+  handle(IPC_CHANNELS.MCP_GATEWAY_RESOLVE_APPROVAL, (_event, rawArg) => {
+    if (!deps.mcpGateway) {
+      throw new Error('MCP Agent Gateway is not initialized');
+    }
+    const req = McpGatewayResolveApprovalSchema.parse(rawArg);
+    const result = deps.mcpGateway.resolveApproval(req);
+    return {
+      ...result,
+      state: deps.mcpGateway.getStateSnapshot(),
+    };
+  });
+
+  handle(IPC_CHANNELS.MCP_GATEWAY_GET_AUDIT, () => {
+    if (!deps.mcpGateway) {
+      return { records: [] };
+    }
+    return { records: deps.mcpGateway.getAuditLog(200) };
+  });
+
+  handle(IPC_CHANNELS.MCP_GATEWAY_CLEAR_AUDIT, () => {
+    if (!deps.mcpGateway) {
+      return { ok: false, records: [] };
+    }
+    deps.mcpGateway.clearAuditLog();
+    return { ok: true, records: [] };
   });
 }

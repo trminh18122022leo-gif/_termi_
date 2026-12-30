@@ -8,6 +8,8 @@ coverage/
 .vite/
 *.tsbuildinfo
 *.log
+apps/desktop/resources/pty-host/*.exe
+native/pty-host/target/
 npm-debug.log*
 pnpm-debug.log*
 .DS_Store
@@ -29,5 +31,7 @@ ROADMAP.md
 UPDATE.md
 UPDATE_V2.md
 CHANGELOG.md
-docs/
+docs/*
+!docs/adr/
+!docs/adr/**
 reports/

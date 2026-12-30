@@ -1,7 +1,14 @@
+import type {
+  McpAuditRecord,
+  McpGatewayStateSnapshot,
+} from '@termi/ecosystem';
 import { create } from 'zustand';
 import {
+  AgentNotificationDebouncer,
+  buildAgentNotificationPayload,
   BUILTIN_THEMES,
   buildSshConnectArgs,
+  classifyAgentOutputHeuristic,
   classifyAgentTerminalState,
   classifyCommandActivity,
   DEFAULT_USER_SETTINGS,
@@ -10,10 +17,14 @@ import {
   GRAPHITE_GLASS_THEME,
   ResilientSessionStateMachine,
   resolveScheduledAppearance,
+  type AgentCockpitStatus,
+  type AgentNotificationPayload,
+  type AgentStatusSnapshot,
   type CommandActivityKind,
   type CommandBlockMark,
   type CommandBlockRecord,
   type PaneNode,
+  type McpAgentRole,
   type PartialUserSettings,
   type PersistedPaneNode,
   type PersistedWorkspaceLayout,
@@ -86,6 +97,34 @@ export interface SessionExecutionActivity {
 }
 
 const activityClearTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const agentNotifyDebouncer = new AgentNotificationDebouncer(4000);
+const heuristicCheckTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const heuristicTailDecoder = new TextDecoder('utf-8', { fatal: false });
+const recentRawChunkTail = new Map<string, string>();
+
+function mapCockpitToLegacyState(status: AgentCockpitStatus): TrackedAgentSession['state'] {
+  switch (status) {
+    case 'waiting_input':
+      return 'waiting-approval';
+    case 'done':
+      return 'completed';
+    case 'error':
+      return 'error';
+    case 'running':
+      return 'running';
+    case 'idle':
+    default:
+      return 'idle';
+  }
+}
+
+function appendRecentRawTail(sessionId: string, data: Uint8Array | string): string {
+  const txt = typeof data === 'string' ? data : heuristicTailDecoder.decode(data, { stream: true });
+  const prev = recentRawChunkTail.get(sessionId) ?? '';
+  const next = (prev + txt).slice(-1600);
+  recentRawChunkTail.set(sessionId, next);
+  return next;
+}
 
 export interface TermiStoreState {
   initialized: boolean;
@@ -128,6 +167,8 @@ export interface TermiStoreState {
   paneBlockMode: Record<string, boolean>;
   sessionActivity: Record<string, SessionExecutionActivity>;
   agentSessions: Record<string, TrackedAgentSession>;
+  sessionAgentStatuses: Record<string, AgentStatusSnapshot>;
+  lastAgentNotifications: AgentNotificationPayload[];
   sftpDrawerSessionId: string | null;
   pendingErrorDoctor: { text: string; exitCode: number | null } | null;
   workspacePresets: ProjectWorkspacePreset[];
@@ -138,6 +179,39 @@ export interface TermiStoreState {
   markMode: MarkModeState;
   pendingMultiLinePaste: { sessionId: string; text: string; strippedMarkers?: number } | null;
   pendingOsc52Read: { sessionId: string; selection: string; requestedAt: number } | null;
+  pendingQuitPrompt: { activeSessionCount: number } | null;
+  ptyHostStatus: {
+    mode: 'external-host' | 'in-process-fallback';
+    hostPid: number | null;
+    pipeConnected: boolean;
+    breakawaySupported: boolean;
+    persistentRestartEnabled: boolean;
+    recoveredSessionCount: number;
+    fallbackReason: string | null;
+    state: 'ready' | 'reconnecting' | 'crashed' | 'fallback';
+  } | null;
+  resolveQuitPrompt: (action: 'quit-all' | 'keep-background' | 'cancel', rememberChoice: boolean) => Promise<void>;
+
+  mcpGatewayState: McpGatewayStateSnapshot | null;
+  mcpGatewayAudit: McpAuditRecord[];
+  refreshMcpGateway: () => Promise<void>;
+  setMcpGatewayEnabled: (req: {
+    enabled: boolean;
+    port?: number;
+    persistTokenWithSafeStorage?: boolean;
+    approvalTimeoutMs?: number;
+  }) => Promise<void>;
+  upsertMcpAgent: (req: { id?: string; name: string; role: McpAgentRole }) => Promise<void>;
+  deleteMcpAgent: (agentId: string) => Promise<void>;
+  rotateMcpToken: (agentId?: string) => Promise<void>;
+  resolveMcpApproval: (req: {
+    approvalId: string;
+    decision: 'approve' | 'reject';
+    approvalToken?: string;
+    expectedCommand?: string;
+    expectedSessionId?: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  clearMcpAudit: () => Promise<void>;
 
   commandPaletteOpen: boolean;
   tabSwitcherOpen: boolean;
@@ -281,6 +355,13 @@ function pruneClosedSessionState(state: TermiStoreState, closedSessionIds: strin
       clearTimeout(timer);
       sshReconnectTimers.delete(sid);
     }
+    const hTimer = heuristicCheckTimers.get(sid);
+    if (hTimer) {
+      clearTimeout(hTimer);
+      heuristicCheckTimers.delete(sid);
+    }
+    recentRawChunkTail.delete(sid);
+    agentNotifyDebouncer.resetSession(sid);
     sshStateMachines.delete(sid);
   }
   return {
@@ -291,6 +372,7 @@ function pruneClosedSessionState(state: TermiStoreState, closedSessionIds: strin
     paneBlockMode: omitSessionKeys(state.paneBlockMode, closedSet),
     sessionActivity: omitSessionKeys(state.sessionActivity, closedSet),
     agentSessions: omitSessionKeys(state.agentSessions, closedSet),
+    sessionAgentStatuses: omitSessionKeys(state.sessionAgentStatuses, closedSet),
     searchStats: omitSessionKeys(state.searchStats, closedSet),
     sftpDrawerSessionId:
       state.sftpDrawerSessionId && closedSet.has(state.sftpDrawerSessionId)
@@ -634,6 +716,8 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
   paneBlockMode: {},
   sessionActivity: {},
   agentSessions: {},
+  sessionAgentStatuses: {},
+  lastAgentNotifications: [],
   sftpDrawerSessionId: null,
   pendingErrorDoctor: null,
   workspacePresets: [],
@@ -644,6 +728,10 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
   markMode: INITIAL_MARK_MODE,
   pendingMultiLinePaste: null,
   pendingOsc52Read: null,
+  pendingQuitPrompt: null,
+  ptyHostStatus: null,
+  mcpGatewayState: null,
+  mcpGatewayAudit: [],
 
   commandPaletteOpen: false,
   tabSwitcherOpen: false,
@@ -965,8 +1053,118 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
         },
       });
 
+      const emitAgentNotification = (params: {
+        sessionId: string;
+        sessionLabel: string;
+        status: AgentCockpitStatus;
+        source: 'osc7501' | 'heuristic';
+        detailMessage?: string;
+        allowEvenIfFocused?: boolean;
+      }) => {
+        const cur = get();
+        if (!cur.settings.terminal.aiAgentNotifications) return;
+        if (params.status === 'error' && cur.settings.terminal.aiAgentNotifyOnError === false) return;
+        if (params.status !== 'waiting_input' && params.status !== 'error' && params.status !== 'done') {
+          return;
+        }
+        const ownerTab = cur.tabs.find((t) => Boolean(findLeafBySessionId(t.root, params.sessionId)));
+        const isUserViewing =
+          cur.powerState.windowFocused &&
+          cur.activeView === 'terminal' &&
+          ownerTab?.id === cur.activeTabId;
+        if (isUserViewing && !params.allowEvenIfFocused) return;
+        if (!agentNotifyDebouncer.shouldSend(params.sessionId, params.status)) return;
+
+        const privacyMode = cur.settings.terminal.aiAgentNotificationPrivacy !== false;
+        const locale = cur.settings.locale === 'vi' ? 'vi' : 'en';
+        const payload = buildAgentNotificationPayload({
+          sessionId: params.sessionId,
+          sessionLabel: params.sessionLabel,
+          status: params.status,
+          source: params.source,
+          detailMessage: params.detailMessage,
+          locale,
+          privacyMode,
+        });
+
+        set((s) => ({
+          lastAgentNotifications: [payload, ...s.lastAgentNotifications].slice(0, 20),
+        }));
+
+        void window.termi.app.notify({
+          title: payload.title,
+          body: payload.body,
+          sessionId: payload.sessionId,
+          sessionLabel: params.sessionLabel,
+          status: payload.status,
+          source: payload.source,
+          detailMessage: privacyMode ? undefined : params.detailMessage,
+        });
+      };
+
       window.termi.pty.onData(({ sessionId, data }) => {
         terminalManager.writeData(sessionId, data);
+        appendRecentRawTail(sessionId, data);
+
+        // Throttled ReDoS-safe fallback heuristic (NEVER overrides live OSC 7501 status)
+        if (!heuristicCheckTimers.has(sessionId)) {
+          heuristicCheckTimers.set(
+            sessionId,
+            setTimeout(() => {
+              heuristicCheckTimers.delete(sessionId);
+              const cur = get();
+              const existingStatus = cur.sessionAgentStatuses[sessionId];
+              if (existingStatus?.source === 'osc7501') return;
+              const sess = cur.sessions[sessionId];
+              if (!sess || sess.status !== 'running' || sess.isSecretInput) return;
+
+              const tailText = recentRawChunkTail.get(sessionId) ?? '';
+              const hStatus = classifyAgentOutputHeuristic({
+                promptState: sess.promptState,
+                recentOutput: tailText,
+                exitCode: sess.exitCode,
+                previousStatus: existingStatus?.status,
+              });
+              if (!hStatus) return;
+
+              // Only surface heuristic status for tracked agents OR explicit waiting_input/error cues
+              const isTracked = Boolean(cur.agentSessions[sessionId]);
+              if (!isTracked && hStatus.status !== 'waiting_input' && hStatus.status !== 'error') {
+                return;
+              }
+              if (existingStatus?.status === hStatus.status && existingStatus?.message === hStatus.message) {
+                return;
+              }
+
+              const changedState = existingStatus?.status !== hStatus.status;
+              set((state) => {
+                const nextStatuses = { ...state.sessionAgentStatuses, [sessionId]: hStatus };
+                const nextAgents = { ...state.agentSessions };
+                if (nextAgents[sessionId]) {
+                  nextAgents[sessionId] = {
+                    ...nextAgents[sessionId],
+                    state: mapCockpitToLegacyState(hStatus.status),
+                    cockpitStatus: hStatus.status,
+                    source: 'heuristic',
+                    updatedAt: hStatus.updatedAt,
+                    lastMessage: hStatus.message ?? nextAgents[sessionId].lastMessage,
+                  };
+                }
+                return { sessionAgentStatuses: nextStatuses, agentSessions: nextAgents };
+              });
+
+              if (changedState && (hStatus.status === 'waiting_input' || hStatus.status === 'error')) {
+                emitAgentNotification({
+                  sessionId,
+                  sessionLabel: cur.agentSessions[sessionId]?.agentName ?? sess.shellName,
+                  status: hStatus.status,
+                  source: 'heuristic',
+                  detailMessage: hStatus.message,
+                });
+              }
+            }, 250)
+          );
+        }
       });
 
       window.termi.pty.onMeta((meta) => {
@@ -1123,65 +1321,141 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
           }
 
           const nextAgentSessions = { ...state.agentSessions };
+          const nextAgentStatuses = { ...state.sessionAgentStatuses };
+          let pendingNotif: {
+            sessionId: string;
+            sessionLabel: string;
+            status: AgentCockpitStatus;
+            source: 'osc7501' | 'heuristic';
+            detailMessage?: string;
+            allowEvenIfFocused?: boolean;
+          } | null = null;
+
+          // Authoritative OSC 7501 status update (takes precedence over heuristics)
+          if (meta.agentStatus !== undefined) {
+            const prevStatus = state.sessionAgentStatuses[meta.sessionId];
+            if (meta.agentStatus === null) {
+              if (nextAgentStatuses[meta.sessionId]?.source === 'osc7501') {
+                delete nextAgentStatuses[meta.sessionId];
+              }
+            } else {
+              nextAgentStatuses[meta.sessionId] = meta.agentStatus;
+              const prevAgent = nextAgentSessions[meta.sessionId];
+              const displayName =
+                meta.agentStatus.app || prevAgent?.agentName || updated.shellName;
+              nextAgentSessions[meta.sessionId] = {
+                sessionId: meta.sessionId,
+                agentId: meta.agentStatus.app ?? prevAgent?.agentId ?? 'osc7501-agent',
+                agentName: displayName,
+                cwd: updated.cwd,
+                state: mapCockpitToLegacyState(meta.agentStatus.status),
+                cockpitStatus: meta.agentStatus.status,
+                source: 'osc7501',
+                kind: meta.agentStatus.kind,
+                progress: meta.agentStatus.progress,
+                app: meta.agentStatus.app,
+                startedAt: prevAgent?.startedAt ?? Date.now(),
+                updatedAt: meta.agentStatus.updatedAt,
+                lastMessage: meta.agentStatus.message ?? meta.agentStatus.title ?? '',
+                exitCode: meta.exitCode ?? updated.exitCode ?? null,
+              };
+              if (
+                prevStatus?.status !== meta.agentStatus.status &&
+                (meta.agentStatus.status === 'waiting_input' ||
+                  meta.agentStatus.status === 'error' ||
+                  meta.agentStatus.status === 'done')
+              ) {
+                pendingNotif = {
+                  sessionId: meta.sessionId,
+                  sessionLabel: displayName,
+                  status: meta.agentStatus.status,
+                  source: 'osc7501',
+                  detailMessage: meta.agentStatus.message ?? meta.agentStatus.title,
+                  allowEvenIfFocused: true,
+                };
+              }
+            }
+          }
+
           const detectedAgent = meta.activeCommand ? detectAgentFromCommand(meta.activeCommand) : null;
           if (detectedAgent) {
+            const liveOsc = nextAgentStatuses[meta.sessionId];
             nextAgentSessions[meta.sessionId] = {
               sessionId: meta.sessionId,
               agentId: detectedAgent.agentId,
               agentName: detectedAgent.agentName,
               cwd: updated.cwd,
-              state: 'running',
+              state: liveOsc ? mapCockpitToLegacyState(liveOsc.status) : 'running',
+              cockpitStatus: liveOsc?.status ?? 'running',
+              source: liveOsc?.source ?? 'heuristic',
               startedAt: Date.now(),
               updatedAt: Date.now(),
               lastMessage: meta.activeCommand!.slice(0, 120),
               exitCode: null,
             };
-          } else if (nextAgentSessions[meta.sessionId]) {
+          } else if (nextAgentSessions[meta.sessionId] && meta.agentStatus === undefined) {
             const existingAgent = nextAgentSessions[meta.sessionId];
-            const tail = terminalManager.getRecentPlainTail(meta.sessionId, 500);
-            const classified = classifyAgentTerminalState({
-              promptState: updated.promptState,
-              recentOutput: tail,
-              exitCode: meta.exitCode ?? updated.exitCode,
-              exited: false,
-              previousState: existingAgent.state,
-            });
-            if (classified.state !== existingAgent.state || classified.summary !== existingAgent.lastMessage) {
-              const shouldNotify =
-                state.settings.terminal.aiAgentNotifications &&
-                classified.state !== existingAgent.state &&
-                (classified.state === 'waiting-approval' ||
-                  classified.state === 'completed' ||
-                  classified.state === 'error') &&
-                (!state.powerState.windowFocused ||
-                  state.tabs.find((t) => Boolean(findLeafBySessionId(t.root, meta.sessionId)))?.id !==
-                    state.activeTabId);
-              nextAgentSessions[meta.sessionId] = {
-                ...existingAgent,
-                cwd: updated.cwd,
-                state: classified.state,
-                updatedAt: Date.now(),
-                lastMessage: classified.summary,
-                exitCode: meta.exitCode ?? existingAgent.exitCode,
-              };
-              if (shouldNotify) {
-                void window.termi.app.notify({
-                  title: `Termi · ${existingAgent.agentName}`,
-                  body:
-                    classified.state === 'waiting-approval'
-                      ? `Needs approval: ${classified.summary}`
-                      : classified.state === 'error'
-                        ? `Error: ${classified.summary}`
-                        : `Completed: ${classified.summary}`,
-                });
+            if (nextAgentStatuses[meta.sessionId]?.source !== 'osc7501') {
+              const tail = terminalManager.getRecentPlainTail(meta.sessionId, 500);
+              const classified = classifyAgentTerminalState({
+                promptState: updated.promptState,
+                recentOutput: tail,
+                exitCode: meta.exitCode ?? updated.exitCode,
+                exited: false,
+                previousState: existingAgent.state,
+              });
+              const hSnap = classifyAgentOutputHeuristic({
+                promptState: updated.promptState,
+                recentOutput: tail,
+                exitCode: meta.exitCode ?? updated.exitCode,
+                exited: false,
+                previousStatus: existingAgent.cockpitStatus,
+              });
+              if (classified.state !== existingAgent.state || classified.summary !== existingAgent.lastMessage) {
+                nextAgentSessions[meta.sessionId] = {
+                  ...existingAgent,
+                  cwd: updated.cwd,
+                  state: classified.state,
+                  cockpitStatus: hSnap?.status,
+                  source: 'heuristic',
+                  updatedAt: Date.now(),
+                  lastMessage: classified.summary,
+                  exitCode: meta.exitCode ?? existingAgent.exitCode,
+                };
+                if (hSnap) nextAgentStatuses[meta.sessionId] = hSnap;
+                if (
+                  classified.state !== existingAgent.state &&
+                  (classified.state === 'waiting-approval' ||
+                    classified.state === 'completed' ||
+                    classified.state === 'error')
+                ) {
+                  pendingNotif = {
+                    sessionId: meta.sessionId,
+                    sessionLabel: existingAgent.agentName,
+                    status:
+                      classified.state === 'waiting-approval'
+                        ? 'waiting_input'
+                        : classified.state === 'error'
+                          ? 'error'
+                          : 'done',
+                    source: 'heuristic',
+                    detailMessage: classified.summary,
+                  };
+                }
               }
             }
+          }
+
+          if (pendingNotif) {
+            const np = pendingNotif;
+            queueMicrotask(() => emitAgentNotification(np));
           }
 
           return {
             sessions: { ...state.sessions, [meta.sessionId]: updated },
             sessionActivity: nextActivity,
             agentSessions: nextAgentSessions,
+            sessionAgentStatuses: nextAgentStatuses,
             tabAttention: nextTabAttention,
             tabs,
           };
@@ -1316,6 +1590,53 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
         void get().executeCliActions(actions);
       });
 
+      window.termi.app.onQuitPrompt(({ activeSessionCount }) => {
+        set({ pendingQuitPrompt: { activeSessionCount } });
+      });
+
+      window.termi.pty.onHostState((hostStatus) => {
+        set({ ptyHostStatus: hostStatus });
+        const curLocale = get().settings.locale ?? 'en';
+        if (hostStatus.state === 'crashed') {
+          set({
+            statusBanner:
+              curLocale === 'vi'
+                ? 'Tiến trình PTY Host đã thoát bất ngờ. Nội dung hiển thị cũ vẫn được giữ nguyên; mở tab mới để khởi chạy lại Host.'
+                : 'The PTY Host exited unexpectedly. Existing screen text is preserved; open a new tab to start a fresh host.',
+          });
+        } else if (hostStatus.state === 'fallback' && hostStatus.fallbackReason && !hostStatus.fallbackReason.includes('not found')) {
+          set({
+            statusBanner:
+              curLocale === 'vi'
+                ? `Không thể dùng PTY Host độc lập (${hostStatus.fallbackReason}); đang chạy chế độ dự phòng nội tiến trình.`
+                : `PTY Host unavailable (${hostStatus.fallbackReason}); running in-process fallback.`,
+          });
+        }
+      });
+
+      void window.termi.pty
+        .getHostStatus()
+        .then((s) => set({ ptyHostStatus: s }))
+        .catch(() => {});
+
+      window.termi.mcpGateway.onStateChanged((mcpState) => {
+        set({ mcpGatewayState: mcpState });
+        void window.termi.mcpGateway
+          .getAudit()
+          .then((res) => set({ mcpGatewayAudit: res.records }))
+          .catch(() => {});
+      });
+
+      void window.termi.mcpGateway
+        .getState()
+        .then((mcpState) => set({ mcpGatewayState: mcpState }))
+        .catch(() => {});
+
+      void window.termi.mcpGateway
+        .getAudit()
+        .then((res) => set({ mcpGatewayAudit: res.records }))
+        .catch(() => {});
+
       window.termi.window.onMaximizedChanged(({ isMaximized }) => {
         set({ isMaximized });
       });
@@ -1384,12 +1705,17 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
             });
           }
           if (reattachedTabs.length > 0) {
+            const loc = get().settings.locale ?? 'en';
             set({
               tabs: reattachedTabs,
               tabMruOrder: reattachedTabs.map((t) => t.id),
               activeTabId: reattachedTabs[0].id,
               sessions: reattachedSessions,
               initialized: true,
+              statusBanner:
+                loc === 'vi'
+                  ? `Đã nối lại ${reattachedTabs.length} phiên terminal đang chạy từ tiến trình PTY Host độc lập.`
+                  : `Reattached ${reattachedTabs.length} live terminal session(s) from the independent PTY Host.`,
             });
             return;
           }
@@ -2217,6 +2543,64 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
     if (pending) {
       terminalManager.focus(pending.sessionId);
     }
+  },
+
+  resolveQuitPrompt: async (action, rememberChoice) => {
+    set({ pendingQuitPrompt: null });
+    await window.termi.app.resolveQuitPolicy({ action, rememberChoice });
+  },
+
+  refreshMcpGateway: async () => {
+    try {
+      const [st, aud] = await Promise.all([
+        window.termi.mcpGateway.getState(),
+        window.termi.mcpGateway.getAudit(),
+      ]);
+      set({ mcpGatewayState: st, mcpGatewayAudit: aud.records });
+    } catch {
+      // Non-fatal
+    }
+  },
+
+  setMcpGatewayEnabled: async (req) => {
+    const st = await window.termi.mcpGateway.setEnabled(req);
+    set({ mcpGatewayState: st });
+  },
+
+  upsertMcpAgent: async (req) => {
+    const res = await window.termi.mcpGateway.upsertAgent(req);
+    set({ mcpGatewayState: res.state });
+  },
+
+  deleteMcpAgent: async (agentId) => {
+    const res = await window.termi.mcpGateway.deleteAgent(agentId);
+    set({ mcpGatewayState: res.state });
+  },
+
+  rotateMcpToken: async (agentId) => {
+    const res = await window.termi.mcpGateway.rotateToken({ agentId });
+    set({ mcpGatewayState: res.state });
+  },
+
+  resolveMcpApproval: async (req) => {
+    const res = await window.termi.mcpGateway.resolveApproval(req);
+    set({ mcpGatewayState: res.state });
+    try {
+      const aud = await window.termi.mcpGateway.getAudit();
+      set({ mcpGatewayAudit: aud.records });
+    } catch {
+      // Non-fatal
+    }
+    return { ok: res.ok, error: res.error };
+  },
+
+  clearMcpAudit: async () => {
+    const res = await window.termi.mcpGateway.clearAudit();
+    set({ mcpGatewayAudit: res.records });
+    void window.termi.mcpGateway
+      .getState()
+      .then((st) => set({ mcpGatewayState: st }))
+      .catch(() => {});
   },
 
   approveOsc52Read: async () => {

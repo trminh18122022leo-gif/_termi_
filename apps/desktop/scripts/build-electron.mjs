@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import esbuild from 'esbuild';
 import { syncConptyToNodePty } from '../../../scripts/sync-conpty.mjs';
+import { buildPtyHost } from './build-pty-host.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
@@ -58,6 +59,11 @@ async function build() {
 
   // Sync verified bundled ConPTY v1.25+ into node-pty on Windows so runtime loads v1.25+
   syncConptyToNodePty(path.resolve(rootDir, '..', '..'));
+
+  // Build zero-crate Rust out-of-process PTY Host on Windows (no-op on macOS/Linux)
+  if (process.platform === 'win32') {
+    buildPtyHost();
+  }
 
   // Copy shell integration helper scripts (session-only, never modifies user profiles)
   const srcScripts = path.join(rootDir, 'resources', 'shell-integration');

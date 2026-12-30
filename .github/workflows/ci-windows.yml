@@ -38,6 +38,21 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
 
+      - name: Report Rust toolchain (for zero-crate termi-pty-host.exe)
+        shell: pwsh
+        run: |
+          rustc --version
+          cargo --version
+
+      - name: Lint & unit-test native Rust PTY Host (zero external crates)
+        shell: pwsh
+        working-directory: native/pty-host
+        run: |
+          cargo clippy --all-targets -- -D warnings
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Install dependencies (frozen lockfile)
         run: corepack pnpm install --frozen-lockfile
 
@@ -119,6 +134,9 @@ jobs:
 
       - name: Verify packaged ConPTY binaries (PE FileVersion & SHA-256)
         run: node scripts/verify-conpty.mjs --mode packaged --dir release/win-unpacked
+
+      - name: Verify packaged PTY Host binary (PE64 ASLR/DEP/CFG & VS_VERSION_INFO)
+        run: node scripts/verify-pty-host.mjs --dir release/win-unpacked
 
       - name: Verify 6/6 Electron Security Fuses on Termi.exe
         run: corepack pnpm verify:fuses

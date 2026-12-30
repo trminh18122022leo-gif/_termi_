@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { flipFuses, FuseVersion, FuseV1Options } from '@electron/fuses';
 import { syncAllConptyInDir } from '../../../scripts/sync-conpty.mjs';
 import { verifyPackagedConpty } from '../../../scripts/verify-conpty.mjs';
+import { verifyPtyHostBinary } from '../../../scripts/verify-pty-host.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoVersionJsonPath = path.resolve(__dirname, '../../../resources/conpty/VERSION.json');
@@ -76,6 +77,17 @@ export default async function afterPack(context) {
     }
     console.log(
       `[termi:conpty] Verified ${verifyRes.checkedFiles.length} ConPTY binaries (v${verifyRes.packageVersion}) across resources & app.asar.unpacked.`
+    );
+
+    const ptyHostPath = path.join(appOutDir, 'resources', 'pty-host', 'termi-pty-host.exe');
+    const ptyHostRes = verifyPtyHostBinary(ptyHostPath);
+    if (!ptyHostRes.ok) {
+      throw new Error(
+        `[termi:pty-host] Packaged PTY Host verification FAILED:\n${ptyHostRes.errors.join('\n')}`
+      );
+    }
+    console.log(
+      `[termi:pty-host] Verified ${ptyHostPath} (${ptyHostRes.bytes} bytes, GuardFlags=0x${ptyHostRes.peSecurity.guardFlags.toString(16)}, v${ptyHostRes.peVersion.fileVersion}).`
     );
   }
 

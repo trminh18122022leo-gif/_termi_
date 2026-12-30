@@ -81,6 +81,11 @@ export interface UiMessages {
     formatJson: string;
     saveJson: string;
     savedJson: string;
+    quitPromptTitle: string;
+    quitPromptDesc: string;
+    quitPromptRemember: string;
+    quitCloseAll: string;
+    quitKeepBackground: string;
   };
   statusbar: {
     noSession: string;
@@ -147,6 +152,8 @@ export interface UiMessages {
       explorer: string;
       cliShim: string;
       defaultTerm: string;
+      mcpGateway: string;
+      osc7501: string;
       extensions: string;
       diagnostics: string;
     };
@@ -288,6 +295,11 @@ export interface UiMessages {
     copyOnSelectDesc: string;
     preWarmTray: string;
     preWarmTrayDesc: string;
+    keepSessionsBg: string;
+    keepSessionsBgDesc: string;
+    bgIdleTtl: string;
+    bgIdleTtlDesc: string;
+    minutesUnit: string;
     sixelImages: string;
     sixelImagesDesc: string;
     deepPsReadLine: string;
@@ -506,6 +518,11 @@ export interface UiMessages {
     backpressurePausesLabel: string;
     ownedPidsLabel: string;
     conptyRuntimeLabel: string;
+    ptyHostModeLabel: string;
+    ptyHostExternal: string;
+    ptyHostFallback: string;
+    ptyHostPidLabel: string;
+    ptyHostBreakawayLabel: string;
     refresh: string;
   };
   extensions: {
@@ -555,6 +572,117 @@ export interface UiMessages {
     settingsRecoveredInvalidSchema: string;
     wasmFallbackBanner: string;
     conptyFallbackBanner: string;
+    ptyHostReattachedBanner: string;
+    ptyHostCrashedBanner: string;
+    ptyHostFallbackBanner: string;
+    ptyHostRestartDisabledBanner: string;
+  };
+  mcpGateway: {
+    title: string;
+    subtitle: string;
+    statusRunning: string;
+    statusStopped: string;
+    enableLabel: string;
+    enableDesc: string;
+    endpointLabel: string;
+    portLabel: string;
+    applyPortBtn: string;
+    persistTokenLabel: string;
+    persistTokenDesc: string;
+    safeStorageUnavailableNote: string;
+    securityNote: string;
+    openInAiHubBtn: string;
+    agentsTitle: string;
+    addAgentPlaceholder: string;
+    addAgentBtn: string;
+    roleLabel: string;
+    roles: {
+      'read-only': string;
+      'create-session': string;
+      'write-with-approval': string;
+      'write-trusted': string;
+    };
+    copyTokenBtn: string;
+    copiedTokenLabel: string;
+    rotateTokenBtn: string;
+    deleteAgentBtn: string;
+    defaultBadge: string;
+    pendingTitle: string;
+    pendingEmpty: string;
+    modalTitle: string;
+    modalSubtitle: string;
+    modalAgentLabel: string;
+    modalSessionLabel: string;
+    modalCwdLabel: string;
+    modalCommandLabel: string;
+    modalRiskLabel: string;
+    modalHashLabel: string;
+    modalExpiresIn: string;
+    riskLevels: {
+      safe: string;
+      caution: string;
+      destructive: string;
+    };
+    approveBtn: string;
+    rejectBtn: string;
+    auditTitle: string;
+    auditEmpty: string;
+    clearAuditBtn: string;
+    refreshBtn: string;
+    auditColTime: string;
+    auditColAgent: string;
+    auditColTool: string;
+    auditColSession: string;
+    auditColCommand: string;
+    auditColDecision: string;
+    auditColApprovedBy: string;
+    auditColHash: string;
+    decisions: {
+      allowed: string;
+      denied: string;
+      approved: string;
+      rejected: string;
+      expired: string;
+    };
+  };
+  cockpit: {
+    title: string;
+    subtitle: string;
+    emptyState: string;
+    groupByProject: string;
+    projectLabel: string;
+    ungroupedLabel: string;
+    focusSession: string;
+    notifyLabel: string;
+    privacyLabel: string;
+    privacyDesc: string;
+    notifyOnErrorLabel: string;
+    trustModeLabel: string;
+    trustModeDesc: string;
+    trustModes: {
+      'local-only': string;
+      'allow-remote': string;
+      off: string;
+    };
+    reviewGitDiff: string;
+    hideDiffDrawer: string;
+    statuses: {
+      idle: string;
+      running: string;
+      waiting_input: string;
+      done: string;
+      error: string;
+    };
+    sources: {
+      osc7501: string;
+      heuristic: string;
+    };
+    blockKinds: {
+      permission: string;
+      question: string;
+      auth: string;
+    };
+    settingsSectionTitle: string;
   };
 }
 
@@ -642,6 +770,12 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       formatJson: 'Format JSON',
       saveJson: 'Validate & Save',
       savedJson: 'Settings saved and synchronized across all windows.',
+      quitPromptTitle: 'Active terminal sessions are still running',
+      quitPromptDesc:
+        '{count} session(s) are currently active. Do you want to close all sessions and exit completely, or keep them running in the background until idle timeout?',
+      quitPromptRemember: 'Remember my choice (changeable anytime in Settings)',
+      quitCloseAll: 'Quit & close all sessions',
+      quitKeepBackground: 'Keep sessions running',
     },
     statusbar: {
       noSession: 'No session',
@@ -708,6 +842,8 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
         explorer: 'Windows Explorer Context Menu ("Open in Termi")',
         cliShim: 'CLI Launcher (`termi` in User PATH)',
         defaultTerm: 'Default Terminal Policy (MSIX / ITerminalHandoff)',
+        mcpGateway: 'Local MCP Agent Gateway (Loopback RBAC)',
+        osc7501: 'OSC 7501 Agent Status & Notification Privacy',
         extensions: 'Packs & WASM Sandbox Plugins',
         diagnostics: 'Process Memory, ConPTY & PID Diagnostics',
       },
@@ -857,6 +993,13 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       preWarmTray: 'Keep Pre-Warmed in System Tray',
       preWarmTrayDesc:
         'Opt-in instant launch: closing the last window hides Termi to the tray instead of exiting (use Tray → Quit to exit completely).',
+      keepSessionsBg: 'Keep sessions running in background on close',
+      keepSessionsBgDesc:
+        'Off by default. When enabled, closing Termi detaches the independent PTY Host so shells and AI agents keep running until idle timeout.',
+      bgIdleTtl: 'Background Host idle timeout',
+      bgIdleTtlDesc:
+        'Automatically terminates the detached PTY Host and all remaining shells after no window is attached for this duration.',
+      minutesUnit: 'min',
       sixelImages: 'Sixel & Inline Images (Memory-Bounded)',
       sixelImagesDesc:
         'Enables Sixel / iTerm2 inline graphics live with strict 4 MP / 32 MB anti-DoS caps (disabled in Performance Mode).',
@@ -1101,6 +1244,11 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       backpressurePausesLabel: 'Backpressure pauses:',
       ownedPidsLabel: 'Owned PIDs:',
       conptyRuntimeLabel: 'ConPTY Runtime:',
+      ptyHostModeLabel: 'PTY Host:',
+      ptyHostExternal: 'Independent Host (termi-pty-host.exe)',
+      ptyHostFallback: 'In-process Fallback (node-pty)',
+      ptyHostPidLabel: 'Host PID:',
+      ptyHostBreakawayLabel: 'Job Breakaway:',
       refresh: 'Refresh',
     },
     extensions: {
@@ -1162,6 +1310,131 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
         'WASM VT engine (ghostty-vt.wasm) could not be loaded; fell back safely to WebGL2.',
       conptyFallbackBanner:
         'Bundled ConPTY could not be initialized ({reason}); fell back safely to Windows system ConPTY.',
+      ptyHostReattachedBanner:
+        'Reattached {count} live terminal session(s) from the independent PTY Host.',
+      ptyHostCrashedBanner:
+        'The PTY Host exited unexpectedly. Existing screen text is preserved; open a new tab to start a fresh host.',
+      ptyHostFallbackBanner:
+        'PTY Host unavailable ({reason}); running in-process fallback.',
+      ptyHostRestartDisabledBanner:
+        'OS credential encryption unavailable; cross-restart PTY reattachment is disabled (in-app reload still works).',
+    },
+    mcpGateway: {
+      title: 'Local MCP Agent Gateway (Loopback)',
+      subtitle:
+        'Built-in Streamable HTTP MCP server strictly bound to 127.0.0.1 with DNS rebinding protection, per-agent RBAC, single-use SHA-256 command approval, and redacted audit logging.',
+      statusRunning: 'Listening (127.0.0.1)',
+      statusStopped: 'Stopped (Default Off)',
+      enableLabel: 'Enable Local MCP Server',
+      enableDesc:
+        'Off by default. Exposes list_sessions, read_session_output, create_session, and send_command only on 127.0.0.1 with Bearer token authentication.',
+      endpointLabel: 'Endpoint:',
+      portLabel: 'Port (0 = auto):',
+      applyPortBtn: 'Apply',
+      persistTokenLabel: 'Persist tokens via OS safeStorage',
+      persistTokenDesc:
+        'When off, fresh CSPRNG Bearer tokens are generated on every server start. When on, tokens are encrypted with OS safeStorage (fail-closed).',
+      safeStorageUnavailableNote:
+        'OS credential encryption unavailable — tokens stay strictly in memory only.',
+      securityNote:
+        'Security: Bound exclusively to 127.0.0.1 (no LAN exposure), validates Host/Origin against DNS rebinding, strips OSC 52/OSC 8/CSI/Kitty escapes, and marks terminal output as untrusted data.',
+      openInAiHubBtn: 'Manage in AI Hub → MCP',
+      agentsTitle: 'Registered Local Agents & Permissions',
+      addAgentPlaceholder: 'Agent name (e.g. Claude Code, Codex CLI)',
+      addAgentBtn: 'Add Agent',
+      roleLabel: 'Role',
+      roles: {
+        'read-only': 'Read-only (default)',
+        'create-session': 'Read + Create session',
+        'write-with-approval': 'Write with approval',
+        'write-trusted': 'Write trusted (safe auto, risky approved)',
+      },
+      copyTokenBtn: 'Copy Token',
+      copiedTokenLabel: 'Copied',
+      rotateTokenBtn: 'Rotate',
+      deleteAgentBtn: 'Remove',
+      defaultBadge: 'default',
+      pendingTitle: 'Pending Command Approvals',
+      pendingEmpty: 'No pending commands waiting for approval.',
+      modalTitle: 'Approve Agent Command',
+      modalSubtitle:
+        'An external local MCP agent requested executing a command in your terminal. Review every byte carefully before approving.',
+      modalAgentLabel: 'Agent',
+      modalSessionLabel: 'Session',
+      modalCwdLabel: 'Directory',
+      modalCommandLabel: 'Exact Command',
+      modalRiskLabel: 'Risk',
+      modalHashLabel: 'SHA-256 Approval Hash',
+      modalExpiresIn: 'Expires in {sec}s (fail-closed)',
+      riskLevels: {
+        safe: 'Low Risk',
+        caution: 'Caution',
+        destructive: 'Destructive',
+      },
+      approveBtn: 'Approve & Execute',
+      rejectBtn: 'Reject',
+      auditTitle: 'MCP Gateway Audit Log (Redacted)',
+      auditEmpty: 'No MCP agent requests recorded yet.',
+      clearAuditBtn: 'Clear Log',
+      refreshBtn: 'Refresh',
+      auditColTime: 'Time',
+      auditColAgent: 'Agent',
+      auditColTool: 'Tool',
+      auditColSession: 'Session',
+      auditColCommand: 'Command',
+      auditColDecision: 'Decision',
+      auditColApprovedBy: 'Approved By',
+      auditColHash: 'SHA-256',
+      decisions: {
+        allowed: 'Allowed',
+        denied: 'Denied',
+        approved: 'Approved',
+        rejected: 'Rejected',
+        expired: 'Expired',
+      },
+    },
+    cockpit: {
+      title: 'Multi-Agent Cockpit',
+      subtitle:
+        'Live OSC 7501 Program Status Protocol telemetry plus explicitly labeled heuristic fallback, grouped by workspace/project.',
+      emptyState:
+        'Emit OSC 7501 status updates or launch Claude Code / Codex CLI / Gemini CLI below to monitor parallel sessions.',
+      groupByProject: 'Group by project',
+      projectLabel: 'Project',
+      ungroupedLabel: 'All Sessions',
+      focusSession: 'Focus',
+      notifyLabel: 'Desktop alerts (opt-in)',
+      privacyLabel: 'Notification privacy mode',
+      privacyDesc:
+        'When enabled (default), OS notifications show only generic status labels and never include terminal output, commands, or secrets.',
+      notifyOnErrorLabel: 'Notify on errors',
+      trustModeLabel: 'OSC 7501 trust policy',
+      trustModeDesc:
+        'Controls which terminal sessions may emit OSC 7501 agent status metadata. Remote SSH sessions are blocked by default.',
+      trustModes: {
+        'local-only': 'Local sessions only (default)',
+        'allow-remote': 'Allow remote SSH sessions',
+        off: 'Disabled (ignore OSC 7501)',
+      },
+      reviewGitDiff: 'Review Git Diff',
+      hideDiffDrawer: 'Hide Diff Drawer',
+      statuses: {
+        idle: 'Idle',
+        running: 'Running',
+        waiting_input: 'Waiting',
+        done: 'Done',
+        error: 'Error',
+      },
+      sources: {
+        osc7501: 'OSC 7501',
+        heuristic: 'Heuristic',
+      },
+      blockKinds: {
+        permission: 'Permission',
+        question: 'Question',
+        auth: 'Auth',
+      },
+      settingsSectionTitle: 'Agent Status (OSC 7501) & Notification Privacy',
     },
   },
   vi: {
@@ -1247,6 +1520,12 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       formatJson: 'Định dạng JSON',
       saveJson: 'Kiểm tra & Lưu',
       savedJson: 'Đã lưu cấu hình và đồng bộ tất cả cửa sổ.',
+      quitPromptTitle: 'Vẫn còn phiên terminal đang chạy',
+      quitPromptDesc:
+        'Hiện có {count} phiên đang hoạt động. Bạn muốn đóng toàn bộ phiên và thoát hẳn, hay giữ các phiên tiếp tục chạy nền cho tới khi hết thời gian chờ rảnh?',
+      quitPromptRemember: 'Ghi nhớ lựa chọn của tôi (đổi lại bất cứ lúc nào trong Cài đặt)',
+      quitCloseAll: 'Thoát & đóng toàn bộ phiên',
+      quitKeepBackground: 'Giữ phiên chạy nền',
     },
     statusbar: {
       noSession: 'Chưa có phiên',
@@ -1313,6 +1592,8 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
         explorer: 'Menu chuột phải Explorer ("Open in Termi")',
         cliShim: 'Trình khởi chạy CLI (`termi` trong User PATH)',
         defaultTerm: 'Chính sách Terminal mặc định (MSIX / ITerminalHandoff)',
+        mcpGateway: 'Cổng Agent MCP cục bộ (Loopback RBAC)',
+        osc7501: 'Trạng thái Agent OSC 7501 & Quyền riêng tư thông báo',
         extensions: 'Gói mở rộng & Plugin Sandbox WASM',
         diagnostics: 'Chẩn đoán RAM tiến trình, ConPTY & PID',
       },
@@ -1462,6 +1743,13 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       preWarmTray: 'Giữ sẵn nền ở khay hệ thống (System Tray)',
       preWarmTrayDesc:
         'Tùy chọn mở tức thì: đóng cửa sổ cuối sẽ ẩn Termi vào khay thay vì thoát (chọn khay hệ thống → Thoát để đóng hẳn).',
+      keepSessionsBg: 'Giữ phiên chạy nền khi đóng ứng dụng',
+      keepSessionsBgDesc:
+        'Mặc định tắt. Khi bật, đóng Termi sẽ tách tiến trình PTY Host độc lập để shell và AI agent tiếp tục chạy cho tới khi hết thời gian chờ rảnh.',
+      bgIdleTtl: 'Thời gian tự thoát PTY Host khi rảnh',
+      bgIdleTtlDesc:
+        'Tự động đóng PTY Host đang tách nền cùng toàn bộ shell còn lại sau khoảng thời gian này không có cửa sổ nào kết nối.',
+      minutesUnit: 'phút',
       sixelImages: 'Ảnh nội tuyến Sixel / iTerm2 (Giới hạn RAM)',
       sixelImagesDesc:
         'Bật/tắt trực tiếp hiển thị đồ họa Sixel / iTerm2 với giới hạn chống DoS 4 MP / 32 MB (tự tắt ở Chế độ hiệu năng).',
@@ -1708,6 +1996,11 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       backpressurePausesLabel: 'Lần tạm dừng điều tiết:',
       ownedPidsLabel: 'PID quản lý:',
       conptyRuntimeLabel: 'Môi trường ConPTY:',
+      ptyHostModeLabel: 'Tiến trình PTY Host:',
+      ptyHostExternal: 'Tiến trình độc lập (termi-pty-host.exe)',
+      ptyHostFallback: 'Dự phòng nội tiến trình (node-pty)',
+      ptyHostPidLabel: 'PID của Host:',
+      ptyHostBreakawayLabel: 'Tách Job OS:',
       refresh: 'Làm mới',
     },
     extensions: {
@@ -1769,6 +2062,131 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
         'Không thể tải lõi WASM VT (ghostty-vt.wasm); đã tự động chuyển về WebGL2 an toàn.',
       conptyFallbackBanner:
         'Không thể khởi tạo ConPTY đi kèm ({reason}); đã tự động chuyển về ConPTY hệ thống Windows an toàn.',
+      ptyHostReattachedBanner:
+        'Đã nối lại {count} phiên terminal đang chạy từ tiến trình PTY Host độc lập.',
+      ptyHostCrashedBanner:
+        'Tiến trình PTY Host đã thoát bất ngờ. Nội dung hiển thị cũ vẫn được giữ nguyên; mở tab mới để khởi chạy lại Host.',
+      ptyHostFallbackBanner:
+        'Không thể dùng PTY Host độc lập ({reason}); đang chạy chế độ dự phòng nội tiến trình.',
+      ptyHostRestartDisabledBanner:
+        'Không có mã hóa bảo mật OS; khôi phục phiên xuyên lần khởi động lại đã bị tắt (tải lại giao diện vẫn hoạt động).',
+    },
+    mcpGateway: {
+      title: 'Cổng Agent MCP cục bộ (Loopback)',
+      subtitle:
+        'Máy chủ MCP Streamable HTTP tích hợp chỉ lắng nghe trên 127.0.0.1, chặn DNS rebinding, phân quyền RBAC theo agent, duyệt lệnh SHA-256 dùng một lần và nhật ký kiểm toán đã lọc bí mật.',
+      statusRunning: 'Đang lắng nghe (127.0.0.1)',
+      statusStopped: 'Đang tắt (Mặc định)',
+      enableLabel: 'Bật máy chủ MCP cục bộ',
+      enableDesc:
+        'Mặc định tắt. Chỉ mở list_sessions, read_session_output, create_session và send_command trên 127.0.0.1 kèm xác thực Bearer token.',
+      endpointLabel: 'Điểm cuối:',
+      portLabel: 'Cổng (0 = tự động):',
+      applyPortBtn: 'Áp dụng',
+      persistTokenLabel: 'Lưu token qua OS safeStorage',
+      persistTokenDesc:
+        'Khi tắt, hệ thống sinh token CSPRNG mới mỗi lần khởi động máy chủ. Khi bật, token được mã hóa bằng OS safeStorage (fail-closed).',
+      safeStorageUnavailableNote:
+        'Không có mã hóa bảo mật OS — token chỉ được giữ trong bộ nhớ.',
+      securityNote:
+        'An ninh: Chỉ gắn vào 127.0.0.1 (không mở ra LAN), kiểm tra Host/Origin chống DNS rebinding, lọc bỏ chuỗi OSC 52/OSC 8/CSI/Kitty và đánh dấu đầu ra terminal là dữ liệu không tin cậy.',
+      openInAiHubBtn: 'Quản lý tại AI Hub → MCP',
+      agentsTitle: 'Danh sách Agent cục bộ & Phân quyền',
+      addAgentPlaceholder: 'Tên agent (vd: Claude Code, Codex CLI)',
+      addAgentBtn: 'Thêm Agent',
+      roleLabel: 'Quyền hạn',
+      roles: {
+        'read-only': 'Chỉ đọc (mặc định)',
+        'create-session': 'Đọc + Tạo phiên',
+        'write-with-approval': 'Ghi cần duyệt lệnh',
+        'write-trusted': 'Ghi tin cậy (an toàn tự chạy, rủi ro cần duyệt)',
+      },
+      copyTokenBtn: 'Sao chép token',
+      copiedTokenLabel: 'Đã sao chép',
+      rotateTokenBtn: 'Đổi token',
+      deleteAgentBtn: 'Xóa',
+      defaultBadge: 'mặc định',
+      pendingTitle: 'Hàng đợi lệnh chờ duyệt',
+      pendingEmpty: 'Không có lệnh nào đang chờ duyệt.',
+      modalTitle: 'Phê duyệt lệnh từ Agent',
+      modalSubtitle:
+        'Một agent MCP cục bộ yêu cầu chạy lệnh trong terminal của bạn. Hãy kiểm tra kỹ toàn bộ nội dung trước khi phê duyệt.',
+      modalAgentLabel: 'Tác nhân Agent',
+      modalSessionLabel: 'Phiên',
+      modalCwdLabel: 'Thư mục',
+      modalCommandLabel: 'Lệnh chính xác',
+      modalRiskLabel: 'Mức rủi ro',
+      modalHashLabel: 'Mã băm phê duyệt SHA-256',
+      modalExpiresIn: 'Hết hạn sau {sec}s (tự từ chối)',
+      riskLevels: {
+        safe: 'Rủi ro thấp',
+        caution: 'Cần thận trọng',
+        destructive: 'Có nguy cơ phá hủy',
+      },
+      approveBtn: 'Duyệt & Thực thi',
+      rejectBtn: 'Từ chối',
+      auditTitle: 'Nhật ký kiểm toán MCP Gateway (Đã lọc bí mật)',
+      auditEmpty: 'Chưa ghi nhận yêu cầu nào từ agent MCP.',
+      clearAuditBtn: 'Xóa nhật ký',
+      refreshBtn: 'Làm mới',
+      auditColTime: 'Thời gian',
+      auditColAgent: 'Tác nhân Agent',
+      auditColTool: 'Công cụ',
+      auditColSession: 'Phiên',
+      auditColCommand: 'Lệnh',
+      auditColDecision: 'Quyết định',
+      auditColApprovedBy: 'Người duyệt',
+      auditColHash: 'Mã băm SHA-256',
+      decisions: {
+        allowed: 'Cho phép',
+        denied: 'Từ chối quyền',
+        approved: 'Đã duyệt',
+        rejected: 'Đã bác bỏ',
+        expired: 'Hết hạn',
+      },
+    },
+    cockpit: {
+      title: 'Bảng điều phối đa Agent',
+      subtitle:
+        'Trạng thái thời gian thực theo giao thức OSC 7501 kèm chế độ suy đoán được gắn nhãn rõ ràng, gom nhóm theo dự án/thư mục.',
+      emptyState:
+        'Phát tín hiệu OSC 7501 hoặc khởi chạy Claude Code / Codex CLI / Gemini CLI bên dưới để theo dõi song song nhiều phiên.',
+      groupByProject: 'Gom theo dự án',
+      projectLabel: 'Dự án',
+      ungroupedLabel: 'Tất cả phiên',
+      focusSession: 'Chuyển tới',
+      notifyLabel: 'Thông báo hệ điều hành (tùy chọn)',
+      privacyLabel: 'Chế độ riêng tư thông báo',
+      privacyDesc:
+        'Khi bật (mặc định), thông báo hệ điều hành chỉ hiển thị nhãn trạng thái chung, tuyệt đối không lộ đầu ra terminal, lệnh đang chạy hay bí mật.',
+      notifyOnErrorLabel: 'Báo khi lỗi',
+      trustModeLabel: 'Chính sách tin cậy OSC 7501',
+      trustModeDesc:
+        'Giới hạn phiên nào được phép gửi trạng thái agent qua OSC 7501. Phiên SSH/từ xa bị chặn mặc định.',
+      trustModes: {
+        'local-only': 'Chỉ phiên cục bộ (mặc định)',
+        'allow-remote': 'Cho phép phiên SSH từ xa',
+        off: 'Tắt (bỏ qua OSC 7501)',
+      },
+      reviewGitDiff: 'Xem Git Diff',
+      hideDiffDrawer: 'Ẩn khung Diff',
+      statuses: {
+        idle: 'Đang chờ',
+        running: 'Đang chạy',
+        waiting_input: 'Chờ nhập',
+        done: 'Hoàn tất',
+        error: 'Lỗi',
+      },
+      sources: {
+        osc7501: 'Tín hiệu OSC 7501',
+        heuristic: 'Suy đoán',
+      },
+      blockKinds: {
+        permission: 'Cấp quyền',
+        question: 'Câu hỏi',
+        auth: 'Xác thực',
+      },
+      settingsSectionTitle: 'Trạng thái Agent (OSC 7501) & Riêng tư thông báo',
     },
   },
 };

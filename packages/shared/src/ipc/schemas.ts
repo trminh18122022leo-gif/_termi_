@@ -141,12 +141,20 @@ export const TerminalSettingsSchema = z.object({
   kittyKeyboardProtocol: z.boolean().default(true),
   osc52ReadPolicy: z.enum(['deny', 'ask']).default('deny'),
   osc52WritePolicy: z.enum(['focused-only', 'deny']).default('focused-only'),
+  osc7501TrustMode: z.enum(['local-only', 'allow-remote', 'off']).default('local-only'),
   blockDangerousQueries: z.boolean().default(true),
   deepPsReadLineSync: z.boolean().default(false),
   keepPreWarmedInTray: z.boolean().default(false),
+  keepSessionsAliveOnQuit: z.boolean().default(false),
+  keepSessionsPrompted: z.boolean().default(false),
+  backgroundHostIdleTtlMinutes: z.number().int().min(1).max(1440).default(30),
+  backgroundHostIdleTtlMs: z.number().int().min(1000).max(86_400_000).optional(),
+  crashRecoveryTtlMs: z.number().int().min(1000).max(3_600_000).default(300_000),
   defaultTerminalMode: z.enum(['stream', 'blocks']).default('stream'),
   durableSessions: z.boolean().default(true),
   aiAgentNotifications: z.boolean().default(false),
+  aiAgentNotificationPrivacy: z.boolean().default(true),
+  aiAgentNotifyOnError: z.boolean().default(true),
   lineHeight: z.number().min(1.0).max(1.8).default(1.32),
   padding: z.number().int().min(0).max(32).default(8),
   cursorStyle: z.enum(['bar', 'block', 'underline']).default('bar'),
@@ -220,12 +228,19 @@ export const UserSettingsSchema = z.object({
     kittyKeyboardProtocol: true,
     osc52ReadPolicy: 'deny',
     osc52WritePolicy: 'focused-only',
+    osc7501TrustMode: 'local-only',
     blockDangerousQueries: true,
     deepPsReadLineSync: false,
     keepPreWarmedInTray: false,
+    keepSessionsAliveOnQuit: false,
+    keepSessionsPrompted: false,
+    backgroundHostIdleTtlMinutes: 30,
+    crashRecoveryTtlMs: 300_000,
     defaultTerminalMode: 'stream',
     durableSessions: true,
     aiAgentNotifications: false,
+    aiAgentNotificationPrivacy: true,
+    aiAgentNotifyOnError: true,
     lineHeight: 1.32,
     padding: 8,
     cursorStyle: 'bar',
@@ -246,6 +261,19 @@ export const UserSettingsSchema = z.object({
     startupBehavior: 'restore-layout',
     maxPersistedBufferLines: 200,
   }),
+  mcpGateway: z
+    .object({
+      enabled: z.boolean().default(false),
+      port: z.number().int().min(0).max(65535).default(0),
+      persistTokenWithSafeStorage: z.boolean().default(false),
+      approvalTimeoutMs: z.number().int().min(5_000).max(300_000).default(60_000),
+    })
+    .default({
+      enabled: false,
+      port: 0,
+      persistTokenWithSafeStorage: false,
+      approvalTimeoutMs: 60_000,
+    }),
 });
 
 export type UserSettings = z.infer<typeof UserSettingsSchema>;
@@ -312,6 +340,14 @@ export const PartialUserSettingsSchema = z.object({
   updates: UpdateSettingsSchema.partial().optional(),
   intellisense: IntelliSenseSettingsSchema.partial().optional(),
   terminal: TerminalSettingsSchema.partial().optional(),
+  mcpGateway: z
+    .object({
+      enabled: z.boolean().optional(),
+      port: z.number().int().min(0).max(65535).optional(),
+      persistTokenWithSafeStorage: z.boolean().optional(),
+      approvalTimeoutMs: z.number().int().min(5_000).max(300_000).optional(),
+    })
+    .optional(),
 });
 
 export type PartialUserSettings = z.infer<typeof PartialUserSettingsSchema>;
@@ -516,10 +552,72 @@ export type ProjectWorkspacePreset = z.infer<typeof ProjectWorkspacePresetSchema
 export const AppNotifyRequestSchema = z.object({
   title: z.string().min(1).max(120),
   body: z.string().min(1).max(360),
+  sessionId: z.string().min(1).max(128).optional(),
+  sessionLabel: z.string().max(80).optional(),
+  status: z.enum(['idle', 'running', 'waiting_input', 'done', 'error']).optional(),
+  source: z.enum(['osc7501', 'heuristic']).optional(),
+  detailMessage: z.string().max(240).optional(),
 });
 
 export const PtyReattachRequestSchema = z.object({
   sessionId: z.string().min(1).max(128),
+  fromSeq: z.number().int().min(0).optional(),
+  maxLines: z.number().int().min(10).max(5000).optional(),
+});
+
+export const QuitPolicyChoiceSchema = z.object({
+  action: z.enum(['quit-all', 'keep-background', 'cancel']),
+  rememberChoice: z.boolean().default(false),
+});
+
+export const McpAgentRoleSchema = z.enum([
+  'read-only',
+  'create-session',
+  'write-with-approval',
+  'write-trusted',
+]);
+export type McpAgentRole = z.infer<typeof McpAgentRoleSchema>;
+
+export const McpGatewaySettingsSchema = z.object({
+  enabled: z.boolean().default(false),
+  port: z.number().int().min(0).max(65535).default(0),
+  persistTokenWithSafeStorage: z.boolean().default(false),
+  approvalTimeoutMs: z.number().int().min(5_000).max(300_000).default(60_000),
+});
+export type McpGatewaySettings = z.infer<typeof McpGatewaySettingsSchema>;
+
+export const McpGatewaySetEnabledSchema = z.object({
+  enabled: z.boolean(),
+  port: z.number().int().min(0).max(65535).optional(),
+  persistTokenWithSafeStorage: z.boolean().optional(),
+  approvalTimeoutMs: z.number().int().min(5_000).max(300_000).optional(),
+});
+
+export const McpGatewayUpsertAgentSchema = z.object({
+  id: z
+    .string()
+    .min(1)
+    .max(64)
+    .regex(/^[a-zA-Z0-9._-]+$/)
+    .optional(),
+  name: z.string().min(1).max(80),
+  role: McpAgentRoleSchema,
+});
+
+export const McpGatewayDeleteAgentSchema = z.object({
+  agentId: z.string().min(1).max(64),
+});
+
+export const McpGatewayRotateTokenSchema = z.object({
+  agentId: z.string().min(1).max(64).optional(),
+});
+
+export const McpGatewayResolveApprovalSchema = z.object({
+  approvalId: z.string().min(1).max(128),
+  decision: z.enum(['approve', 'reject']),
+  approvalToken: z.string().min(8).max(128).optional(),
+  expectedCommand: z.string().max(8192).optional(),
+  expectedSessionId: z.string().min(1).max(128).optional(),
 });
 
 export const IntelliSenseQueryHistorySchema = z.object({
@@ -571,6 +669,8 @@ export const IPC_CHANNELS = {
   APP_PICK_AMBIENT_MEDIA: 'termi:app:pickAmbientMedia',
   APP_GET_AMBIENT_MEDIA_DATA: 'termi:app:getAmbientMediaData',
   APP_NOTIFY: 'termi:app:notify',
+  APP_RESOLVE_QUIT_POLICY: 'termi:app:resolveQuitPolicy',
+  APP_QUIT_COMPLETELY: 'termi:app:quitCompletely',
   WINDOW_MINIMIZE: 'termi:window:minimize',
   WINDOW_MAXIMIZE_TOGGLE: 'termi:window:maximizeToggle',
   WINDOW_CLOSE: 'termi:window:close',
@@ -594,6 +694,15 @@ export const IPC_CHANNELS = {
   PTY_ACK: 'termi:pty:ack',
   PTY_LIST: 'termi:pty:list',
   PTY_REATTACH: 'termi:pty:reattach',
+  PTY_HOST_GET_STATUS: 'termi:pty:hostGetStatus',
+  MCP_GATEWAY_GET_STATE: 'termi:mcpGateway:getState',
+  MCP_GATEWAY_SET_ENABLED: 'termi:mcpGateway:setEnabled',
+  MCP_GATEWAY_ROTATE_TOKEN: 'termi:mcpGateway:rotateToken',
+  MCP_GATEWAY_UPSERT_AGENT: 'termi:mcpGateway:upsertAgent',
+  MCP_GATEWAY_DELETE_AGENT: 'termi:mcpGateway:deleteAgent',
+  MCP_GATEWAY_RESOLVE_APPROVAL: 'termi:mcpGateway:resolveApproval',
+  MCP_GATEWAY_GET_AUDIT: 'termi:mcpGateway:getAudit',
+  MCP_GATEWAY_CLEAR_AUDIT: 'termi:mcpGateway:clearAudit',
   SETTINGS_GET: 'termi:settings:get',
   SETTINGS_UPDATE: 'termi:settings:update',
   SETTINGS_RESET: 'termi:settings:reset',
@@ -636,6 +745,9 @@ export const IPC_CHANNELS = {
   EVT_POWER_STATE: 'termi:evt:app:powerState',
   EVT_SYSTEM_RESUME: 'termi:evt:app:systemResume',
   EVT_UPDATER_STATE: 'termi:evt:updater:state',
+  EVT_QUIT_PROMPT: 'termi:evt:app:quitPrompt',
+  EVT_PTY_HOST_STATE: 'termi:evt:pty:hostState',
+  EVT_MCP_GATEWAY_STATE: 'termi:evt:mcpGateway:state',
 } as const;
 
 export const ImportedThemeOutputSchema = TermiThemeSchema;

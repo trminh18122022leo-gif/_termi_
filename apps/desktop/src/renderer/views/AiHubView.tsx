@@ -1,10 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Bell,
   Bot,
   Copy,
   CornerDownLeft,
-  GitCompare,
   Plug,
   Puzzle,
   RefreshCw,
@@ -26,16 +24,17 @@ import type {
 } from '@termi/ecosystem';
 import { useTermiStore } from '../store/useTermiStore.js';
 import { ExtensionsManagerPanel } from '../components/ExtensionsManagerPanel.js';
+import { McpGatewayPanel } from '../components/McpGatewayPanel.js';
+import { MultiAgentCockpitPanel } from '../components/MultiAgentCockpitPanel.js';
 
 export const AiHubView: React.FC = () => {
   const activeSession = useTermiStore((s) => s.getActiveSession());
-  const agentSessions = useTermiStore((s) => s.agentSessions);
-  const settings = useTermiStore((s) => s.settings);
-  const updateSettings = useTermiStore((s) => s.updateSettings);
   const launchAgentInTab = useTermiStore((s) => s.launchAgentInTab);
-  const focusSessionPane = useTermiStore((s) => s.focusSessionPane);
   const insertCommandIntoTerminal = useTermiStore((s) => s.insertCommandIntoTerminal);
   const setActiveView = useTermiStore((s) => s.setActiveView);
+  const pendingMcpApprovals = useTermiStore(
+    (s) => s.mcpGatewayState?.pendingApprovals.length ?? 0
+  );
   const cwd = activeSession?.cwd || '';
 
   const [subTab, setSubTab] = useState<'agents' | 'mcp' | 'skills' | 'audit'>('agents');
@@ -116,8 +115,18 @@ export const AiHubView: React.FC = () => {
           <button type="button" className={`termi-seg-btn ${subTab === 'agents' ? 'is-active' : ''}`} onClick={() => setSubTab('agents')}>
             <Bot size={13} /> Agents & Prompts
           </button>
-          <button type="button" className={`termi-seg-btn ${subTab === 'mcp' ? 'is-active' : ''}`} onClick={() => setSubTab('mcp')}>
+          <button
+            type="button"
+            className={`termi-seg-btn ${subTab === 'mcp' ? 'is-active' : ''}`}
+            data-testid="ai-subtab-mcp"
+            onClick={() => setSubTab('mcp')}
+          >
             <Plug size={13} /> MCP ({mcp?.servers.length ?? 0})
+            {pendingMcpApprovals > 0 && (
+              <span className="termi-badge is-error" style={{ marginLeft: 4 }}>
+                {pendingMcpApprovals}
+              </span>
+            )}
           </button>
           <button type="button" className={`termi-seg-btn ${subTab === 'skills' ? 'is-active' : ''}`} onClick={() => setSubTab('skills')}>
             <Puzzle size={13} /> Local Skills
@@ -130,68 +139,14 @@ export const AiHubView: React.FC = () => {
 
       {subTab === 'agents' && (
         <div className="termi-detail-stack">
-          <div className="termi-info-card" data-testid="ai-cockpit-strip">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-              <strong style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <Bot size={14} /> Multi-Agent Cockpit ({Object.keys(agentSessions).length} active)
-              </strong>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11.5 }}>
-                  <input
-                    type="checkbox"
-                    checked={Boolean(settings.terminal.aiAgentNotifications)}
-                    onChange={(e) =>
-                      void updateSettings({ terminal: { aiAgentNotifications: e.target.checked } })
-                    }
-                  />
-                  <Bell size={11} /> Desktop toast alerts (opt-in)
-                </label>
-                <button
-                  type="button"
-                  className="termi-btn-secondary"
-                  data-testid="btn-toggle-ai-git-diff"
-                  onClick={() => {
-                    const next = !diffOpen;
-                    setDiffOpen(next);
-                    if (next) void loadGitDiff();
-                  }}
-                >
-                  <GitCompare size={12} /> {diffOpen ? 'Hide Diff Drawer' : 'Review Git Diff'}
-                </button>
-              </div>
-            </div>
-            {Object.values(agentSessions).length === 0 ? (
-              <div className="termi-muted-sm">
-                Launch Claude Code, Codex CLI, Gemini CLI, OpenCode, or AutoTask below to track parallel states (Running, Waiting for Approval, Completed, Error).
-              </div>
-            ) : (
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                {Object.values(agentSessions).map((as) => (
-                  <button
-                    key={as.sessionId}
-                    type="button"
-                    className="termi-btn-secondary"
-                    onClick={() => focusSessionPane(as.sessionId)}
-                  >
-                    <span>{as.agentName}</span>
-                    <span
-                      className={`termi-badge ${
-                        as.state === 'waiting-approval'
-                          ? 'is-warning'
-                          : as.state === 'error'
-                            ? 'is-error'
-                            : as.state === 'completed'
-                              ? 'is-success'
-                              : ''
-                      }`}
-                    >
-                      {as.state}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          <MultiAgentCockpitPanel
+            diffOpen={diffOpen}
+            onToggleDiff={() => {
+              const next = !diffOpen;
+              setDiffOpen(next);
+              if (next) void loadGitDiff();
+            }}
+          />
 
           {diffOpen && (
             <div className="termi-info-card" data-testid="ai-git-diff-drawer">
@@ -422,8 +377,11 @@ export const AiHubView: React.FC = () => {
         </div>
       )}
 
-      {subTab === 'mcp' && mcp && (
+      {subTab === 'mcp' && (
         <div className="termi-detail-stack" data-testid="ai-mcp-panel">
+          <McpGatewayPanel />
+          {mcp && (
+            <>
           <div className="termi-info-card">{mcp.securityPolicy}</div>
 
           <div className="termi-setting-group" data-testid="mcp-curated-templates">
@@ -607,6 +565,8 @@ export const AiHubView: React.FC = () => {
                 </div>
               ))}
             </div>
+          )}
+            </>
           )}
         </div>
       )}

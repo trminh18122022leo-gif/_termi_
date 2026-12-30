@@ -31,6 +31,7 @@ export * from './security/update-integrity.js';
 export * from './security/secret-redactor.js';
 export * from './extensions/contracts.js';
 export * from './extensions/community-pack.js';
+export * from './extensions/termi-pack-sdk.js';
 export * from './cli/cli-parser.js';
 export * from './keybindings/registry.js';
 export * from './ipc/schemas.js';

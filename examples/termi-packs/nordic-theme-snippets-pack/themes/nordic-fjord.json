@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "meta": {
+    "id": "nordic-fjord",
+    "name": "Nordic Fjord",
+    "author": "Termi SDK Examples",
+    "version": "1.0.0",
+    "description": "Cool arctic slate palette designed for calm contrast in long terminal sessions.",
+    "builtIn": false,
+    "source": "imported"
+  },
+  "appearance": "dark",
+  "app": {
+    "background": "#161B22",
+    "surface": "#1F2630",
+    "elevatedSurface": "#27303D",
+    "glassSurface": "#2F3A4A",
+    "border": "#3E4C60",
+    "subtleBorder": "#2F3A4A",
+    "textPrimary": "#E6EDF6",
+    "textSecondary": "#B8C7DB",
+    "textMuted": "#8A9BB3",
+    "accent": "#88C0D0",
+    "accentMuted": "#88C0D02E",
+    "success": "#A3BE8C",
+    "warning": "#EBCB8B",
+    "error": "#BF616A",
+    "focusRing": "#88C0D099"
+  },
+  "terminal": {
+    "background": "#161B22",
+    "foreground": "#E6EDF6",
+    "cursor": "#88C0D0",
+    "cursorAccent": "#161B22",
+    "selectionBackground": "#88C0D03D",
+    "selectionForeground": "#E6EDF6",
+    "ansi": {
+      "black": "#222A35",
+      "red": "#BF616A",
+      "green": "#A3BE8C",
+      "yellow": "#EBCB8B",
+      "blue": "#81A1C1",
+      "magenta": "#B48EAD",
+      "cyan": "#88C0D0",
+      "white": "#D8DEE9",
+      "brightBlack": "#5B6A82",
+      "brightRed": "#D07C84",
+      "brightGreen": "#B7CF9F",
+      "brightYellow": "#F2D9A6",
+      "brightBlue": "#9BB6D4",
+      "brightMagenta": "#C8A6C2",
+      "brightCyan": "#A3D2DE",
+      "brightWhite": "#F2F5FA"
+    }
+  },
+  "surfacePreferences": {
+    "opacity": 0.96,
+    "material": "glass",
+    "blurRadiusPx": 16
+  }
+}

@@ -1,0 +1,16 @@
+[
+  {
+    "id": "nordic-git-summary",
+    "title": "Git Graph Summary",
+    "description": "Display a compact branch graph for the last 15 commits.",
+    "template": "git log --graph --oneline --decorate -n 15",
+    "category": "git"
+  },
+  {
+    "id": "nordic-docker-ps",
+    "title": "Docker Status Table",
+    "description": "List running containers with clean tabular formatting.",
+    "template": "docker ps --format \"table {{.Names}}\\t{{.Status}}\\t{{.Ports}}\"",
+    "category": "docker"
+  }
+]

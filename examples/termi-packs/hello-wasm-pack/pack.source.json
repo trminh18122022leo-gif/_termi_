@@ -1,0 +1,35 @@
+{
+  "id": "example.hello-wasm-pack",
+  "name": "Hello WASM Word Counter",
+  "version": "1.0.0",
+  "publisher": {
+    "id": "termi-sdk-examples",
+    "name": "Termi SDK Examples",
+    "keyId": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "description": "Reference Plugin SDK v2 example containing a real WebAssembly word-counter module executed inside Termi's capability-gated sandbox.",
+  "license": "MIT",
+  "engines": {
+    "termi": ">=0.6.0"
+  },
+  "permissions": [
+    "wasm.execute",
+    "terminal.read_output"
+  ],
+  "assets": {
+    "wasmModules": [
+      {
+        "id": "word-counter",
+        "name": "Word Counter (WASM)",
+        "path": "wasm/word-counter.wasm",
+        "exportName": "count_words",
+        "maxMemoryPages": 4,
+        "timeoutMs": 250,
+        "requiredPermissions": [
+          "wasm.execute",
+          "terminal.read_output"
+        ]
+      }
+    ]
+  }
+}

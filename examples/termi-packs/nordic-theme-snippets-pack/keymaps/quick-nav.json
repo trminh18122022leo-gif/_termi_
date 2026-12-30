@@ -1,0 +1,10 @@
+[
+  {
+    "action": "termi.tab.new",
+    "shortcut": "Ctrl+Shift+T"
+  },
+  {
+    "action": "termi.pane.splitVertical",
+    "shortcut": "Alt+Shift+Plus"
+  }
+]

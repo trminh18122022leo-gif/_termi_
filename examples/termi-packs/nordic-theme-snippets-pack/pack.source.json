@@ -1,0 +1,31 @@
+{
+  "id": "example.nordic-theme-snippets",
+  "name": "Nordic Fjord Theme & DevOps Snippets",
+  "version": "1.0.0",
+  "publisher": {
+    "id": "termi-sdk-examples",
+    "name": "Termi SDK Examples",
+    "keyId": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "description": "Zero-code declarative SDK v2 example bundling a custom dark theme, DevOps snippets, and quick keymap bindings.",
+  "license": "MIT",
+  "engines": {
+    "termi": ">=0.6.0"
+  },
+  "permissions": [
+    "theme.register",
+    "snippet.register",
+    "keymap.register"
+  ],
+  "assets": {
+    "themes": [
+      { "path": "themes/nordic-fjord.json" }
+    ],
+    "snippets": [
+      { "path": "snippets/devops.json" }
+    ],
+    "keymaps": [
+      { "path": "keymaps/quick-nav.json" }
+    ]
+  }
+}

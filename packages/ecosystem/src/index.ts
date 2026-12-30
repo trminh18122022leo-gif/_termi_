@@ -16,6 +16,7 @@ import { RemoteAiProviderService, type SecretProtectorAdapter } from './ai/remot
 import { SkillsPluginsService } from './ai/skills-plugins.js';
 import { CommunityPackManager } from './ai/pack-manager.js';
 import { WasmPluginHost } from './ai/wasm-plugin-host.js';
+import { SignedPackService } from './ai/signed-pack-service.js';
 import { ConnectionVaultService } from './connections/connection-vault.js';
 import { PortForwardManagerService } from './connections/port-forward-manager.js';
 import { DualSftpManagerService } from './connections/dual-sftp-manager.js';
@@ -46,6 +47,7 @@ export * from './ai/skills-plugins.js';
 export * from './ai/pack-manager.js';
 export * from './ai/builtin-wasm-plugins.js';
 export * from './ai/wasm-plugin-host.js';
+export * from './ai/signed-pack-service.js';
 export * from './security/kitty-file-guard.js';
 export * from './connections/connection-vault.js';
 export * from './connections/proxy-bridge.js';
@@ -78,6 +80,7 @@ export interface TermiEcosystemServices {
   skillsPlugins: SkillsPluginsService;
   packs: CommunityPackManager;
   wasmPlugins: WasmPluginHost;
+  signedPacks: SignedPackService;
   connections: ConnectionVaultService;
   portForwards: PortForwardManagerService;
   dualSftp: DualSftpManagerService;
@@ -222,6 +225,10 @@ export function createTermiEcosystemServices(
       new WasmPluginHost(
         storageDir ? path.join(storageDir, 'wasm-plugins.json') : undefined
       )
+  );
+  defineLazy(
+    'signedPacks',
+    () => new SignedPackService(storageDir, services.wasmPlugins, policy)
   );
   defineLazy('connections', () => new ConnectionVaultService(storageDir, secretProtector));
   defineLazy('portForwards', () => new PortForwardManagerService(storageDir, services.connections));

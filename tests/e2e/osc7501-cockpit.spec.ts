@@ -76,10 +76,10 @@ test.describe('Termi Prompt 10 — OSC 7501 Program Status & Multi-Agent Cockpit
     // 1. Grab session 1 and cd into proj-alpha
     const s1 = (await page.evaluate(async () => (await window.termi.pty.list()).sessions))[0].sessionId;
     await page.evaluate(
-      async ({ sid, dir }) => {
-        await window.termi.pty.write(sid, `Set-Location '${dir}'\r`);
+      async ({ sid, dir, isWin }) => {
+        await window.termi.pty.write(sid, isWin ? `Set-Location '${dir}'\r` : `cd '${dir}'\r`);
       },
-      { sid: s1, dir: projAlpha }
+      { sid: s1, dir: projAlpha, isWin: process.platform === 'win32' }
     );
     await page.waitForTimeout(400);
 
@@ -89,22 +89,24 @@ test.describe('Termi Prompt 10 — OSC 7501 Program Status & Multi-Agent Cockpit
     const sessions2 = await page.evaluate(async () => (await window.termi.pty.list()).sessions);
     const s2 = sessions2.find((s) => s.sessionId !== s1)!.sessionId;
     await page.evaluate(
-      async ({ sid, dir }) => {
-        await window.termi.pty.write(sid, `Set-Location '${dir}'\r`);
+      async ({ sid, dir, isWin }) => {
+        await window.termi.pty.write(sid, isWin ? `Set-Location '${dir}'\r` : `cd '${dir}'\r`);
       },
-      { sid: s2, dir: projBeta }
+      { sid: s2, dir: projBeta, isWin: process.platform === 'win32' }
     );
     await page.waitForTimeout(400);
 
-    // 3. Emit real OSC 7501 `blocked` (waiting_input) with secret canary msg from PowerShell in tab 1
+    // 3. Emit real OSC 7501 `blocked` (waiting_input) with secret canary msg from shell in tab 1
     const canary = 'SECRET_TERMINAL_CANARY_999';
     const msgB64 = Buffer.from(`Allow command containing ${canary}`, 'utf8').toString('base64');
     await page.evaluate(
-      async ({ sid, b64 }) => {
-        const cmd = `Write-Host -NoNewline "$([char]27)]7501;state=blocked:kind=permission:app=claude:msg=${b64}$([char]7)"\r`;
+      async ({ sid, b64, isWin }) => {
+        const cmd = isWin
+          ? `Write-Host -NoNewline "$([char]27)]7501;state=blocked:kind=permission:app=claude:msg=${b64}$([char]7)"\r`
+          : `printf '\\033]7501;state=blocked:kind=permission:app=claude:msg=${b64}\\007'; read -r _termi_unblock\r`;
         await window.termi.pty.write(sid, cmd);
       },
-      { sid: s1, b64: msgB64 }
+      { sid: s1, b64: msgB64, isWin: process.platform === 'win32' }
     );
 
     // Tab bar & Sidebar show live OSC 7501 badge
@@ -156,17 +158,29 @@ test.describe('Termi Prompt 10 — OSC 7501 Program Status & Multi-Agent Cockpit
     expect(notifRes.payload!.body).not.toContain(canary);
     expect(notifRes.payload!.body).toBe('Waiting for input');
 
-    // 7. Transition tab 1 OSC 7501 to `done` then `error` and confirm real-time update
-    await page.evaluate(async ({ sid }) => {
-      await window.termi.pty.write(sid, `Write-Host -NoNewline "$([char]27)]7501;state=done:app=claude$([char]7)"\r`);
-    }, { sid: s1 });
+    // 7. Release blocked read on POSIX, then transition tab 1 OSC 7501 to `done` then `error`
+    if (process.platform !== 'win32') {
+      await page.evaluate(async (sid) => {
+        await window.termi.pty.write(sid, '\r');
+      }, s1);
+      await page.waitForTimeout(250);
+    }
+    await page.evaluate(async ({ sid, isWin }) => {
+      const cmd = isWin
+        ? `Write-Host -NoNewline "$([char]27)]7501;state=done:app=claude$([char]7)"\r`
+        : `printf '\\033]7501;state=done:app=claude\\007'\r`;
+      await window.termi.pty.write(sid, cmd);
+    }, { sid: s1, isWin: process.platform === 'win32' });
     await expect(
       page.locator(`[data-testid="cockpit-status-badge-${s1}"]`)
     ).toHaveAttribute('data-status', 'done', { timeout: 10_000 });
 
-    await page.evaluate(async ({ sid }) => {
-      await window.termi.pty.write(sid, `Write-Host -NoNewline "$([char]27)]7501;state=error:app=claude$([char]7)"\r`);
-    }, { sid: s1 });
+    await page.evaluate(async ({ sid, isWin }) => {
+      const cmd = isWin
+        ? `Write-Host -NoNewline "$([char]27)]7501;state=error:app=claude$([char]7)"\r`
+        : `printf '\\033]7501;state=error:app=claude\\007'\r`;
+      await window.termi.pty.write(sid, cmd);
+    }, { sid: s1, isWin: process.platform === 'win32' });
     await expect(
       page.locator(`[data-testid="cockpit-status-badge-${s1}"]`)
     ).toHaveAttribute('data-status', 'error', { timeout: 10_000 });

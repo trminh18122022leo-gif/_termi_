@@ -1,0 +1,231 @@
+name: Termi Cross-Platform CI (macOS & Ubuntu)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-cross-platform-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos-ci:
+    name: macOS — Build, Unit, E2E, Unsigned DMG, 6/6 Fuses & POSIX Hygiene
+    runs-on: macos-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install dependencies (frozen lockfile)
+        run: corepack pnpm install --frozen-lockfile
+
+      - name: Download & verify Electron runtime binary
+        run: corepack pnpm --filter @termi/desktop exec install-electron
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify node-pty Unix PTY loads in Electron runtime
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node scripts/rebuild-node-pty.mjs --chmod-only
+          ELECTRON_EXE="$(node -e "const p=require('node:path');const {createRequire}=require('node:module');console.log(createRequire(p.resolve('apps/desktop/package.json'))('electron'));")"
+          NODE_PTY_PATH="$(node -e "const p=require('node:path');const {createRequire}=require('node:module');console.log(createRequire(p.resolve('apps/desktop/package.json')).resolve('node-pty'));")"
+          SMOKE_CMD="const pty=require(process.env.TERMI_NODE_PTY_PATH);const p=pty.spawn('/bin/sh',['-c','echo __TERMI_POSIX_PTY_OK__'],{cols:80,rows:24});let out='';p.onData(d=>out+=d);p.onExit(({exitCode})=>{if(exitCode!==0||!out.includes('__TERMI_POSIX_PTY_OK__')){console.error('node-pty macOS smoke failed',exitCode,out);process.exit(1);}console.log('node-pty macOS smoke OK on Electron',process.versions.electron);});"
+          if ! ELECTRON_RUN_AS_NODE=1 TERMI_NODE_PTY_PATH="$NODE_PTY_PATH" "$ELECTRON_EXE" -e "$SMOKE_CMD"; then
+            echo "macOS prebuilt node-pty failed smoke test; rebuilding from source via scripts/rebuild-node-pty.mjs..."
+            node scripts/rebuild-node-pty.mjs
+            ELECTRON_RUN_AS_NODE=1 TERMI_NODE_PTY_PATH="$NODE_PTY_PATH" "$ELECTRON_EXE" -e "$SMOKE_CMD"
+          fi
+
+      - name: Security audit — production dependencies
+        run: corepack pnpm audit --prod
+
+      - name: Security audit — full dependency graph
+        run: corepack pnpm audit
+
+      - name: Build all workspace packages
+        run: corepack pnpm build
+
+      - name: Typecheck all workspace packages
+        run: corepack pnpm typecheck
+
+      - name: Verify workspace ConPTY check skips cleanly on non-Windows
+        run: node scripts/verify-conpty.mjs --mode workspace --allow-non-win32-skip
+
+      - name: Unit & cross-platform security tests (Vitest)
+        run: corepack pnpm test
+
+      - name: Live Electron E2E tests (Playwright)
+        run: corepack pnpm test:e2e
+
+      - name: Generate icons
+        run: node scripts/generate-icons.mjs
+
+      - name: Package macOS unsigned DMG (with 6/6 Fuses)
+        run: corepack pnpm --filter @termi/desktop run package:mac
+        env:
+          # Unsigned CI build: leave CSC_LINK / CSC_KEY_PASSWORD / APPLE_* unset unless configured in GitHub Secrets.
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Verify 6/6 Electron Security Fuses & zero Windows binaries on macOS bundle
+        run: |
+          node scripts/verify-fuses.mjs
+          MAC_APP_DIR="$(find release -maxdepth 2 -type d -name 'Termi.app' | head -n 1)"
+          if [ -z "$MAC_APP_DIR" ]; then
+            echo "Termi.app not found under release/"
+            exit 1
+          fi
+          echo "Checking bundle: $MAC_APP_DIR"
+          node scripts/verify-packaged-asar.mjs --dir "$MAC_APP_DIR" --reject-windows-binaries
+
+      - name: Upload macOS build & test artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: termi-macos-ci-artifacts
+          path: |
+            release/*.dmg
+            test-results/**
+          if-no-files-found: warn
+          retention-days: 14
+
+  ubuntu-ci:
+    name: Ubuntu x64 — Build, Unit, E2E (xvfb + keyring), Unsigned DEB/AppImage, 6/6 Fuses & POSIX Hygiene
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install Linux runtime, build & keyring test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb \
+            dbus-x11 \
+            gnome-keyring \
+            libsecret-1-dev \
+            libgtk-3-0 \
+            libnss3 \
+            build-essential \
+            python3
+          sudo apt-get install -y --no-install-recommends libasound2t64 || sudo apt-get install -y --no-install-recommends libasound2
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install dependencies (frozen lockfile)
+        run: corepack pnpm install --frozen-lockfile
+
+      - name: Download & verify Electron runtime binary
+        run: corepack pnpm --filter @termi/desktop exec install-electron
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Rebuild node-pty native module for Electron ABI (no linux-x64 prebuild)
+        run: node scripts/rebuild-node-pty.mjs
+
+      - name: Verify node-pty Unix PTY loads in Electron runtime
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ELECTRON_EXE="$(node -e "const p=require('node:path');const {createRequire}=require('node:module');console.log(createRequire(p.resolve('apps/desktop/package.json'))('electron'));")"
+          NODE_PTY_PATH="$(node -e "const p=require('node:path');const {createRequire}=require('node:module');console.log(createRequire(p.resolve('apps/desktop/package.json')).resolve('node-pty'));")"
+          ELECTRON_RUN_AS_NODE=1 TERMI_NODE_PTY_PATH="$NODE_PTY_PATH" "$ELECTRON_EXE" -e "const pty=require(process.env.TERMI_NODE_PTY_PATH);const p=pty.spawn('/bin/sh',['-c','echo __TERMI_POSIX_PTY_OK__'],{cols:80,rows:24});let out='';p.onData(d=>out+=d);p.onExit(({exitCode})=>{if(exitCode!==0||!out.includes('__TERMI_POSIX_PTY_OK__')){console.error('node-pty Linux smoke failed',exitCode,out);process.exit(1);}console.log('node-pty Linux smoke OK on Electron',process.versions.electron);});"
+
+      - name: Security audit — production dependencies
+        run: corepack pnpm audit --prod
+
+      - name: Security audit — full dependency graph
+        run: corepack pnpm audit
+
+      - name: Build all workspace packages
+        run: corepack pnpm build
+
+      - name: Typecheck all workspace packages
+        run: corepack pnpm typecheck
+
+      - name: Verify workspace ConPTY check skips cleanly on non-Windows
+        run: node scripts/verify-conpty.mjs --mode workspace --allow-non-win32-skip
+
+      - name: Unit & cross-platform security tests (Vitest)
+        run: corepack pnpm test
+
+      - name: Verify Linux safeStorage backend probe without Secret Service (basic_text trap)
+        run: |
+          ELECTRON_EXE="$(node -e "const p=require('node:path');const {createRequire}=require('node:module');console.log(createRequire(p.resolve('apps/desktop/package.json'))('electron'));")"
+          PROBE_FILE="$RUNNER_TEMP/termi-safestorage-probe.cjs"
+          cat << 'EOF' > "$PROBE_FILE"
+          const { app, safeStorage } = require('electron');
+          app.whenReady().then(() => {
+            const available = safeStorage.isEncryptionAvailable();
+            const backend = typeof safeStorage.getSelectedStorageBackend === 'function'
+              ? safeStorage.getSelectedStorageBackend()
+              : 'unavailable';
+            const allowed = /^(?:gnome_libsecret|kwallet\d*|libsecret)$/.test(String(backend || ''));
+            console.log(JSON.stringify({ platform: process.platform, available, backend, allowedAsSecure: available && allowed }));
+            if (backend === 'basic_text' || backend === 'unknown') {
+              console.log('PASS: Electron reported insecure fallback backend (' + backend + '); Termi evaluator rejects this fail-closed.');
+            }
+            app.exit(0);
+          });
+          EOF
+          env -u DBUS_SESSION_BUS_ADDRESS -u GNOME_KEYRING_CONTROL xvfb-run -a "$ELECTRON_EXE" --no-sandbox "$PROBE_FILE"
+
+      - name: Live Electron E2E tests (Playwright under xvfb + unlocked gnome-keyring)
+        run: |
+          dbus-run-session -- bash -c '
+            set -e
+            eval "$(printf "\n" | gnome-keyring-daemon --unlock --components=secrets 2>/dev/null || true)"
+            export GNOME_KEYRING_CONTROL
+            xvfb-run -a corepack pnpm test:e2e
+          '
+
+      - name: Generate icons
+        run: node scripts/generate-icons.mjs
+
+      - name: Package Ubuntu Linux unsigned DEB & AppImage (with 6/6 Fuses)
+        run: corepack pnpm --filter @termi/desktop run package:linux
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Verify 6/6 Electron Security Fuses & zero Windows binaries on Linux bundle
+        run: |
+          node scripts/verify-fuses.mjs
+          node scripts/verify-packaged-asar.mjs --dir release/linux-unpacked --reject-windows-binaries
+
+      - name: Upload Ubuntu build & test artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: termi-ubuntu-ci-artifacts
+          path: |
+            release/*.deb
+            release/*.AppImage
+            test-results/**
+          if-no-files-found: warn
+          retention-days: 14

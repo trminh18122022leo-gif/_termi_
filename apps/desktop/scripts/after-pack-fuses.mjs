@@ -9,6 +9,47 @@ import { verifyPtyHostBinary } from '../../../scripts/verify-pty-host.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoVersionJsonPath = path.resolve(__dirname, '../../../resources/conpty/VERSION.json');
 
+function findWindowsBinariesRecursive(rootDir, baseDir = rootDir) {
+  if (!fs.existsSync(rootDir)) return [];
+  const hits = [];
+  for (const dirent of fs.readdirSync(rootDir, { withFileTypes: true })) {
+    const full = path.join(rootDir, dirent.name);
+    if (dirent.isDirectory()) {
+      hits.push(...findWindowsBinariesRecursive(full, baseDir));
+    } else if (/\.(exe|dll)$/i.test(dirent.name)) {
+      hits.push(path.relative(baseDir, full).replace(/\\/g, '/'));
+    }
+  }
+  return hits;
+}
+
+function findFilesNamedRecursive(rootDir, targetFileName) {
+  if (!fs.existsSync(rootDir)) return [];
+  const hits = [];
+  for (const dirent of fs.readdirSync(rootDir, { withFileTypes: true })) {
+    const full = path.join(rootDir, dirent.name);
+    if (dirent.isDirectory()) {
+      hits.push(...findFilesNamedRecursive(full, targetFileName));
+    } else if (dirent.name === targetFileName) {
+      hits.push(full);
+    }
+  }
+  return hits;
+}
+
+function resolveLinuxExecutable(appOutDir, packager, productFilename) {
+  const candidates = [
+    packager.executableName,
+    productFilename.toLowerCase(),
+    productFilename,
+  ].filter(Boolean);
+  for (const name of candidates) {
+    const candidatePath = path.join(appOutDir, name);
+    if (fs.existsSync(candidatePath)) return candidatePath;
+  }
+  return path.join(appOutDir, packager.executableName || productFilename.toLowerCase());
+}
+
 /**
  * electron-builder afterPack hook.
  * Flips mandatory Electron security fuses on packaged desktop executables.
@@ -18,15 +59,54 @@ export default async function afterPack(context) {
   const productFilename = packager.appInfo.productFilename;
 
   let executablePath;
+  if (electronPlatformName === 'darwin') {
+    const helpers = findFilesNamedRecursive(appOutDir, 'spawn-helper');
+    for (const helper of helpers) {
+      try {
+        fs.chmodSync(helper, 0o755);
+        console.log(`[termi:cross-platform] Ensured executable mode 0755 on ${helper}`);
+      } catch (err) {
+        throw new Error(
+          `[termi:cross-platform] Failed to chmod spawn-helper ${helper}: ${err instanceof Error ? err.message : String(err)}`
+        );
+      }
+    }
+  }
+
   if (electronPlatformName === 'win32') {
     executablePath = path.join(appOutDir, `${productFilename}.exe`);
   } else if (electronPlatformName === 'darwin') {
     executablePath = path.join(appOutDir, `${productFilename}.app`);
   } else {
-    executablePath = path.join(appOutDir, packager.executableName || productFilename.toLowerCase());
+    executablePath = resolveLinuxExecutable(appOutDir, packager, productFilename);
   }
 
   console.log(`[termi:fuses] Flipping security fuses on ${executablePath}`);
+
+  if (electronPlatformName !== 'win32') {
+    const leakedWinBins = findWindowsBinariesRecursive(appOutDir);
+    if (leakedWinBins.length > 0) {
+      throw new Error(
+        `[termi:cross-platform] Windows binary leak detected in ${electronPlatformName} bundle: ${leakedWinBins
+          .slice(0, 12)
+          .join(', ')}`
+      );
+    }
+  }
+
+  if (electronPlatformName === 'darwin') {
+    const helpers = findFilesNamedRecursive(appOutDir, 'spawn-helper');
+    for (const helper of helpers) {
+      try {
+        fs.chmodSync(helper, 0o755);
+        console.log(`[termi:cross-platform] Ensured executable mode 0755 on ${helper}`);
+      } catch (err) {
+        throw new Error(
+          `[termi:cross-platform] Failed to chmod spawn-helper ${helper}: ${err instanceof Error ? err.message : String(err)}`
+        );
+      }
+    }
+  }
 
   if (electronPlatformName === 'win32') {
     const bundledConpty = path.join(appOutDir, 'resources', 'conpty');

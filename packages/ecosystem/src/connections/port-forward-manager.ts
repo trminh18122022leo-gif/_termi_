@@ -122,10 +122,12 @@ function killProcessTree(child: ChildProcess | null): Promise<void> {
   const pid = child.pid;
   return new Promise((resolve) => {
     let settled = false;
+    let escalateTimer: ReturnType<typeof setTimeout> | null = null;
     const finish = () => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (escalateTimer) clearTimeout(escalateTimer);
       resolve();
     };
     child.once('close', finish);
@@ -138,6 +140,22 @@ function killProcessTree(child: ChildProcess | null): Promise<void> {
           windowsHide: true,
           stdio: 'ignore',
         });
+      } else if (pid && pid > 0) {
+        try {
+          process.kill(-pid, 'SIGTERM');
+        } catch {
+          child.kill('SIGTERM');
+        }
+        escalateTimer = setTimeout(() => {
+          try {
+            process.kill(-pid, 'SIGKILL');
+          } catch {
+            try {
+              child.kill('SIGKILL');
+            } catch {}
+          }
+        }, 400);
+        escalateTimer.unref?.();
       } else {
         child.kill('SIGTERM');
       }

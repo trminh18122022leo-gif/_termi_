@@ -305,7 +305,11 @@ function compareExpectedMetadata(actualMeta, expectedMeta, label) {
   return errors;
 }
 
-export function verifyWorkspaceConpty({ repoRoot = defaultRepoRoot, nodePtyRoot: customNodePtyRoot = null } = {}) {
+export function verifyWorkspaceConpty({
+  repoRoot = defaultRepoRoot,
+  nodePtyRoot: customNodePtyRoot = null,
+  archDir: customArchDir = null,
+} = {}) {
   const versionJsonPath = path.join(repoRoot, 'resources', 'conpty', 'VERSION.json');
   const { meta, errors: metaErrors } = loadVersionJson(versionJsonPath);
   const errors = [...metaErrors];
@@ -335,7 +339,9 @@ export function verifyWorkspaceConpty({ repoRoot = defaultRepoRoot, nodePtyRoot:
   }
 
   if (nodePtyRoot) {
-    const archDir = process.arch === 'arm64' ? 'win32-arm64' : 'win32-x64';
+    const archDir =
+      customArchDir ??
+      (process.platform === 'win32' && process.arch === 'arm64' ? 'win32-arm64' : 'win32-x64');
     const otherWinArch = archDir === 'win32-arm64' ? 'win32-x64' : 'win32-arm64';
     const excludePrefixes = [
       'third_party',
@@ -648,6 +654,16 @@ function getArgValue(flag) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  if (process.platform !== 'win32' && process.argv.includes('--allow-non-win32-skip')) {
+    console.log(
+      JSON.stringify(
+        { ok: true, skipped: true, platform: process.platform, reason: 'ConPTY is Windows-only' },
+        null,
+        2
+      )
+    );
+    process.exit(0);
+  }
   const mode = getArgValue('--mode') ?? 'workspace';
   const expectedJson = path.join(defaultRepoRoot, 'resources', 'conpty', 'VERSION.json');
 

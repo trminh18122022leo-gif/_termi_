@@ -35,7 +35,7 @@ test.describe('Termi Phase 3 Developer Productivity Ecosystem E2E Suite', () => 
     // Move terminal CWD into C:\termi so Project DNA, Git Center, and Workflows inspect real repo
     const repoDir = process.cwd();
     await page.evaluate(
-      async ({ sid, dir }) => {
+      async ({ sid, dir, isWin }) => {
         return new Promise((resolve) => {
           let out = '';
           const dec = new TextDecoder();
@@ -47,10 +47,13 @@ test.describe('Termi Phase 3 Developer Productivity Ecosystem E2E Suite', () => 
               resolve(true);
             }
           });
-          void window.termi.pty.write(sid, `Set-Location '${dir}'; echo P3_CWD_READY\r`);
+          void window.termi.pty.write(
+            sid,
+            isWin ? `Set-Location '${dir}'; echo P3_CWD_READY\r` : `cd '${dir}' && echo P3_CWD_READY\r`
+          );
         });
       },
-      { sid: sessionId, dir: repoDir }
+      { sid: sessionId, dir: repoDir, isWin: process.platform === 'win32' }
     );
     await page.waitForTimeout(500);
   });

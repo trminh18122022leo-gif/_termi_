@@ -94,7 +94,7 @@ export class MacOsPlatformAdapter implements PlatformAdapter {
         name: label,
         shellKind: info.kind,
         executable: binPath,
-        args: ['-l'],
+        args: info.kind === 'bash' ? [] : ['-l'],
         isDefault,
         isDiscovered: true,
         shellIntegrationSupported: info.integration,
@@ -206,6 +206,17 @@ export class MacOsPlatformAdapter implements PlatformAdapter {
     }
 
     if (profile.shellKind === 'bash') {
+      const scriptPath = path.join(scriptsDir, 'termi-bash-integration.sh');
+      if (fs.existsSync(scriptPath)) {
+        return {
+          supported: true,
+          mode: 'session-env-and-args',
+          argsPrefix: ['--rcfile', scriptPath],
+          envOverlay: { TERMI_SHELL_INTEGRATION: '1' },
+          reversible: true,
+          modifiesPersistentUserProfile: false,
+        };
+      }
       return {
         supported: true,
         mode: 'session-env-and-args',
@@ -213,11 +224,32 @@ export class MacOsPlatformAdapter implements PlatformAdapter {
         envOverlay: {
           TERMI_SHELL_INTEGRATION: '1',
           PROMPT_COMMAND:
-            '__termi_ec=$?; printf "\\033]133;D;%s\\007\\033]7;file://%s%s\\007\\033]133;A\\007" "$__termi_ec" "$HOSTNAME" "$PWD"',
+            '__termi_ec=$?; printf "\\033]133;D;%s\\007\\033]633;P;Cwd=%s\\007\\033]133;A\\007" "$__termi_ec" "$PWD"',
+          PS1: '\\u@\\h:\\w\\$ \\[\\033]133;B\\007\\]',
         },
         reversible: true,
         modifiesPersistentUserProfile: false,
       };
+    }
+
+    if (profile.shellKind === 'zsh') {
+      const zshShimDir = path.join(scriptsDir, 'zsh');
+      const zshScriptPath = path.join(scriptsDir, 'termi-zsh-integration.zsh');
+      if (fs.existsSync(path.join(zshShimDir, '.zshrc')) && fs.existsSync(zshScriptPath)) {
+        return {
+          supported: true,
+          mode: 'session-env-and-args',
+          argsPrefix: [],
+          envOverlay: {
+            TERMI_SHELL_INTEGRATION: '1',
+            ZDOTDIR: zshShimDir,
+            TERMI_ORIG_ZDOTDIR: process.env.ZDOTDIR ?? '',
+            TERMI_ZSH_INTEGRATION_SCRIPT: zshScriptPath,
+          },
+          reversible: true,
+          modifiesPersistentUserProfile: false,
+        };
+      }
     }
 
     return {
@@ -398,6 +430,17 @@ export class LinuxPlatformAdapter implements PlatformAdapter {
     }
 
     if (profile.shellKind === 'bash') {
+      const scriptPath = path.join(scriptsDir, 'termi-bash-integration.sh');
+      if (fs.existsSync(scriptPath)) {
+        return {
+          supported: true,
+          mode: 'session-env-and-args',
+          argsPrefix: ['--rcfile', scriptPath],
+          envOverlay: { TERMI_SHELL_INTEGRATION: '1' },
+          reversible: true,
+          modifiesPersistentUserProfile: false,
+        };
+      }
       return {
         supported: true,
         mode: 'session-env-and-args',
@@ -405,11 +448,32 @@ export class LinuxPlatformAdapter implements PlatformAdapter {
         envOverlay: {
           TERMI_SHELL_INTEGRATION: '1',
           PROMPT_COMMAND:
-            '__termi_ec=$?; printf "\\033]133;D;%s\\007\\033]7;file://%s%s\\007\\033]133;A\\007" "$__termi_ec" "$HOSTNAME" "$PWD"',
+            '__termi_ec=$?; printf "\\033]133;D;%s\\007\\033]633;P;Cwd=%s\\007\\033]133;A\\007" "$__termi_ec" "$PWD"',
+          PS1: '\\u@\\h:\\w\\$ \\[\\033]133;B\\007\\]',
         },
         reversible: true,
         modifiesPersistentUserProfile: false,
       };
+    }
+
+    if (profile.shellKind === 'zsh') {
+      const zshShimDir = path.join(scriptsDir, 'zsh');
+      const zshScriptPath = path.join(scriptsDir, 'termi-zsh-integration.zsh');
+      if (fs.existsSync(path.join(zshShimDir, '.zshrc')) && fs.existsSync(zshScriptPath)) {
+        return {
+          supported: true,
+          mode: 'session-env-and-args',
+          argsPrefix: [],
+          envOverlay: {
+            TERMI_SHELL_INTEGRATION: '1',
+            ZDOTDIR: zshShimDir,
+            TERMI_ORIG_ZDOTDIR: process.env.ZDOTDIR ?? '',
+            TERMI_ZSH_INTEGRATION_SCRIPT: zshScriptPath,
+          },
+          reversible: true,
+          modifiesPersistentUserProfile: false,
+        };
+      }
     }
 
     return {

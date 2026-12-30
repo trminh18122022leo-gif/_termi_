@@ -189,7 +189,10 @@ test.describe('Termi v0.4.0 — Connections Vault, Importers, Keychain & Redacte
       },
       {
         sid: sessionId,
-        cmd: `Write-Output "tok=${fakeToken}"; Write-Output "[sudo] password for alice: ${fakeSudo}"; Write-Output "-----BEGIN PRIVATE KEY-----"; Write-Output "${fakePemBody}"; Write-Output "-----END PRIVATE KEY-----"; Write-Output "${marker}"`,
+        cmd:
+          process.platform === 'win32'
+            ? `Write-Output "tok=${fakeToken}"; Write-Output "[sudo] password for alice: ${fakeSudo}"; Write-Output "-----BEGIN PRIVATE KEY-----"; Write-Output "${fakePemBody}"; Write-Output "-----END PRIVATE KEY-----"; Write-Output "${marker}"`
+            : `printf '%s\\n' "tok=${fakeToken}" "[sudo] password for alice: ${fakeSudo}" "-----BEGIN PRIVATE KEY-----" "${fakePemBody}" "-----END PRIVATE KEY-----" "${marker}"`,
       }
     );
     await page.waitForTimeout(2200);

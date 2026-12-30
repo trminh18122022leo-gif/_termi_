@@ -1,7 +1,14 @@
 {
   "name": "@termi/desktop",
+  "desktopName": "termi.desktop",
   "version": "0.2.0",
   "private": true,
+  "license": "MIT",
+  "homepage": "https://github.com/trminh18122022leo-gif/_termi_",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/trminh18122022leo-gif/_termi_.git"
+  },
   "author": "Termi Contributors",
   "description": "Termi Desktop Application (Electron + React + xterm.js + node-pty)",
   "main": "./dist/main/index.cjs",
@@ -17,8 +24,8 @@
     "package:win:rc": "node ./scripts/package-win.mjs --mode rc",
     "package:win:prod": "node ./scripts/package-win.mjs --mode prod",
     "package:win:msix": "node ./scripts/package-win.mjs --mode msix",
-    "package:mac": "node ./scripts/build-electron.mjs && vite build && electron-builder --mac --config ./electron-builder.yml",
-    "package:linux": "node ./scripts/build-electron.mjs && vite build && electron-builder --linux --config ./electron-builder.yml"
+    "package:mac": "node ./scripts/package-posix.mjs --platform mac",
+    "package:linux": "node ./scripts/package-posix.mjs --platform linux"
   },
   "dependencies": {
     "@noble/hashes": "2.5.1",

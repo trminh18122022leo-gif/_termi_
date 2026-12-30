@@ -66,23 +66,25 @@ test.describe('Termi Windows Terminal Parity (M1–M6) Live Electron E2E', () =>
     await page.waitForTimeout(700);
     await expect(page.locator('[data-testid^="terminal-pane-"]')).toHaveCount(2);
 
-    await page.keyboard.press('Control+Shift+Enter');
+    const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+
+    await page.keyboard.press(`${mod}+Shift+Enter`);
     await page.waitForSelector('[data-testid="badge-zoomed-pane"]');
     await expect(page.locator('[data-testid^="terminal-pane-"]')).toHaveCount(1);
 
     // Unzoom -> both live panes still intact
-    await page.keyboard.press('Control+Shift+Enter');
+    await page.keyboard.press(`${mod}+Shift+Enter`);
     await expect(page.locator('[data-testid^="terminal-pane-"]')).toHaveCount(2);
 
     // 3. Toggle Read-Only mode & Broadcast Input banner
-    await page.keyboard.press('Control+Shift+R');
+    await page.keyboard.press(`${mod}+Shift+R`);
     await expect(page.locator('[data-testid="badge-readonly-pane"]')).toBeVisible();
-    await page.keyboard.press('Control+Shift+R');
+    await page.keyboard.press(`${mod}+Shift+R`);
     await expect(page.locator('[data-testid="badge-readonly-pane"]')).toHaveCount(0);
 
-    await page.keyboard.press('Control+Shift+B');
+    await page.keyboard.press(`${mod}+Shift+B`);
     await expect(page.locator('[data-testid="broadcast-warning-banner"]')).toBeVisible();
-    await page.keyboard.press('Control+Shift+B');
+    await page.keyboard.press(`${mod}+Shift+B`);
     await expect(page.locator('[data-testid="broadcast-warning-banner"]')).toHaveCount(0);
   });
 
@@ -94,8 +96,10 @@ test.describe('Termi Windows Terminal Parity (M1–M6) Live Electron E2E', () =>
     await page.keyboard.press('Enter');
     await page.waitForTimeout(900);
 
-    // Toggle Mark Mode via Ctrl+Shift+M, move cursor, extend selection, exit cleanly via Esc
-    await page.keyboard.press('Control+Shift+M');
+    const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+
+    // Toggle Mark Mode via Ctrl+Shift+M / Cmd+Shift+M, move cursor, extend selection, exit cleanly via Esc
+    await page.keyboard.press(`${mod}+Shift+M`);
     await expect(page.locator('[data-testid="mark-mode-indicator"]')).toBeVisible();
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('Shift+ArrowRight');
@@ -107,7 +111,7 @@ test.describe('Termi Windows Terminal Parity (M1–M6) Live Electron E2E', () =>
     await page.evaluate(async () => {
       await window.termi.app.writeClipboard('echo line1\necho line2', { source: 'user' });
     });
-    await page.keyboard.press('Control+Shift+V');
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+v' : 'Control+Shift+V');
     await expect(page.locator('[data-testid="multiline-paste-modal"]')).toBeVisible();
     await page.click('[data-testid="btn-multiline-paste-cancel"]');
     await expect(page.locator('[data-testid="multiline-paste-modal"]')).toHaveCount(0);
@@ -205,8 +209,9 @@ test.describe('Termi Windows Terminal Parity (M1–M6) Live Electron E2E', () =>
   });
 
   test('M7: Binary Uint8Array PTY stream, Dynamic Local Spec Indexing, Sixel & Pre-Warm controls', async () => {
+    const sixelB64 = Buffer.from('\x1bPq"1;1;2;2#0;2;0;0;100#0~~\x1b\\M7_SIXEL_OK\n', 'utf8').toString('base64');
     // 1. Verify PTY IPC delivers native binary Uint8Array frames AND handles Sixel cleanly
-    const binaryCheck = await page.evaluate(async () => {
+    const binaryCheck = await page.evaluate(async (payloadB64) => {
       const sessions = (await window.termi.pty.list()).sessions;
       const sid = sessions[0].sessionId;
       return new Promise<{ sawUint8Array: boolean; sawMarker: boolean }>((resolve) => {
@@ -229,27 +234,32 @@ test.describe('Termi Windows Terminal Parity (M1–M6) Live Electron E2E', () =>
         });
         void window.termi.pty.write(
           sid,
-          `node -e "process.stdout.write('\\x1bPq\\"1;1;2;2#0;2;0;0;100#0~~\\x1b\\\\M7_SIXEL_OK\\n')"\r`
+          `node -e "process.stdout.write(Buffer.from('${payloadB64}','base64'))"\r`
         );
       });
-    });
+    }, sixelB64);
     expect(binaryCheck.sawUint8Array).toBe(true);
     expect(binaryCheck.sawMarker).toBe(true);
 
     // 1b. Verify live Download/Execution Progress Overlay (OSC 9;4 beam + floating frosted pill)
-    await page.evaluate(async () => {
-      const sessions = (await window.termi.pty.list()).sessions;
-      const sid = sessions[0].sessionId;
-      void window.termi.pty.write(
-        sid,
-        `node -e "process.stdout.write('\\x1b]9;4;1;65\\x07'); setTimeout(() => { process.stdout.write('\\x1b]9;4;0;0\\x07'); }, 900)"\r`
-      );
-    });
+    const progStartB64 = Buffer.from('\x1b]9;4;1;65\x07', 'utf8').toString('base64');
+    const progEndB64 = Buffer.from('\x1b]9;4;0;0\x07', 'utf8').toString('base64');
+    await page.evaluate(
+      async ({ startB64, endB64 }) => {
+        const sessions = (await window.termi.pty.list()).sessions;
+        const sid = sessions[0].sessionId;
+        void window.termi.pty.write(
+          sid,
+          `node -e "process.stdout.write(Buffer.from('${startB64}','base64')); setTimeout(() => { process.stdout.write(Buffer.from('${endB64}','base64')); }, 1500)"\r`
+        );
+      },
+      { startB64: progStartB64, endB64: progEndB64 }
+    );
     await expect(page.locator('[data-testid="pane-execution-beam"]')).toBeVisible({ timeout: 5000 });
     await expect(page.locator('[data-testid="pane-execution-pct"]')).toContainText('65%', {
       timeout: 5000,
     });
-    await page.waitForTimeout(1100);
+    await page.waitForTimeout(1700);
 
     // 2. Verify M7 Settings controls (Dynamic CLI indexing, Deep PSReadLine, Sixel, Pre-Warm Tray)
     await page.click('[data-testid="btn-settings"]');

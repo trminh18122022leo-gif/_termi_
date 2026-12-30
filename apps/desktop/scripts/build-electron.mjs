@@ -58,7 +58,9 @@ async function build() {
   ]);
 
   // Sync verified bundled ConPTY v1.25+ into node-pty on Windows so runtime loads v1.25+
-  syncConptyToNodePty(path.resolve(rootDir, '..', '..'));
+  if (process.platform === 'win32') {
+    syncConptyToNodePty(path.resolve(rootDir, '..', '..'));
+  }
 
   // Build zero-crate Rust out-of-process PTY Host on Windows (no-op on macOS/Linux)
   if (process.platform === 'win32') {
@@ -70,9 +72,7 @@ async function build() {
   const dstScripts = path.join(outResources, 'shell-integration');
   if (fs.existsSync(srcScripts)) {
     fs.mkdirSync(dstScripts, { recursive: true });
-    for (const entry of fs.readdirSync(srcScripts)) {
-      fs.copyFileSync(path.join(srcScripts, entry), path.join(dstScripts, entry));
-    }
+    fs.cpSync(srcScripts, dstScripts, { recursive: true });
   }
 }
 

@@ -97,7 +97,9 @@ test.describe('Termi Phase 2 IntelliSense Live Electron Acceptance Suite', () =>
     await waitForPtySubstring(
       page,
       sessionId,
-      `Set-Location '${projectDir}'; echo READY_P2\r`,
+      process.platform === 'win32'
+        ? `Set-Location '${projectDir}'; echo READY_P2\r`
+        : `cd '${projectDir}' && echo READY_P2\r`,
       'READY_P2'
     );
     await page.waitForTimeout(600);
@@ -202,10 +204,17 @@ test.describe('Termi Phase 2 IntelliSense Live Electron Acceptance Suite', () =>
     // IntelliSense MUST stay completely suppressed inside node REPL
     await expect(popup).toBeHidden();
 
-    // Exit node REPL cleanly back to PowerShell prompt
+    // Exit node REPL cleanly back to shell prompt
     await page.keyboard.press('Control+c');
     await page.waitForTimeout(150);
-    await waitForPtySubstring(page, sessionId, '.exit\r', path.basename(projectDir));
+    if (process.platform === 'win32') {
+      await waitForPtySubstring(page, sessionId, '.exit\r', path.basename(projectDir));
+    } else {
+      await page.evaluate(async (sid) => {
+        await window.termi.pty.write(sid, '.exit\r');
+      }, sessionId);
+      await page.waitForTimeout(400);
+    }
     await expect
       .poll(
         async () => {

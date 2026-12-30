@@ -94,6 +94,51 @@ interface ManagedSession {
   disposed: boolean;
 }
 
+let macOsSpawnHelperChecked = false;
+
+/**
+ * Ensures macOS `node-pty` `spawn-helper` binaries retain execute permission (`0o755`).
+ * `node-pty@1.1.0` macOS prebuilds can ship without `+x`, triggering `posix_spawnp failed.`.
+ */
+export function ensureMacOsSpawnHelperExecutable(): void {
+  if (process.platform !== 'darwin' || macOsSpawnHelperChecked) return;
+  macOsSpawnHelperChecked = true;
+
+  const nodePtyRoots = new Set<string>();
+  try {
+    const nodePtyEntry = require.resolve('node-pty');
+    nodePtyRoots.add(path.dirname(path.dirname(nodePtyEntry)));
+  } catch {
+    // Ignore resolution failure
+  }
+  if (process.resourcesPath) {
+    nodePtyRoots.add(
+      path.join(process.resourcesPath, 'app.asar.unpacked', 'node_modules', 'node-pty')
+    );
+  }
+
+  const relCandidates = [
+    path.join('prebuilds', 'darwin-arm64', 'spawn-helper'),
+    path.join('prebuilds', 'darwin-x64', 'spawn-helper'),
+    path.join('build', 'Release', 'spawn-helper'),
+  ];
+
+  for (const root of nodePtyRoots) {
+    for (const rel of relCandidates) {
+      const helperPath = path.join(root, rel);
+      try {
+        if (!fs.existsSync(helperPath)) continue;
+        const st = fs.statSync(helperPath);
+        if ((st.mode & 0o111) !== 0o111) {
+          fs.chmodSync(helperPath, 0o755);
+        }
+      } catch {
+        // Ignore read-only bundle or missing helper errors
+      }
+    }
+  }
+}
+
 export interface ResolvedBundledConpty {
   dllPath: string;
   openConsolePath: string;
@@ -250,7 +295,9 @@ export class PtyService implements PtyBackend {
       breakawaySupported: false,
       persistentRestartEnabled: false,
       recoveredSessionCount: 0,
-      fallbackReason: this.ptyHostFallbackReason,
+      fallbackReason:
+        this.ptyHostFallbackReason ??
+        (process.platform === 'win32' ? null : 'posix-in-process-pty'),
       state: 'fallback',
     };
   }
@@ -320,6 +367,7 @@ export class PtyService implements PtyBackend {
         this.conptyVersion = null;
       }
     } else {
+      ensureMacOsSpawnHelperExecutable();
       ptyProc = this.ptySpawnFn(executable, spawnArgs, basePtyOpts);
       this.conptyRuntime = 'unix-pty';
       this.conptyBinaryPath = null;
@@ -698,9 +746,13 @@ export class PtyService implements PtyBackend {
     }
     this.sessions.delete(sessionId);
 
-    // Ensure child tree of ONLY this Termi-owned PID is cleaned up on Windows
-    if (process.platform === 'win32' && pid > 0) {
-      terminateOwnedWindowsTree(pid);
+    // Ensure child tree of ONLY this Termi-owned PID is cleaned up on all platforms
+    if (pid > 0) {
+      if (process.platform === 'win32') {
+        terminateOwnedWindowsTree(pid);
+      } else {
+        terminateOwnedPosixTree(pid);
+      }
     }
     return true;
   }
@@ -801,4 +853,34 @@ function terminateOwnedWindowsTree(pid: number): void {
   } catch {
     // Ignore
   }
+}
+
+function sendPosixSignalToTree(pid: number, signal: NodeJS.Signals): void {
+  try {
+    process.kill(-pid, signal);
+  } catch {
+    try {
+      process.kill(pid, signal);
+    } catch {
+      // Already exited
+    }
+  }
+}
+
+/**
+ * Cleanly terminates a POSIX PTY process group:
+ * sends SIGTERM first, then escalates to SIGKILL after 250 ms if still alive.
+ */
+function terminateOwnedPosixTree(pid: number): void {
+  if (!Number.isInteger(pid) || pid <= 0) return;
+  sendPosixSignalToTree(pid, 'SIGTERM');
+  const killTimer = setTimeout(() => {
+    try {
+      process.kill(pid, 0);
+      sendPosixSignalToTree(pid, 'SIGKILL');
+    } catch {
+      // Process already exited cleanly
+    }
+  }, 250);
+  killTimer.unref?.();
 }

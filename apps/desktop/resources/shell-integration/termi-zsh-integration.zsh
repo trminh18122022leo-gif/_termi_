@@ -17,5 +17,5 @@ if [[ -z "${__TERMI_ZSH_INTEGRATION_LOADED:-}" ]]; then
   autoload -Uz add-zsh-hook
   add-zsh-hook preexec __termi_zsh_preexec
   add-zsh-hook precmd __termi_zsh_precmd
-  PROMPT="${PROMPT}%{\033]133;B\007%}"
+  PROMPT="${PROMPT}%{"$'\e]133;B\a'"%}"
 fi

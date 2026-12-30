@@ -112,8 +112,12 @@ test.describe('Termi v0.6.0 P18 — Real Kitty Graphics Protocol, Security Guard
     const chunk1 = pngB64.slice(0, mid);
     const chunk2 = pngB64.slice(mid);
 
-    // 1. Emit chunked real Kitty Graphics PNG from real shell inside termi-pty-host.exe
-    const emitScript = `node -e "process.stdout.write('\\x1b_Ga=T,f=100,i=42,c=6,r=3,m=1,q=2;${chunk1}\\x1b\\\\' + '\\x1b_Gm=0,q=2;${chunk2}\\x1b\\\\' + 'KITTY_MARKER_TEXT\\r\\n')"`;
+    // 1. Emit chunked real Kitty Graphics PNG from real shell (base64-encoded to avoid shell backslash collapse)
+    const emitPayloadB64 = Buffer.from(
+      `\x1b_Ga=T,f=100,i=42,c=6,r=3,m=1,q=2;${chunk1}\x1b\\\x1b_Gm=0,q=2;${chunk2}\x1b\\KITTY_MARKER_TEXT\r\n`,
+      'utf8'
+    ).toString('base64');
+    const emitScript = `node -e "process.stdout.write(Buffer.from('${emitPayloadB64}','base64'))"`;
     await writeToSession(page, firstSessionId, `${emitScript}\r`);
 
     const overlay = page.locator(`[data-testid="kitty-graphics-overlay"][data-session-id="${firstSessionId}"]`);
@@ -146,10 +150,11 @@ test.describe('Termi v0.6.0 P18 — Real Kitty Graphics Protocol, Security Guard
     expect(renderedStats.redPixels).toBeGreaterThan(20);
 
     // 2. Delete image cleanly with a=d,d=A
+    const deletePayloadB64 = Buffer.from('\x1b_Ga=d,d=A,q=2\x1b\\', 'utf8').toString('base64');
     await writeToSession(
       page,
       firstSessionId,
-      `node -e "process.stdout.write('\\x1b_Ga=d,d=A,q=2\\x1b\\\\')"\r`
+      `node -e "process.stdout.write(Buffer.from('${deletePayloadB64}','base64'))"\r`
     );
     await expect(overlay).toHaveAttribute('data-placement-count', '0', { timeout: 8_000 });
     await page.waitForTimeout(150);
@@ -165,10 +170,14 @@ test.describe('Termi v0.6.0 P18 — Real Kitty Graphics Protocol, Security Guard
     const secretPath = path.join(tempDir, 'do-not-read.png');
     fs.writeFileSync(secretPath, Buffer.from(pngB64, 'base64'));
     const secretB64 = Buffer.from(secretPath, 'utf8').toString('base64');
+    const maliciousPayloadB64 = Buffer.from(
+      `\x1b_Ga=T,t=f,f=100,i=99,q=2;${secretB64}\x1b\\\x1b_Ga=T,f=32,s=9999,v=9999,i=100,q=2;AAAA\x1b\\KITTY_ALIVE_OK\r\n`,
+      'utf8'
+    ).toString('base64');
     await writeToSession(
       page,
       firstSessionId,
-      `node -e "process.stdout.write('\\x1b_Ga=T,t=f,f=100,i=99,q=2;${secretB64}\\x1b\\\\' + '\\x1b_Ga=T,f=32,s=9999,v=9999,i=100,q=2;AAAA\\x1b\\\\' + 'KITTY_ALIVE_OK\\r\\n')"\r`
+      `node -e "process.stdout.write(Buffer.from('${maliciousPayloadB64}','base64'))"\r`
     );
     await page.waitForTimeout(700);
     await expect(overlay).toHaveAttribute('data-placement-count', '0');
@@ -176,7 +185,11 @@ test.describe('Termi v0.6.0 P18 — Real Kitty Graphics Protocol, Security Guard
       timeout: 5_000,
     });
     // Confirm terminal accepts subsequent real shell command cleanly
-    await writeToSession(page, firstSessionId, 'Write-Output "TERM_OK_987"\r');
+    await writeToSession(
+      page,
+      firstSessionId,
+      process.platform === 'win32' ? 'Write-Output "TERM_OK_987"\r' : 'echo "TERM_OK_987"\r'
+    );
     await page.waitForTimeout(600);
 
     // 4. Re-emit a valid Kitty PNG in Tab 1, open Tab 2 -> Tab 1 suspends GPU rendering & releases canvas

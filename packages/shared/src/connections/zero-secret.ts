@@ -29,7 +29,8 @@ export type ZeroSecretErrorCode =
   | 'INJECTION_BLOCKED'
   | 'SECRET_NOT_FOUND'
   | 'PROVIDER_ERROR'
-  | 'UNSUPPORTED_PLATFORM';
+  | 'UNSUPPORTED_PLATFORM'
+  | 'PLATFORM_UNSUPPORTED';
 
 export interface ZeroSecretProviderStatus {
   id: ZeroSecretProviderId;

@@ -31,6 +31,7 @@ import {
   detectProcessElevatedSync,
   updateWindowsJumpList,
 } from './windows-shell/integration.js';
+import { installMacApplicationMenu } from './mac-menu.js';
 
 declare const __TERMI_SIGNED_BUILD__: boolean | undefined;
 declare const __TERMI_RELEASE_CHANNEL__: UpdateDistributionChannel | undefined;
@@ -652,6 +653,19 @@ async function bootstrap(): Promise<void> {
   startupTimings.windowCreatedMs = Date.now() - processStartMs;
   windowManager.syncQuakeGlobalShortcut(settings);
   windowManager.syncSystemTray(settings);
+  if (process.platform === 'darwin') {
+    installMacApplicationMenu({
+      onNewTab: () => windowManager?.dispatchCliInvocation('current', [{ type: 'new-tab' }]),
+      onOpenSettings: () => {
+        const win = windowManager?.getAllWindows()[0];
+        win?.show();
+        win?.focus();
+      },
+      onQuit: () => {
+        void performOrderedShutdown();
+      },
+    });
+  }
 
   // Respect strictly opt-in update check preference only on signed standalone releases
   if (settings.updates?.autoCheck && updateService.getPolicy().autoUpdateEnabled) {

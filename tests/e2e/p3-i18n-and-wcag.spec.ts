@@ -224,7 +224,7 @@ test.describe('Termi P3 — Full Vietnamese Settings Audit & Above-the-Fold WCAG
       }
 
       const techAllowRe =
-        /^(?:https?:\/\/.*|~|[A-Za-z]:\\.*|ConPTY|WebGL2|WASM|SSH|SFTP|WCAG|APCA|CVD|OKLCH|Git|PowerShell|CMD|WSL|JSON|SHA-256|HTTPS|CLI|VT|OSC|CSI|HKCU|PATH|MSIX|Termi|Windows|Explorer|Mica|Acrylic|Tabbed|CRT|Sixel|iTerm2|Kitty|Quake|IntelliSense|PSReadLine|Settings JSON|Ctrl|Shift|Alt|\s|[0-9().,:/+\-–—_])*$/;
+        /^(?:https?:\/\/.*|~|\/[^\s]*|[A-Za-z]:\\.*|ConPTY|WebGL2|WASM|SSH|SFTP|WCAG|APCA|CVD|OKLCH|Git|PowerShell|CMD|WSL|JSON|SHA-256|HTTPS|CLI|VT|OSC|CSI|HKCU|PATH|MSIX|Termi|Windows|Explorer|Mica|Acrylic|Tabbed|CRT|Sixel|iTerm2|Kitty|Quake|IntelliSense|PSReadLine|Settings JSON|Ctrl|Shift|Alt|\s|[0-9().,:/+\-–—_])*$/;
 
       const auditAttrList = (kind: string, values: string[]) => {
         for (const val of values) {

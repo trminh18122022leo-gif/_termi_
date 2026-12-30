@@ -942,6 +942,145 @@ export interface UiMessages {
     sudoSaveBtn: string;
     openDualSftpBtn: string;
   };
+  zeroSecret: {
+    cardTitle: string;
+    globalToggleLabel: string;
+    globalActiveBadge: string;
+    providersHeading: string;
+    refreshProvidersBtn: string;
+    providerNames: {
+      onepassword: string;
+      bitwarden: string;
+      keepassxc: string;
+      wincred: string;
+    };
+    vaultStatuses: {
+      ready: string;
+      locked: string;
+      'not-installed': string;
+      unknown: string;
+      unsupported: string;
+    };
+    testRefHeading: string;
+    testRefPlaceholder: string;
+    testRefBtn: string;
+    testOkMsg: string;
+    storageModeLabel: string;
+    storageModes: {
+      'safe-storage': string;
+      'zero-secret': string;
+    };
+    providerLabel: string;
+    secretRefPlaceholder: string;
+    keepassDbPlaceholder: string;
+    zeroSecretBadge: string;
+  };
+  gitSync: {
+    tabSync: string;
+    title: string;
+    subtitle: string;
+    cryptoBadge: string;
+    gitMissingLabel: string;
+    remotePlaceholder: string;
+    branchPlaceholder: string;
+    saveConfigBtn: string;
+    checkRemoteBtn: string;
+    syncSettingsLabel: string;
+    visibilityLabels: {
+      public: string;
+      'private-or-auth-required': string;
+      unknown: string;
+      local: string;
+    };
+    publicRepoWarning: string;
+    confirmFirstPushLabel: string;
+    confirmPublicRepoLabel: string;
+    firstPushConfirmHint: string;
+    passphrasePlaceholder: string;
+    passphraseRequiredMsg: string;
+    syncNowBtn: string;
+    savedMsg: string;
+    syncOkMsg: string;
+    syncFailedMsg: string;
+    conflictDetectedMsg: string;
+    conflictResolvedMsg: string;
+    lastSyncPrefix: string;
+    conflictsHeading: string;
+    localVersionLabel: string;
+    remoteVersionLabel: string;
+    keepLocalBtn: string;
+    keepRemoteBtn: string;
+    keepBothBtn: string;
+    historyHeading: string;
+    refreshHistoryBtn: string;
+    noHistoryYet: string;
+    restoreBtn: string;
+    confirmRestoreBtn: string;
+    restoreOkMsg: string;
+  };
+  infraHub: {
+    tabInfra: string;
+    title: string;
+    subtitle: string;
+    refreshBtn: string;
+    scanningLabel: string;
+    searchPlaceholder: string;
+    allProvidersOption: string;
+    runningOnlyLabel: string;
+    bulkToggleBtn: string;
+    bulkExitBtn: string;
+    bulkOpenShellsBtn: string;
+    bulkStartBtn: string;
+    bulkStopBtn: string;
+    bulkConfirmStopBtn: string;
+    unavailableToggleLabel: string;
+    noNodesFound: string;
+    providerNames: {
+      wsl: string;
+      docker: string;
+      podman: string;
+      kubernetes: string;
+      tailscale: string;
+      hyperv: string;
+    };
+    providerStates: {
+      ready: string;
+      'not-installed': string;
+      'permission-required': string;
+      timeout: string;
+      error: string;
+    };
+    openShellBtn: string;
+    openVsCodeBtn: string;
+    rawFilesBtn: string;
+    vsCodeOpenedMsg: string;
+    vsCodeMissingMsg: string;
+    rawFilesTitle: string;
+    rawFilesCloseBtn: string;
+    rawFilesPathPlaceholder: string;
+    rawFilesGoBtn: string;
+    rawFilesMkdirPlaceholder: string;
+    rawFilesMkdirBtn: string;
+    rawFilesUploadBtn: string;
+    rawFilesDownloadBtn: string;
+    rawFilesRenameBtn: string;
+    rawFilesDeleteBtn: string;
+    rawFilesConfirmDeleteBtn: string;
+    rawFilesSudoPromptTitle: string;
+    rawFilesSudoPasswordPlaceholder: string;
+    rawFilesSudoRetryBtn: string;
+    rawFilesEmptyDir: string;
+    pathScriptsTitle: string;
+    pathScriptsEnableLabel: string;
+    pathScriptsPositionPrepend: string;
+    pathScriptsPositionAppend: string;
+    pathScriptsNamePlaceholder: string;
+    pathScriptsContentPlaceholder: string;
+    pathScriptsSaveBtn: string;
+    pathScriptsDeleteBtn: string;
+    pathScriptsEmpty: string;
+    pathScriptsHint: string;
+  };
 }
 
 export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
@@ -1952,6 +2091,145 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       sudoSaveBtn: 'Save with sudo',
       openDualSftpBtn: 'Open Dual-Pane SFTP',
     },
+    zeroSecret: {
+      cardTitle: 'Zero-Secret Mode (External Password Managers)',
+      globalToggleLabel: 'Enforce global Zero-Secret mode (block saving new local secrets)',
+      globalActiveBadge: 'ZERO-SECRET ACTIVE',
+      providersHeading: 'External CLI Providers',
+      refreshProvidersBtn: 'Refresh Providers',
+      providerNames: {
+        onepassword: '1Password CLI (op)',
+        bitwarden: 'Bitwarden CLI (bw)',
+        keepassxc: 'KeePassXC CLI (keepassxc-cli)',
+        wincred: 'Windows Credential Manager',
+      },
+      vaultStatuses: {
+        ready: 'Ready',
+        locked: 'Locked',
+        'not-installed': 'Not Installed',
+        unknown: 'Installed (check login)',
+        unsupported: 'Unsupported OS',
+      },
+      testRefHeading: 'Test Secret Reference (memory-only, immediately zeroed)',
+      testRefPlaceholder: 'op://Vault/Item/password or bw://item/password',
+      testRefBtn: 'Test Reference',
+      testOkMsg: 'Resolved cleanly via {provider} ({bytes} bytes, buffer zeroed).',
+      storageModeLabel: 'Secret Storage',
+      storageModes: {
+        'safe-storage': 'Local OS safeStorage',
+        'zero-secret': 'Zero-Secret Reference',
+      },
+      providerLabel: 'Provider',
+      secretRefPlaceholder: 'op://vault/item/field | bw://item/password | keepassxc://path | wincred://target',
+      keepassDbPlaceholder: 'Database path (e.g. C:\\Vault\\keys.kdbx)',
+      zeroSecretBadge: 'ZERO-SECRET REF',
+    },
+    gitSync: {
+      tabSync: 'Git Sync',
+      title: 'Encrypted Private Git Sync',
+      subtitle: 'Synchronize encrypted metadata (Groups, Hosts, non-secret Identities, Tunnels) via your own Git repository.',
+      cryptoBadge: 'AES-256-GCM + Argon2id',
+      gitMissingLabel: 'Git not found',
+      remotePlaceholder: 'https://github.com/you/private-termi-sync.git or local bare repo path',
+      branchPlaceholder: 'Branch (main)',
+      saveConfigBtn: 'Save Config',
+      checkRemoteBtn: 'Check Visibility',
+      syncSettingsLabel: 'Include non-secret app settings snapshot',
+      visibilityLabels: {
+        public: 'PUBLIC REPOSITORY DETECTED',
+        'private-or-auth-required': 'Private or Auth Required',
+        unknown: 'Visibility Unknown — Verify Private',
+        local: 'Local Bare Repository',
+      },
+      publicRepoWarning: 'Public repository warning: metadata (commit count, timing, entity IDs) will be exposed. Switch to a PRIVATE repository.',
+      confirmFirstPushLabel: 'I confirm this remote destination is correct for the first push',
+      confirmPublicRepoLabel: 'I understand the risks and explicitly confirm pushing to a PUBLIC repo',
+      firstPushConfirmHint: 'Please check the first-push confirmation box before pushing to this remote.',
+      passphrasePlaceholder: 'Encryption passphrase (memory-only, never saved)',
+      passphraseRequiredMsg: 'Enter your encryption passphrase first.',
+      syncNowBtn: 'Encrypt & Sync',
+      savedMsg: 'Git Sync configuration saved.',
+      syncOkMsg: 'Synced successfully ({hash}).',
+      syncFailedMsg: 'Git Sync failed.',
+      conflictDetectedMsg: 'Merge conflict detected — choose which version to keep below.',
+      conflictResolvedMsg: 'Conflict resolved and synced.',
+      lastSyncPrefix: 'Last sync',
+      conflictsHeading: 'Sync Conflicts',
+      localVersionLabel: 'Local',
+      remoteVersionLabel: 'Remote',
+      keepLocalBtn: 'Keep Local',
+      keepRemoteBtn: 'Keep Remote',
+      keepBothBtn: 'Keep Both',
+      historyHeading: 'Sync Commit History',
+      refreshHistoryBtn: 'Refresh',
+      noHistoryYet: 'No sync commits yet.',
+      restoreBtn: 'Restore',
+      confirmRestoreBtn: 'Confirm Restore',
+      restoreOkMsg: 'Restored configuration from {hash}.',
+    },
+    infraHub: {
+      tabInfra: 'Infrastructure',
+      title: 'Infrastructure Connection Hub',
+      subtitle: 'Auto-discover WSL2, Docker/Compose, Podman, Kubernetes, Tailscale, and Hyper-V with isolated timeouts and raw-shell file browsing.',
+      refreshBtn: 'Refresh',
+      scanningLabel: 'Discovering infrastructure...',
+      searchPlaceholder: 'Filter by name, group, or image...',
+      allProvidersOption: 'All Sources',
+      runningOnlyLabel: 'Running only',
+      bulkToggleBtn: 'Bulk Select',
+      bulkExitBtn: 'Exit Bulk',
+      bulkOpenShellsBtn: 'Open Shells',
+      bulkStartBtn: 'Start Selected',
+      bulkStopBtn: 'Stop Selected',
+      bulkConfirmStopBtn: 'Confirm Stop',
+      unavailableToggleLabel: 'Unavailable sources',
+      noNodesFound: 'No matching infrastructure resources discovered yet.',
+      providerNames: {
+        wsl: 'WSL2 Distros',
+        docker: 'Docker & Compose',
+        podman: 'Podman',
+        kubernetes: 'Kubernetes',
+        tailscale: 'Tailscale Mesh',
+        hyperv: 'Hyper-V VMs',
+      },
+      providerStates: {
+        ready: 'Ready',
+        'not-installed': 'Not installed',
+        'permission-required': 'Permission required',
+        timeout: 'Timed out',
+        error: 'Unavailable',
+      },
+      openShellBtn: 'Open Shell',
+      openVsCodeBtn: 'VS Code',
+      rawFilesBtn: 'Files',
+      vsCodeOpenedMsg: 'Opened VS Code Remote: {uri}',
+      vsCodeMissingMsg: 'VS Code CLI was not found on this machine.',
+      rawFilesTitle: 'Raw-Shell File Browser (no SFTP)',
+      rawFilesCloseBtn: 'Close',
+      rawFilesPathPlaceholder: '/path/to/dir',
+      rawFilesGoBtn: 'Go',
+      rawFilesMkdirPlaceholder: 'New folder name',
+      rawFilesMkdirBtn: 'New Folder',
+      rawFilesUploadBtn: 'Upload File',
+      rawFilesDownloadBtn: 'Download',
+      rawFilesRenameBtn: 'Rename',
+      rawFilesDeleteBtn: 'Delete',
+      rawFilesConfirmDeleteBtn: 'Confirm',
+      rawFilesSudoPromptTitle: 'Permission denied — retry with memory-only sudo',
+      rawFilesSudoPasswordPlaceholder: 'Sudo password (never logged or saved)',
+      rawFilesSudoRetryBtn: 'Upload with sudo',
+      rawFilesEmptyDir: 'Directory is empty.',
+      pathScriptsTitle: 'Ephemeral Session PATH Scripts',
+      pathScriptsEnableLabel: 'Enable temporary PATH script injection for new sessions (default OFF)',
+      pathScriptsPositionPrepend: 'Prepend to PATH',
+      pathScriptsPositionAppend: 'Append to PATH',
+      pathScriptsNamePlaceholder: 'Script name (e.g. my-helper.cmd)',
+      pathScriptsContentPlaceholder: 'Script body...',
+      pathScriptsSaveBtn: 'Add Script',
+      pathScriptsDeleteBtn: 'Remove',
+      pathScriptsEmpty: 'No session helper scripts configured.',
+      pathScriptsHint: 'Scripts live strictly in a user-only temp directory and are deleted when the session closes or Termi exits.',
+    },
   },
   vi: {
     nav: {
@@ -2961,6 +3239,145 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       sudoPasswordPlaceholder: 'Mật khẩu sudo (chỉ trong bộ nhớ)',
       sudoSaveBtn: 'Lưu bằng sudo',
       openDualSftpBtn: 'Mở SFTP hai khung',
+    },
+    zeroSecret: {
+      cardTitle: 'Chế độ Zero-Secret (Trình quản lý mật khẩu ngoài)',
+      globalToggleLabel: 'Bắt buộc chế độ Zero-Secret toàn cục (chặn lưu bí mật cục bộ mới)',
+      globalActiveBadge: 'ZERO-SECRET ĐANG BẬT',
+      providersHeading: 'Nhà cung cấp CLI bên ngoài',
+      refreshProvidersBtn: 'Làm mới nhà cung cấp',
+      providerNames: {
+        onepassword: '1Password CLI (op)',
+        bitwarden: 'Bitwarden CLI (bw)',
+        keepassxc: 'KeePassXC CLI (keepassxc-cli)',
+        wincred: 'Trình quản lý thông tin xác thực Windows',
+      },
+      vaultStatuses: {
+        ready: 'Sẵn sàng',
+        locked: 'Đang khóa',
+        'not-installed': 'Chưa cài đặt',
+        unknown: 'Đã cài (kiểm tra đăng nhập)',
+        unsupported: 'Không hỗ trợ HĐH',
+      },
+      testRefHeading: 'Kiểm tra tham chiếu bí mật (chỉ trong bộ nhớ, xóa ngay sau khi đọc)',
+      testRefPlaceholder: 'op://Vault/Item/password hoặc bw://item/password',
+      testRefBtn: 'Kiểm tra tham chiếu',
+      testOkMsg: 'Phân giải thành công qua {provider} ({bytes} byte, đã xóa sạch bộ đệm).',
+      storageModeLabel: 'Lưu trữ bí mật',
+      storageModes: {
+        'safe-storage': 'Khóa hệ điều hành (safeStorage)',
+        'zero-secret': 'Tham chiếu Zero-Secret',
+      },
+      providerLabel: 'Nhà cung cấp',
+      secretRefPlaceholder: 'op://vault/item/field | bw://item/password | keepassxc://path | wincred://target',
+      keepassDbPlaceholder: 'Đường dẫn tệp (ví dụ C:\\Vault\\keys.kdbx)',
+      zeroSecretBadge: 'THAM CHIẾU ZERO-SECRET',
+    },
+    gitSync: {
+      tabSync: 'Đồng bộ Git',
+      title: 'Đồng bộ Git riêng mã hóa',
+      subtitle: 'Đồng bộ cấu hình đã mã hóa (Nhóm, Máy chủ, Định danh không chứa bí mật, Đường hầm) qua kho Git riêng của bạn.',
+      cryptoBadge: 'AES-256-GCM + Argon2id',
+      gitMissingLabel: 'Không tìm thấy Git',
+      remotePlaceholder: 'https://github.com/ban/kho-rieng.git hoặc đường dẫn kho bare cục bộ',
+      branchPlaceholder: 'Nhánh (main)',
+      saveConfigBtn: 'Lưu cấu hình',
+      checkRemoteBtn: 'Kiểm tra quyền riêng tư',
+      syncSettingsLabel: 'Đồng bộ kèm cài đặt ứng dụng không nhạy cảm',
+      visibilityLabels: {
+        public: 'PHÁT HIỆN KHO CÔNG KHAI',
+        'private-or-auth-required': 'Kho riêng tư hoặc cần xác thực',
+        unknown: 'Chưa rõ trạng thái — Hãy xác minh kho riêng tư',
+        local: 'Kho bare cục bộ',
+      },
+      publicRepoWarning: 'Cảnh báo kho công khai: siêu dữ liệu (số commit, thời điểm, mã thực thể) sẽ lộ ra ngoài. Nên chuyển sang kho RIÊNG TƯ.',
+      confirmFirstPushLabel: 'Tôi xác nhận đúng kho đích cho lần đẩy đầu tiên',
+      confirmPublicRepoLabel: 'Tôi hiểu rủi ro và vẫn xác nhận đẩy lên kho CÔNG KHAI',
+      firstPushConfirmHint: 'Vui lòng đánh dấu xác nhận lần đẩy đầu tiên trước khi đồng bộ.',
+      passphrasePlaceholder: 'Cụm mật khẩu mã hóa (chỉ giữ trong bộ nhớ, không lưu)',
+      passphraseRequiredMsg: 'Vui lòng nhập cụm mật khẩu mã hóa trước.',
+      syncNowBtn: 'Mã hóa & Đồng bộ',
+      savedMsg: 'Đã lưu cấu hình đồng bộ Git.',
+      syncOkMsg: 'Đã đồng bộ thành công ({hash}).',
+      syncFailedMsg: 'Đồng bộ Git thất bại.',
+      conflictDetectedMsg: 'Phát hiện xung đột gộp — vui lòng chọn phiên bản cần giữ bên dưới.',
+      conflictResolvedMsg: 'Đã giải quyết xung đột và đồng bộ.',
+      lastSyncPrefix: 'Lần đồng bộ cuối',
+      conflictsHeading: 'Xung đột đồng bộ',
+      localVersionLabel: 'Cục bộ',
+      remoteVersionLabel: 'Từ xa',
+      keepLocalBtn: 'Giữ bản cục bộ',
+      keepRemoteBtn: 'Giữ bản từ xa',
+      keepBothBtn: 'Giữ cả hai',
+      historyHeading: 'Lịch sử commit đồng bộ',
+      refreshHistoryBtn: 'Làm mới',
+      noHistoryYet: 'Chưa có commit đồng bộ nào.',
+      restoreBtn: 'Khôi phục',
+      confirmRestoreBtn: 'Xác nhận khôi phục',
+      restoreOkMsg: 'Đã khôi phục cấu hình từ {hash}.',
+    },
+    infraHub: {
+      tabInfra: 'Hạ tầng',
+      title: 'Trung tâm khám phá hạ tầng',
+      subtitle: 'Tự động phát hiện WSL2, Docker/Compose, Podman, Kubernetes, Tailscale và Hyper-V với cô lập lỗi, timeout ngắn và duyệt tệp qua shell.',
+      refreshBtn: 'Làm mới',
+      scanningLabel: 'Đang quét hạ tầng...',
+      searchPlaceholder: 'Lọc theo tên, nhóm hoặc image...',
+      allProvidersOption: 'Tất cả nguồn',
+      runningOnlyLabel: 'Chỉ đang chạy',
+      bulkToggleBtn: 'Chọn hàng loạt',
+      bulkExitBtn: 'Thoát chọn',
+      bulkOpenShellsBtn: 'Mở nhiều shell',
+      bulkStartBtn: 'Khởi động',
+      bulkStopBtn: 'Dừng đã chọn',
+      bulkConfirmStopBtn: 'Xác nhận dừng',
+      unavailableToggleLabel: 'Nguồn không khả dụng',
+      noNodesFound: 'Chưa phát hiện tài nguyên hạ tầng phù hợp.',
+      providerNames: {
+        wsl: 'Phân phối WSL2',
+        docker: 'Bộ chứa Docker & Compose',
+        podman: 'Podman (Bộ chứa)',
+        kubernetes: 'Cụm Kubernetes',
+        tailscale: 'Mạng Tailscale',
+        hyperv: 'Máy ảo Hyper-V',
+      },
+      providerStates: {
+        ready: 'Sẵn sàng',
+        'not-installed': 'Chưa cài đặt',
+        'permission-required': 'Thiếu quyền truy cập',
+        timeout: 'Hết thời gian chờ',
+        error: 'Không khả dụng',
+      },
+      openShellBtn: 'Mở shell',
+      openVsCodeBtn: 'Mở VS Code',
+      rawFilesBtn: 'Tệp',
+      vsCodeOpenedMsg: 'Đã mở VS Code Remote: {uri}',
+      vsCodeMissingMsg: 'Không tìm thấy VS Code trên máy này.',
+      rawFilesTitle: 'Duyệt tệp qua shell thô (không cần SFTP)',
+      rawFilesCloseBtn: 'Đóng',
+      rawFilesPathPlaceholder: '/duong/dan/thu-muc',
+      rawFilesGoBtn: 'Đi tới',
+      rawFilesMkdirPlaceholder: 'Tên thư mục mới',
+      rawFilesMkdirBtn: 'Tạo thư mục',
+      rawFilesUploadBtn: 'Tải tệp lên',
+      rawFilesDownloadBtn: 'Tải về',
+      rawFilesRenameBtn: 'Đổi tên',
+      rawFilesDeleteBtn: 'Xóa',
+      rawFilesConfirmDeleteBtn: 'Xác nhận',
+      rawFilesSudoPromptTitle: 'Từ chối quyền ghi — thử lại bằng sudo (chỉ trong bộ nhớ)',
+      rawFilesSudoPasswordPlaceholder: 'Mật khẩu sudo (không lưu hay ghi log)',
+      rawFilesSudoRetryBtn: 'Tải lên bằng sudo',
+      rawFilesEmptyDir: 'Thư mục trống.',
+      pathScriptsTitle: 'Script phiên chèn vào PATH tạm',
+      pathScriptsEnableLabel: 'Bật chèn script vào PATH tạm cho phiên mới (mặc định TẮT)',
+      pathScriptsPositionPrepend: 'Chèn đầu PATH',
+      pathScriptsPositionAppend: 'Chèn cuối PATH',
+      pathScriptsNamePlaceholder: 'Tên script (ví dụ: tro-giup.cmd)',
+      pathScriptsContentPlaceholder: 'Nội dung script...',
+      pathScriptsSaveBtn: 'Thêm script',
+      pathScriptsDeleteBtn: 'Gỡ bỏ',
+      pathScriptsEmpty: 'Chưa cấu hình script tiện ích phiên nào.',
+      pathScriptsHint: 'Script chỉ nằm trong thư mục tạm quyền riêng người dùng và tự xóa sạch khi đóng phiên hoặc thoát Termi.',
     },
   },
 };

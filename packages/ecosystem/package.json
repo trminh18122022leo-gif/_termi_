@@ -16,6 +16,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@noble/hashes": "2.5.1",
     "@termi/intellisense": "workspace:*",
     "@termi/shared": "workspace:*",
     "zod": "4.6.7"

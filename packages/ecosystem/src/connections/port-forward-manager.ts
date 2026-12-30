@@ -250,6 +250,16 @@ export class PortForwardManagerService {
     };
   }
 
+  public exportSyncRules(): PortForwardRule[] {
+    return this.rules.map((r) => ({ ...r, linkedSessionId: null }));
+  }
+
+  public applySyncRules(rules: PortForwardRule[]): void {
+    this.rules = rules.map((r) => ({ ...r }));
+    this.saveRules();
+    this.emit();
+  }
+
   private emit(): void {
     this.onStateChanged?.(this.getState());
   }

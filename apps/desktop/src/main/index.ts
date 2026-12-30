@@ -24,7 +24,7 @@ import { registerIpcHandlers, type StartupTimings } from './ipc/handlers.js';
 import { registerEcosystemIpcHandlers } from './ipc/ecosystem-handlers.js';
 import { registerConnectionsIpcHandlers } from './ipc/connections-handlers.js';
 import { UpdateService } from './updater/update-service.js';
-import type { UpdateDistributionChannel } from '@termi/shared';
+import type { PartialUserSettings, UpdateDistributionChannel } from '@termi/shared';
 import {
   detectProcessElevatedSync,
   updateWindowsJumpList,
@@ -179,6 +179,7 @@ async function bootstrap(): Promise<void> {
     },
     onExit: (evt: Parameters<ConstructorParameters<typeof PtyService>[2]['onExit']>[0]) => {
       ecosystem?.sessionLogs.stopSessionLog(evt.sessionId);
+      ecosystem?.sessionPathScripts.cleanupSession(evt.sessionId);
       void ecosystem?.portForwards.stopTunnelsForSession(evt.sessionId);
       intellisense?.engine.cancelSession(evt.sessionId);
       windowManager?.sendToSessionOwner(evt.sessionId, IPC_CHANNELS.EVT_PTY_EXIT, evt);
@@ -545,6 +546,23 @@ async function bootstrap(): Promise<void> {
   ecosystem.dualSftp.setOnStateChanged((snapshot) => {
     windowManager?.broadcast(IPC_CHANNELS.EVT_SFTP_DUAL_STATE, snapshot);
   });
+  ecosystem.gitSync.setSettingsAdapter({
+    getSyncableSettings: () => {
+      const s = settingsStore!.getSettings();
+      return {
+        locale: s.locale,
+        themeId: s.themeId,
+        appearanceMode: s.appearanceMode,
+        terminal: s.terminal,
+        ambient: s.ambient,
+        intellisense: s.intellisense,
+        keybindings: s.keybindings,
+      };
+    },
+    applySyncableSettings: (patch) => {
+      settingsStore!.updateSettings(patch as PartialUserSettings);
+    },
+  });
 
   registerEcosystemIpcHandlers({
     isManagedWebContents: (wc) => Boolean(windowManager?.isManagedWebContents(wc)),
@@ -636,6 +654,14 @@ async function performOrderedShutdown(keepSessionsInBackground?: boolean): Promi
     keepSessionsInBackground ?? windowManager?.shouldKeepSessionsInBackgroundOnQuit() ?? false;
   windowManager?.markQuitting();
   windowManager?.disposeAll();
+
+  if (ecosystem?.sessionPathScripts) {
+    try {
+      ecosystem.sessionPathScripts.disposeAll();
+    } catch {
+      // Ignore shutdown error
+    }
+  }
 
   if (ecosystem?.dualSftp) {
     try {

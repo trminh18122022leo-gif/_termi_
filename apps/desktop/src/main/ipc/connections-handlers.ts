@@ -18,6 +18,14 @@ import {
   ConnUpsertGroupSchema,
   ConnUpsertHostSchema,
   ConnUpsertIdentitySchema,
+  GitSyncCheckRemoteSchema,
+  GitSyncListHistorySchema,
+  GitSyncResolveConflictSchema,
+  GitSyncRestoreCommitSchema,
+  GitSyncRunSchema,
+  GitSyncUpdateConfigSchema,
+  InfraContainerBulkActionSchema,
+  InfraOpenVsCodeSchema,
   IPC_CHANNELS,
   LogAddBookmarkSchema,
   LogClearSchema,
@@ -26,10 +34,19 @@ import {
   LogSearchSchema,
   LogSetSessionLoggingSchema,
   LogUpdateConfigSchema,
+  PathScriptsDeleteSchema,
+  PathScriptsUpdateConfigSchema,
+  PathScriptsUpsertSchema,
   PfDeleteRuleSchema,
   PfStartRuleSchema,
   PfStopRuleSchema,
   PfUpsertRuleSchema,
+  RawShellDeleteSchema,
+  RawShellDownloadSchema,
+  RawShellListDirSchema,
+  RawShellMkdirSchema,
+  RawShellRenameSchema,
+  RawShellUploadSchema,
   SftpDualDeleteSchema,
   SftpDualEditIdSchema,
   SftpDualEditOpenSchema,
@@ -40,6 +57,8 @@ import {
   SftpDualMkdirSchema,
   SftpDualRenameSchema,
   SftpDualTransferActionSchema,
+  ZeroSecretSetGlobalModeSchema,
+  ZeroSecretTestReferenceSchema,
 } from '@termi/shared';
 import {
   createFido2KeygenApproval,
@@ -93,6 +112,11 @@ export function registerConnectionsIpcHandlers(deps: {
   const dualSftp = deps.ecosystem.dualSftp;
   const logs = deps.ecosystem.sessionLogs;
   const policy = deps.ecosystem.policy;
+  const zeroSecret = deps.ecosystem.zeroSecret;
+  const gitSync = deps.ecosystem.gitSync;
+  const infra = deps.ecosystem.infraDiscovery;
+  const rawShell = deps.ecosystem.rawShellFiles;
+  const pathScripts = deps.ecosystem.sessionPathScripts;
 
   // --- Connection Vault (Groups, Keychain Identities, Hosts, Bulk, Importers) ---
   handle(IPC_CHANNELS.CONN_GET_STATE, () => conn.getState());
@@ -385,5 +409,152 @@ export function registerConnectionsIpcHandlers(deps: {
     const req = SftpDualEditIdSchema.parse(rawArg);
     await dualSftp.closeRemoteEdit(req.editId);
     return { ok: true, state: dualSftp.getState() };
+  });
+
+  // --- Zero-Secret External Password Managers (Prompt 15) ---
+  handle(IPC_CHANNELS.ZERO_SECRET_GET_STATUS, async () => ({
+    globalMode: conn.isZeroSecretGlobalMode(),
+    providers: await zeroSecret.probeProviders(),
+  }));
+
+  handle(IPC_CHANNELS.ZERO_SECRET_SET_GLOBAL_MODE, async (_e, rawArg) => {
+    const req = ZeroSecretSetGlobalModeSchema.parse(rawArg);
+    conn.setZeroSecretGlobalMode(req.enabled);
+    return {
+      ok: true,
+      globalMode: conn.isZeroSecretGlobalMode(),
+      state: conn.getState(),
+    };
+  });
+
+  handle(IPC_CHANNELS.ZERO_SECRET_PROBE_PROVIDERS, () => zeroSecret.probeProviders());
+
+  handle(IPC_CHANNELS.ZERO_SECRET_TEST_REFERENCE, (_e, rawArg) => {
+    const req = ZeroSecretTestReferenceSchema.parse(rawArg);
+    return zeroSecret.testReference(req.reference, {
+      keepassDbPath: req.keepassDbPath,
+      keepassMasterPassword: req.keepassMasterPassword,
+      keepassKeyFilePath: req.keepassKeyFilePath,
+      bwSessionKey: req.bwSessionKey,
+    });
+  });
+
+  // --- Encrypted Private Git Sync (Prompt 16) ---
+  handle(IPC_CHANNELS.GIT_SYNC_GET_STATUS, () => gitSync.getStatus());
+
+  handle(IPC_CHANNELS.GIT_SYNC_UPDATE_CONFIG, (_e, rawArg) => {
+    const req = GitSyncUpdateConfigSchema.parse(rawArg);
+    return gitSync.updateConfig(req);
+  });
+
+  handle(IPC_CHANNELS.GIT_SYNC_CHECK_REMOTE, (_e, rawArg) => {
+    const req = GitSyncCheckRemoteSchema.parse(rawArg ?? {});
+    return gitSync.checkRemoteVisibility(req.remoteUrl);
+  });
+
+  handle(IPC_CHANNELS.GIT_SYNC_RUN, async (_e, rawArg) => {
+    const req = GitSyncRunSchema.parse(rawArg);
+    const res = await gitSync.sync({
+      passphrase: req.passphrase,
+      confirmFirstPush: req.confirmFirstPush,
+      confirmPublicRepo: req.confirmPublicRepo,
+    });
+    return { ...res, vaultState: conn.getState(), pfState: pf.getState() };
+  });
+
+  handle(IPC_CHANNELS.GIT_SYNC_RESOLVE_CONFLICT, async (_e, rawArg) => {
+    const req = GitSyncResolveConflictSchema.parse(rawArg);
+    const res = await gitSync.resolveConflict(req);
+    return { ...res, vaultState: conn.getState(), pfState: pf.getState() };
+  });
+
+  handle(IPC_CHANNELS.GIT_SYNC_LIST_HISTORY, (_e, rawArg) => {
+    const req = GitSyncListHistorySchema.parse(rawArg ?? {});
+    return gitSync.listHistory(req.limit);
+  });
+
+  handle(IPC_CHANNELS.GIT_SYNC_RESTORE_COMMIT, async (_e, rawArg) => {
+    const req = GitSyncRestoreCommitSchema.parse(rawArg);
+    const res = await gitSync.restoreCommit(req);
+    return { ...res, vaultState: conn.getState(), pfState: pf.getState() };
+  });
+
+  // --- Infrastructure Connection Hub (Prompt 17) ---
+  handle(IPC_CHANNELS.INFRA_DISCOVER, () => infra.discover());
+
+  handle(IPC_CHANNELS.INFRA_CONTAINER_BULK_ACTION, (_e, rawArg) => {
+    const req = InfraContainerBulkActionSchema.parse(rawArg);
+    return infra.runContainerBulkAction(req);
+  });
+
+  handle(IPC_CHANNELS.INFRA_OPEN_VSCODE, (_e, rawArg) => {
+    const req = InfraOpenVsCodeSchema.parse(rawArg);
+    return infra.openInVsCode(req.node, req.remotePath);
+  });
+
+  // --- Raw-Shell File Browser (Docker/Podman/WSL, no SFTP) ---
+  handle(IPC_CHANNELS.RAW_SHELL_LIST_DIR, (_e, rawArg) => {
+    const req = RawShellListDirSchema.parse(rawArg);
+    return rawShell.listDir(req.target, req.dirPath);
+  });
+
+  handle(IPC_CHANNELS.RAW_SHELL_MKDIR, (_e, rawArg) => {
+    const req = RawShellMkdirSchema.parse(rawArg);
+    return rawShell.mkdir(req.target, req.parentPath, req.name);
+  });
+
+  handle(IPC_CHANNELS.RAW_SHELL_RENAME, (_e, rawArg) => {
+    const req = RawShellRenameSchema.parse(rawArg);
+    return rawShell.rename(req.target, req.oldPath, req.newName);
+  });
+
+  handle(IPC_CHANNELS.RAW_SHELL_DELETE, (_e, rawArg) => {
+    const req = RawShellDeleteSchema.parse(rawArg);
+    return rawShell.deleteEntry(req.target, req.targetPath, req.isDir);
+  });
+
+  handle(IPC_CHANNELS.RAW_SHELL_UPLOAD, (_e, rawArg) => {
+    const req = RawShellUploadSchema.parse(rawArg);
+    return rawShell.uploadFile(req.target, req.localPath, req.remotePath, req.sudoPassword);
+  });
+
+  handle(IPC_CHANNELS.RAW_SHELL_DOWNLOAD, (_e, rawArg) => {
+    const req = RawShellDownloadSchema.parse(rawArg);
+    return rawShell.downloadFile(req.target, req.remotePath, req.localPath);
+  });
+
+  handle(IPC_CHANNELS.RAW_SHELL_PICK_UPLOAD_FILE, async () => {
+    const picked = await dialog.showOpenDialog({ properties: ['openFile'] });
+    if (picked.canceled || picked.filePaths.length === 0) {
+      return { canceled: true as const, filePath: null };
+    }
+    return { canceled: false as const, filePath: picked.filePaths[0] };
+  });
+
+  handle(IPC_CHANNELS.RAW_SHELL_PICK_DOWNLOAD_DEST, async (_e, rawArg) => {
+    const defaultName = typeof rawArg === 'string' && rawArg.trim() ? rawArg.trim() : 'downloaded-file';
+    const picked = await dialog.showSaveDialog({ defaultPath: defaultName });
+    if (picked.canceled || !picked.filePath) {
+      return { canceled: true as const, filePath: null };
+    }
+    return { canceled: false as const, filePath: picked.filePath };
+  });
+
+  // --- Ephemeral Session PATH Scripts ---
+  handle(IPC_CHANNELS.PATH_SCRIPTS_GET_CONFIG, () => pathScripts.getConfig());
+
+  handle(IPC_CHANNELS.PATH_SCRIPTS_UPDATE_CONFIG, (_e, rawArg) => {
+    const req = PathScriptsUpdateConfigSchema.parse(rawArg);
+    return pathScripts.updateConfig(req);
+  });
+
+  handle(IPC_CHANNELS.PATH_SCRIPTS_UPSERT, (_e, rawArg) => {
+    const req = PathScriptsUpsertSchema.parse(rawArg);
+    return pathScripts.upsertScript(req);
+  });
+
+  handle(IPC_CHANNELS.PATH_SCRIPTS_DELETE, (_e, rawArg) => {
+    const req = PathScriptsDeleteSchema.parse(rawArg);
+    return pathScripts.deleteScript(req.scriptId);
   });
 }

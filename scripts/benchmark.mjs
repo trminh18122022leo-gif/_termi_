@@ -671,8 +671,18 @@ async function measureLaunch(label, userDataDir, opts = {}) {
         if (cnt <= 1) break;
         await page.waitForTimeout(250);
       }
-      // Wait for OS handle teardown & GC settle after closing all 4 extra tabs
-      await page.waitForTimeout(4000);
+      // Wait for OS handle teardown & deterministic V8 GC settle after closing all 4 extra tabs
+      await page.waitForTimeout(1500);
+      try {
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send('HeapProfiler.collectGarbage');
+        await page.waitForTimeout(500);
+        await cdp.send('HeapProfiler.collectGarbage');
+        await cdp.detach();
+      } catch {
+        // Ignore if CDP GC is unavailable
+      }
+      await page.waitForTimeout(2000);
       const afterDiag = await page.evaluate(async () => window.termi.diagnostics.getMetrics());
       const afterMem = sampleProcessTreeSnapshotWin32(rootPid, collectExtraPtyPids(afterDiag, userDataDir));
       const leakedPids = await waitForPidsToExit(spawnedPids, 3000);

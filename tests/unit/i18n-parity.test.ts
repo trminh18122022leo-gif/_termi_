@@ -40,6 +40,11 @@ const IDENTICAL_ALLOWLIST = new Set([
   'settings.updateReasonDisabledVi',
   'settings.defaultTerminalNoteVi',
   'extensions.securityDescSuffix',
+  'zeroSecret.providerNames.onepassword',
+  'zeroSecret.providerNames.bitwarden',
+  'zeroSecret.providerNames.keepassxc',
+  'zeroSecret.secretRefPlaceholder',
+  'gitSync.cryptoBadge',
 ]);
 
 // High-signal English UI phrases that must never leak verbatim into `vi` strings.

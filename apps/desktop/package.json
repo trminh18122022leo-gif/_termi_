@@ -21,6 +21,7 @@
     "package:linux": "node ./scripts/build-electron.mjs && vite build && electron-builder --linux --config ./electron-builder.yml"
   },
   "dependencies": {
+    "@noble/hashes": "2.5.1",
     "@radix-ui/react-dialog": "1.1.14",
     "@radix-ui/react-dropdown-menu": "2.1.15",
     "@radix-ui/react-switch": "1.2.5",

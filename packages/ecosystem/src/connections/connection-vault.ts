@@ -19,7 +19,9 @@ import {
   parsePuttyRegImport,
   parsePuttyRegQueryOutput,
   parseSshConfigImport,
+  parseZeroSecretReference,
   resolveEffectiveHostConfig,
+  validateKeepassDbPath,
   wouldCreateGroupCycle,
   type ConnectionGroup,
   type ConnectionGroupDefaults,
@@ -32,8 +34,10 @@ import {
   type JumpHopSpec,
   type KeychainAuthType,
   type KeychainIdentity,
+  type SecretStorageMode,
   type SshEnvTag,
   type SshProxyConfig,
+  type ZeroSecretProviderId,
 } from '@termi/shared';
 import type { SecretProtectorAdapter } from '../ai/remote-ai-provider.js';
 
@@ -50,6 +54,7 @@ interface PersistedVaultMetadata {
   identities: KeychainIdentity[];
   hosts: ConnectionHost[];
   migratedSources: string[];
+  zeroSecretGlobalMode?: boolean;
 }
 
 export interface MigrationSummary {
@@ -64,11 +69,13 @@ export interface ConnectionVaultState {
   hosts: ConnectionHost[];
   osEncryptionAvailable: boolean;
   encryptionBackend: string;
+  zeroSecretGlobalMode: boolean;
   migrationSummary: MigrationSummary;
 }
 
 export type VaultErrorCode =
   | 'SAFE_STORAGE_UNAVAILABLE'
+  | 'ZERO_SECRET_ENFORCED'
   | 'GROUP_CYCLE_DETECTED'
   | 'NOT_FOUND'
   | 'INVALID_INPUT'
@@ -96,6 +103,10 @@ export interface UpsertIdentityInput {
   fido2Algorithm?: Fido2Algorithm;
   fido2Resident?: boolean;
   fido2VerifyRequired?: boolean;
+  secretStorageMode?: SecretStorageMode;
+  secretProvider?: ZeroSecretProviderId;
+  secretReference?: string;
+  keepassDbPath?: string;
   notes?: string;
   password?: string;
   passphrase?: string;
@@ -223,6 +234,7 @@ export class ConnectionVaultService {
           identities: Array.isArray(parsed.identities) ? parsed.identities : [],
           hosts: Array.isArray(parsed.hosts) ? parsed.hosts : [],
           migratedSources: Array.isArray(parsed.migratedSources) ? parsed.migratedSources : [],
+          zeroSecretGlobalMode: Boolean(parsed.zeroSecretGlobalMode),
         };
       }
     } catch {
@@ -292,8 +304,74 @@ export class ConnectionVaultService {
       hosts: this.state.hosts.map((h) => ({ ...h })),
       osEncryptionAvailable: this.secretProtector.isAvailable(),
       encryptionBackend: this.secretProtector.getBackendName(),
+      zeroSecretGlobalMode: Boolean(this.state.zeroSecretGlobalMode),
       migrationSummary: { ...this.migrationSummary, sources: [...this.migrationSummary.sources] },
     };
+  }
+
+  public isZeroSecretGlobalMode(): boolean {
+    return Boolean(this.state.zeroSecretGlobalMode);
+  }
+
+  public setZeroSecretGlobalMode(enabled: boolean): void {
+    this.state.zeroSecretGlobalMode = Boolean(enabled);
+    this.saveMetadata();
+  }
+
+  /**
+   * Exports non-secret metadata ONLY for encrypted Git Sync.
+   * NEVER reads or exports `connections-secrets.bin`.
+   */
+  public exportSyncSnapshot(): {
+    groups: ConnectionGroup[];
+    identities: KeychainIdentity[];
+    hosts: ConnectionHost[];
+  } {
+    return {
+      groups: this.state.groups.map((g) => ({ ...g, defaults: { ...g.defaults } })),
+      identities: this.state.identities.map((id) => ({
+        ...id,
+        hasPasswordSecret: false,
+        hasPassphraseSecret: false,
+        hasPrivateKeySecret: false,
+      })),
+      hosts: this.state.hosts.map((h) => ({ ...h })),
+    };
+  }
+
+  /**
+   * Applies a decrypted non-secret snapshot from Git Sync while preserving local
+   * safeStorage secret availability flags for any identity that already exists locally.
+   */
+  public applySyncSnapshot(snapshot: {
+    groups: ConnectionGroup[];
+    identities: KeychainIdentity[];
+    hosts: ConnectionHost[];
+  }): void {
+    const prevFlags = new Map<
+      string,
+      { pw: boolean; pp: boolean; pk: boolean }
+    >();
+    for (const id of this.state.identities) {
+      prevFlags.set(id.id, {
+        pw: Boolean(id.hasPasswordSecret),
+        pp: Boolean(id.hasPassphraseSecret),
+        pk: Boolean(id.hasPrivateKeySecret),
+      });
+    }
+    this.state.groups = snapshot.groups.map((g) => ({ ...g, defaults: { ...(g.defaults ?? {}) } }));
+    this.state.identities = snapshot.identities.map((id) => {
+      const prev = prevFlags.get(id.id);
+      return {
+        ...id,
+        secretStorageMode: id.secretStorageMode ?? 'safe-storage',
+        hasPasswordSecret: prev?.pw ?? false,
+        hasPassphraseSecret: prev?.pp ?? false,
+        hasPrivateKeySecret: prev?.pk ?? false,
+      };
+    });
+    this.state.hosts = snapshot.hosts.map((h) => ({ ...h }));
+    this.saveMetadata();
   }
 
   public getGroupById(groupId: string): ConnectionGroup | undefined {
@@ -370,6 +448,14 @@ export class ConnectionVaultService {
   ): VaultResult<boolean | undefined> {
     const key = `proxy:${ownerKind}:${ownerId}`;
     const hasIncoming = proxyPassword !== undefined && proxyPassword.length > 0;
+    if (hasIncoming && this.state.zeroSecretGlobalMode) {
+      return {
+        ok: false,
+        code: 'ZERO_SECRET_ENFORCED',
+        error:
+          'Zero-Secret Mode is active; refusing to store proxy passwords locally. Disable Zero-Secret Mode or use an external secret reference.',
+      };
+    }
     if (hasIncoming && !this.secretProtector.isAvailable()) {
       return {
         ok: false,
@@ -586,11 +672,52 @@ export class ConnectionVaultService {
     const existingIdx = this.state.identities.findIndex((i) => i.id === targetId);
     const existing = existingIdx >= 0 ? this.state.identities[existingIdx] : undefined;
 
+    const secretStorageMode: SecretStorageMode =
+      input.secretStorageMode ?? existing?.secretStorageMode ?? 'safe-storage';
     const hasIncomingSecret = Boolean(
       (input.password !== undefined && input.password.length > 0) ||
         (input.passphrase !== undefined && input.passphrase.length > 0) ||
         (input.privateKeyContent !== undefined && input.privateKeyContent.length > 0)
     );
+
+    // Zero-Secret enforcement: never persist raw secrets when global Zero-Secret or identity Zero-Secret mode is on
+    if (hasIncomingSecret && (this.state.zeroSecretGlobalMode || secretStorageMode === 'zero-secret')) {
+      return {
+        ok: false,
+        code: 'ZERO_SECRET_ENFORCED',
+        error:
+          'Zero-Secret Mode is enabled; refusing to store local passwords, passphrases, or private key content. Use an external provider reference (op://, bw://, keepassxc://, wincred://).',
+      };
+    }
+
+    let secretProvider = input.secretProvider ?? existing?.secretProvider;
+    let secretReference =
+      input.secretReference !== undefined ? input.secretReference.trim() || undefined : existing?.secretReference;
+    let keepassDbPath =
+      input.keepassDbPath !== undefined ? input.keepassDbPath.trim() || undefined : existing?.keepassDbPath;
+
+    if (secretStorageMode === 'zero-secret') {
+      if (!secretReference) {
+        return {
+          ok: false,
+          code: 'INVALID_INPUT',
+          error: 'Zero-Secret identity requires an external reference (op://, bw://, keepassxc://, or wincred://).',
+        };
+      }
+      const refCheck = parseZeroSecretReference(secretReference);
+      if (!refCheck.ok) {
+        return { ok: false, code: 'INVALID_INPUT', error: refCheck.error };
+      }
+      secretProvider = refCheck.ref.provider;
+      secretReference = refCheck.ref.raw;
+      if (secretProvider === 'keepassxc' && keepassDbPath) {
+        const dbCheck = validateKeepassDbPath(keepassDbPath);
+        if (!dbCheck.ok) {
+          return { ok: false, code: 'INVALID_INPUT', error: dbCheck.error };
+        }
+        keepassDbPath = dbCheck.value;
+      }
+    }
 
     // Fail-closed: NEVER accept or store secrets when OS safeStorage is unavailable
     if (hasIncomingSecret && !this.secretProtector.isAvailable()) {
@@ -654,6 +781,10 @@ export class ConnectionVaultService {
       hasPasswordSecret,
       hasPassphraseSecret,
       hasPrivateKeySecret,
+      secretStorageMode,
+      secretProvider: secretStorageMode === 'zero-secret' ? secretProvider : undefined,
+      secretReference: secretStorageMode === 'zero-secret' ? secretReference : undefined,
+      keepassDbPath: secretStorageMode === 'zero-secret' ? keepassDbPath : undefined,
       notes: input.notes?.trim().slice(0, 300) || undefined,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,

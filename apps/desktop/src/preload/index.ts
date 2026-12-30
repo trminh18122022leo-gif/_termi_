@@ -9,9 +9,17 @@ import {
   type ConnectionProtocol,
   type DualSftpStateSnapshot,
   type EffectiveHostConfig,
+  type EphemeralPathScriptItem,
+  type EphemeralPathScriptsConfig,
   type Fido2Algorithm,
+  type GitSyncCommitEntry,
+  type GitSyncConflictResolution,
+  type GitSyncRemoteCheckResult,
+  type GitSyncStatusSnapshot,
   type HostImportPreview,
   type ImportFormatKind,
+  type InfraDiscoverySnapshot,
+  type InfraNodeItem,
   type KeychainAuthType,
   type KeychainIdentity,
   type McpAgentRole,
@@ -23,8 +31,10 @@ import {
   type ProjectWorkspacePreset,
   type PtyHostStatus,
   type QuitPolicyChoice,
+  type RawShellTarget,
   type RemoteConflictReason,
   type RemoteEditSessionView,
+  type SecretStorageMode,
   type SessionLogBookmark,
   type SessionLogMetadata,
   type SessionLogRetentionConfig,
@@ -47,6 +57,9 @@ import {
   type UpdaterStateSnapshot,
   type UserSettings,
   type WindowsFido2Capability,
+  type ZeroSecretProviderId,
+  type ZeroSecretProviderStatus,
+  type ZeroSecretResolveSummary,
 } from '@termi/shared';
 import type { KeyboardConventions, WindowBehaviorConfig, DefaultTerminalPolicyInfo } from '@termi/platform';
 import type {
@@ -62,6 +75,7 @@ import type {
   ExecutionResult,
   FavoriteCommand,
   GitRepositoryOverview,
+  GitSyncRunResult,
   GpgOverview,
   InstalledCommunityPack,
   ListeningPortEntry,
@@ -802,6 +816,10 @@ export interface TermiPreloadApi {
       fido2Algorithm?: Fido2Algorithm;
       fido2Resident?: boolean;
       fido2VerifyRequired?: boolean;
+      secretStorageMode?: SecretStorageMode;
+      secretProvider?: ZeroSecretProviderId;
+      secretReference?: string;
+      keepassDbPath?: string;
       notes?: string;
       password?: string;
       passphrase?: string;
@@ -1031,6 +1049,104 @@ export interface TermiPreloadApi {
     removeBookmark(bookmarkId: string): Promise<{ ok: boolean; state: SessionLogStateSnapshot }>;
     clear(hostId?: string): Promise<{ deletedLogCount: number; freedBytes: number; state: SessionLogStateSnapshot }>;
     enforceRetention(): Promise<{ deletedLogCount: number; freedBytes: number; state: SessionLogStateSnapshot }>;
+  };
+  zeroSecret: {
+    getStatus(): Promise<{ globalMode: boolean; providers: ZeroSecretProviderStatus[] }>;
+    setGlobalMode(enabled: boolean): Promise<{ ok: boolean; globalMode: boolean; state: ConnectionVaultState }>;
+    probeProviders(): Promise<ZeroSecretProviderStatus[]>;
+    testReference(req: {
+      reference: string;
+      keepassDbPath?: string;
+      keepassMasterPassword?: string;
+      keepassKeyFilePath?: string;
+      bwSessionKey?: string;
+    }): Promise<ZeroSecretResolveSummary>;
+  };
+  gitSync: {
+    getStatus(): Promise<GitSyncStatusSnapshot>;
+    updateConfig(patch: {
+      enabled?: boolean;
+      remoteUrl?: string;
+      branch?: string;
+      syncSettings?: boolean;
+    }): Promise<{ ok: boolean; error?: string; state: GitSyncStatusSnapshot }>;
+    checkRemote(remoteUrl?: string): Promise<GitSyncRemoteCheckResult>;
+    sync(req: {
+      passphrase: string;
+      confirmFirstPush?: boolean;
+      confirmPublicRepo?: boolean;
+    }): Promise<GitSyncRunResult & { vaultState: ConnectionVaultState; pfState: PortForwardStateSnapshot }>;
+    resolveConflict(req: {
+      entityPath: string;
+      resolution: GitSyncConflictResolution;
+      passphrase: string;
+    }): Promise<GitSyncRunResult & { vaultState: ConnectionVaultState; pfState: PortForwardStateSnapshot }>;
+    listHistory(limit?: number): Promise<GitSyncCommitEntry[]>;
+    restoreCommit(req: {
+      commitHash: string;
+      passphrase: string;
+    }): Promise<GitSyncRunResult & { vaultState: ConnectionVaultState; pfState: PortForwardStateSnapshot }>;
+  };
+  infra: {
+    discover(): Promise<InfraDiscoverySnapshot>;
+    bulkContainerAction(req: {
+      provider: 'docker' | 'podman';
+      action: 'start' | 'stop';
+      containerIds: string[];
+    }): Promise<{ ok: boolean; results: Array<{ containerId: string; ok: boolean; error?: string }> }>;
+    openInVsCode(
+      node: InfraNodeItem,
+      remotePath?: string
+    ): Promise<{ ok: true; uri: string } | { ok: false; code: 'INVALID_NODE' | 'CODE_NOT_FOUND'; error: string }>;
+  };
+  rawShellFiles: {
+    listDir(
+      target: RawShellTarget,
+      dirPath?: string
+    ): Promise<{ ok: true; path: string; entries: SftpEntryItem[] } | { ok: false; error: string }>;
+    mkdir(
+      target: RawShellTarget,
+      parentPath: string,
+      name: string
+    ): Promise<{ ok: true; path: string } | { ok: false; error: string }>;
+    rename(
+      target: RawShellTarget,
+      oldPath: string,
+      newName: string
+    ): Promise<{ ok: true; path: string } | { ok: false; error: string }>;
+    deleteEntry(
+      target: RawShellTarget,
+      targetPath: string,
+      isDir?: boolean
+    ): Promise<{ ok: true } | { ok: false; error: string }>;
+    upload(req: {
+      target: RawShellTarget;
+      localPath: string;
+      remotePath: string;
+      sudoPassword?: string;
+    }): Promise<{ ok: true; remotePath: string } | { ok: false; needsSudo?: boolean; error: string }>;
+    download(req: {
+      target: RawShellTarget;
+      remotePath: string;
+      localPath: string;
+    }): Promise<{ ok: true; bytes: number } | { ok: false; error: string }>;
+    pickUploadFile(): Promise<{ canceled: boolean; filePath: string | null }>;
+    pickDownloadDest(defaultName?: string): Promise<{ canceled: boolean; filePath: string | null }>;
+  };
+  pathScripts: {
+    getConfig(): Promise<EphemeralPathScriptsConfig>;
+    updateConfig(patch: {
+      enabled?: boolean;
+      position?: 'prepend' | 'append';
+    }): Promise<EphemeralPathScriptsConfig>;
+    upsertScript(req: {
+      id?: string;
+      name: string;
+      content: string;
+      enabled?: boolean;
+      description?: string;
+    }): Promise<{ ok: true; script: EphemeralPathScriptItem; config: EphemeralPathScriptsConfig } | { ok: false; error: string }>;
+    deleteScript(scriptId: string): Promise<EphemeralPathScriptsConfig>;
   };
 }
 
@@ -1323,6 +1439,42 @@ const api: TermiPreloadApi = {
     removeBookmark: (bookmarkId) => ipcRenderer.invoke(IPC_CHANNELS.LOG_REMOVE_BOOKMARK, { bookmarkId }),
     clear: (hostId) => ipcRenderer.invoke(IPC_CHANNELS.LOG_CLEAR, { hostId }),
     enforceRetention: () => ipcRenderer.invoke(IPC_CHANNELS.LOG_ENFORCE_RETENTION),
+  },
+  zeroSecret: {
+    getStatus: () => ipcRenderer.invoke(IPC_CHANNELS.ZERO_SECRET_GET_STATUS),
+    setGlobalMode: (enabled) => ipcRenderer.invoke(IPC_CHANNELS.ZERO_SECRET_SET_GLOBAL_MODE, { enabled }),
+    probeProviders: () => ipcRenderer.invoke(IPC_CHANNELS.ZERO_SECRET_PROBE_PROVIDERS),
+    testReference: (req) => ipcRenderer.invoke(IPC_CHANNELS.ZERO_SECRET_TEST_REFERENCE, req),
+  },
+  gitSync: {
+    getStatus: () => ipcRenderer.invoke(IPC_CHANNELS.GIT_SYNC_GET_STATUS),
+    updateConfig: (patch) => ipcRenderer.invoke(IPC_CHANNELS.GIT_SYNC_UPDATE_CONFIG, patch),
+    checkRemote: (remoteUrl) => ipcRenderer.invoke(IPC_CHANNELS.GIT_SYNC_CHECK_REMOTE, { remoteUrl }),
+    sync: (req) => ipcRenderer.invoke(IPC_CHANNELS.GIT_SYNC_RUN, req),
+    resolveConflict: (req) => ipcRenderer.invoke(IPC_CHANNELS.GIT_SYNC_RESOLVE_CONFLICT, req),
+    listHistory: (limit) => ipcRenderer.invoke(IPC_CHANNELS.GIT_SYNC_LIST_HISTORY, { limit }),
+    restoreCommit: (req) => ipcRenderer.invoke(IPC_CHANNELS.GIT_SYNC_RESTORE_COMMIT, req),
+  },
+  infra: {
+    discover: () => ipcRenderer.invoke(IPC_CHANNELS.INFRA_DISCOVER),
+    bulkContainerAction: (req) => ipcRenderer.invoke(IPC_CHANNELS.INFRA_CONTAINER_BULK_ACTION, req),
+    openInVsCode: (node, remotePath) => ipcRenderer.invoke(IPC_CHANNELS.INFRA_OPEN_VSCODE, { node, remotePath }),
+  },
+  rawShellFiles: {
+    listDir: (target, dirPath = '/') => ipcRenderer.invoke(IPC_CHANNELS.RAW_SHELL_LIST_DIR, { target, dirPath }),
+    mkdir: (target, parentPath, name) => ipcRenderer.invoke(IPC_CHANNELS.RAW_SHELL_MKDIR, { target, parentPath, name }),
+    rename: (target, oldPath, newName) => ipcRenderer.invoke(IPC_CHANNELS.RAW_SHELL_RENAME, { target, oldPath, newName }),
+    deleteEntry: (target, targetPath, isDir) => ipcRenderer.invoke(IPC_CHANNELS.RAW_SHELL_DELETE, { target, targetPath, isDir }),
+    upload: (req) => ipcRenderer.invoke(IPC_CHANNELS.RAW_SHELL_UPLOAD, req),
+    download: (req) => ipcRenderer.invoke(IPC_CHANNELS.RAW_SHELL_DOWNLOAD, req),
+    pickUploadFile: () => ipcRenderer.invoke(IPC_CHANNELS.RAW_SHELL_PICK_UPLOAD_FILE),
+    pickDownloadDest: (defaultName) => ipcRenderer.invoke(IPC_CHANNELS.RAW_SHELL_PICK_DOWNLOAD_DEST, defaultName),
+  },
+  pathScripts: {
+    getConfig: () => ipcRenderer.invoke(IPC_CHANNELS.PATH_SCRIPTS_GET_CONFIG),
+    updateConfig: (patch) => ipcRenderer.invoke(IPC_CHANNELS.PATH_SCRIPTS_UPDATE_CONFIG, patch),
+    upsertScript: (req) => ipcRenderer.invoke(IPC_CHANNELS.PATH_SCRIPTS_UPSERT, req),
+    deleteScript: (scriptId) => ipcRenderer.invoke(IPC_CHANNELS.PATH_SCRIPTS_DELETE, { scriptId }),
   },
 };
 

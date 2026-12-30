@@ -1029,10 +1029,12 @@ export class TerminalInstanceManager {
             },
           });
           if (managed.webglAddon) {
+            const webglCanvases = this.collectWebglCanvases(managed.hostRoot);
             try {
               managed.webglAddon.dispose();
             } catch {}
             managed.webglAddon = null;
+            this.releaseDetachedWebglCanvases(webglCanvases);
           }
           if (managed.terminal.element) {
             managed.terminal.element.style.display = 'none';
@@ -1064,12 +1066,14 @@ export class TerminalInstanceManager {
 
     if (!wantWebgl) {
       if (managed.webglAddon) {
+        const webglCanvases = this.collectWebglCanvases(managed.hostRoot);
         try {
           managed.webglAddon.dispose();
         } catch {
           // Ignore
         }
         managed.webglAddon = null;
+        this.releaseDetachedWebglCanvases(webglCanvases);
       }
       managed.engine = 'dom';
       this.engineChangeListener?.(managed.sessionId, 'dom');
@@ -1362,12 +1366,14 @@ export class TerminalInstanceManager {
           }
         }
         if (dprMismatch) {
+          const webglCanvases = this.collectWebglCanvases(managed.hostRoot);
           try {
             managed.webglAddon.dispose();
           } catch {
             // Ignore
           }
           managed.webglAddon = null;
+          this.releaseDetachedWebglCanvases(webglCanvases);
           this.configureRendererEngine(managed, 'webgl');
         }
       }
@@ -1688,6 +1694,29 @@ export class TerminalInstanceManager {
     return this.instances.get(sessionId)?.engine ?? 'dom';
   }
 
+  private collectWebglCanvases(hostRoot: HTMLElement): HTMLCanvasElement[] {
+    return Array.from(hostRoot.querySelectorAll('canvas')).filter((c) => c.className === '');
+  }
+
+  private releaseDetachedWebglCanvases(canvases: HTMLCanvasElement[]): void {
+    for (const canvas of canvases) {
+      try {
+        const gl =
+          (canvas.getContext('webgl2') as WebGL2RenderingContext | null) ??
+          (canvas.getContext('webgl') as WebGLRenderingContext | null);
+        gl?.getExtension('WEBGL_lose_context')?.loseContext();
+      } catch {
+        // Ignore if context is already lost or unavailable
+      }
+      try {
+        canvas.width = 0;
+        canvas.height = 0;
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
   public dispose(sessionId: string): void {
     this.pendingOutput.delete(sessionId);
     const managed = this.instances.get(sessionId);
@@ -1732,18 +1761,30 @@ export class TerminalInstanceManager {
       }
       managed.wasmAdapter = null;
     }
-    if (managed.webglAddon) {
-      try {
-        managed.webglAddon.dispose();
-      } catch {
-        // Ignore
-      }
-      managed.webglAddon = null;
-    }
+    const webglCanvases = this.collectWebglCanvases(managed.hostRoot);
+    const allCanvases = Array.from(managed.hostRoot.querySelectorAll('canvas'));
+    const webglAddon = managed.webglAddon;
+    managed.webglAddon = null;
     try {
       managed.terminal.dispose();
     } catch {
       // Ignore
+    }
+    if (webglAddon) {
+      try {
+        webglAddon.dispose();
+      } catch {
+        // Ignore
+      }
+    }
+    this.releaseDetachedWebglCanvases(webglCanvases);
+    for (const c of allCanvases) {
+      try {
+        c.width = 0;
+        c.height = 0;
+      } catch {
+        // Ignore
+      }
     }
     managed.disposables.length = 0;
     managed.commandMarks = [];

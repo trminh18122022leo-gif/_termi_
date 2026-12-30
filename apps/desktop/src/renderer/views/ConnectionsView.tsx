@@ -5,8 +5,10 @@ import {
   FileText,
   FolderPlus,
   FolderTree,
+  GitBranch,
   HardDrive,
   KeyRound,
+  Layers,
   Lock,
   Network,
   Play,
@@ -31,12 +33,16 @@ import {
   type KeychainAuthType,
   type KeychainIdentity,
   type PortForwardMode,
+  type SecretStorageMode,
   type SessionLogBookmark,
   type SessionLogMetadata,
   type SshCertificateInfo,
   type SshEnvTag,
   type SshProxyType,
   type WindowsFido2Capability,
+  type ZeroSecretProviderId,
+  type ZeroSecretProviderStatus,
+  type ZeroSecretResolveSummary,
 } from '@termi/shared';
 import type {
   ConnectionVaultState,
@@ -47,8 +53,10 @@ import type {
 import { useI18n } from '../i18n/messages.js';
 import { useTermiStore } from '../store/useTermiStore.js';
 import { DualPaneSftpPanel } from '../components/DualPaneSftpPanel.js';
+import { GitSyncPanel } from '../components/GitSyncPanel.js';
+import { InfraHubPanel } from '../components/InfraHubPanel.js';
 
-type SubTab = 'hosts' | 'identities' | 'tunnels' | 'sftp' | 'logs';
+type SubTab = 'hosts' | 'identities' | 'tunnels' | 'sftp' | 'logs' | 'sync' | 'infra';
 
 function buildGroupTreeOrder(groups: ConnectionGroup[]): Array<{ group: ConnectionGroup; depth: number }> {
   const byParent = new Map<string | null, ConnectionGroup[]>();
@@ -174,6 +182,16 @@ export const ConnectionsView: React.FC = () => {
   const [idFido2Algo, setIdFido2Algo] = useState<Fido2Algorithm>('ed25519-sk');
   const [idResident, setIdResident] = useState(false);
   const [idVerify, setIdVerify] = useState(true);
+  const [idStorageMode, setIdStorageMode] = useState<SecretStorageMode>('safe-storage');
+  const [idSecretProvider, setIdSecretProvider] = useState<ZeroSecretProviderId>('onepassword');
+  const [idSecretRef, setIdSecretRef] = useState('');
+  const [idKeepassDb, setIdKeepassDb] = useState('');
+
+  // Zero-Secret provider status & reference tester
+  const [zsProviders, setZsProviders] = useState<ZeroSecretProviderStatus[]>([]);
+  const [zsTestRef, setZsTestRef] = useState('');
+  const [zsTestDb, setZsTestDb] = useState('');
+  const [zsTestResult, setZsTestResult] = useState<ZeroSecretResolveSummary | null>(null);
 
   // Certificate inspector
   const [certInspectPath, setCertInspectPath] = useState('');
@@ -208,6 +226,7 @@ export const ConnectionsView: React.FC = () => {
   useEffect(() => {
     void loadAll();
     void window.termi.connections.probeFido2().then(setFido2Cap).catch(() => {});
+    void window.termi.zeroSecret.probeProviders().then(setZsProviders).catch(() => {});
     const unsubPf = window.termi.portForwards.onStateChanged((snap) => setPfState(snap));
     return () => unsubPf();
   }, [loadAll]);
@@ -317,6 +336,10 @@ export const ConnectionsView: React.FC = () => {
     setIdFido2Algo('ed25519-sk');
     setIdResident(false);
     setIdVerify(true);
+    setIdStorageMode(vault?.zeroSecretGlobalMode ? 'zero-secret' : 'safe-storage');
+    setIdSecretProvider('onepassword');
+    setIdSecretRef('');
+    setIdKeepassDb('');
   };
 
   const editIdentity = (idn: KeychainIdentity) => {
@@ -331,6 +354,10 @@ export const ConnectionsView: React.FC = () => {
     setIdFido2Algo(idn.fido2Algorithm ?? 'ed25519-sk');
     setIdResident(Boolean(idn.fido2Resident));
     setIdVerify(Boolean(idn.fido2VerifyRequired ?? true));
+    setIdStorageMode(idn.secretStorageMode ?? 'safe-storage');
+    setIdSecretProvider(idn.secretProvider ?? 'onepassword');
+    setIdSecretRef(idn.secretReference ?? '');
+    setIdKeepassDb(idn.keepassDbPath ?? '');
     setIdFormOpen(true);
   };
 
@@ -402,6 +429,28 @@ export const ConnectionsView: React.FC = () => {
             }}
           >
             <FileText size={13} /> {t.connections.tabLogs}
+          </button>
+          <button
+            type="button"
+            data-testid="connections-tab-sync"
+            className={subTab === 'sync' ? 'termi-btn-primary' : 'termi-btn-secondary'}
+            onClick={() => {
+              setSubTab('sync');
+              void loadAll();
+            }}
+          >
+            <GitBranch size={13} /> {t.gitSync.tabSync}
+          </button>
+          <button
+            type="button"
+            data-testid="connections-tab-infra"
+            className={subTab === 'infra' ? 'termi-btn-primary' : 'termi-btn-secondary'}
+            onClick={() => {
+              setSubTab('infra');
+              void loadAll();
+            }}
+          >
+            <Layers size={13} /> {t.infraHub.tabInfra}
           </button>
         </div>
       </div>
@@ -1305,6 +1354,112 @@ export const ConnectionsView: React.FC = () => {
             </div>
           </div>
 
+          {/* Zero-Secret Mode Control Card */}
+          <div className="termi-info-card" style={{ gap: 8 }} data-testid="zero-secret-card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Lock size={15} />
+                <strong>{t.zeroSecret.cardTitle}</strong>
+                {vault.zeroSecretGlobalMode && (
+                  <span className="termi-badge is-success" data-testid="zero-secret-active-badge">
+                    {t.zeroSecret.globalActiveBadge}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                className="termi-btn-secondary"
+                data-testid="zero-secret-refresh-btn"
+                onClick={async () => {
+                  const list = await window.termi.zeroSecret.probeProviders();
+                  setZsProviders(list);
+                }}
+              >
+                {t.zeroSecret.refreshProvidersBtn}
+              </button>
+            </div>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+              <input
+                type="checkbox"
+                data-testid="zero-secret-global-toggle"
+                checked={vault.zeroSecretGlobalMode}
+                onChange={async (e) => {
+                  const next = e.target.checked;
+                  setVault((prev) => (prev ? { ...prev, zeroSecretGlobalMode: next } : prev));
+                  const res = await window.termi.zeroSecret.setGlobalMode(next);
+                  setVault(res.state);
+                }}
+              />
+              {t.zeroSecret.globalToggleLabel}
+            </label>
+            <div
+              data-testid="zero-secret-providers-list"
+              style={{ display: 'flex', gap: 6, flexWrap: 'wrap', fontSize: 11.5 }}
+            >
+              {zsProviders.map((p) => (
+                <span
+                  key={p.id}
+                  className={`termi-badge ${p.available ? 'is-success' : 'is-warning'}`}
+                  title={p.detail ?? p.version ?? ''}
+                >
+                  {t.zeroSecret.providerNames[p.id]}: {t.zeroSecret.vaultStatuses[p.vaultStatus]}
+                </span>
+              ))}
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span className="termi-muted-sm">{t.zeroSecret.testRefHeading}</span>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <input
+                  type="text"
+                  className="termi-input"
+                  style={{ flex: 1, minWidth: 240 }}
+                  data-testid="zero-secret-test-ref-input"
+                  placeholder={t.zeroSecret.testRefPlaceholder}
+                  value={zsTestRef}
+                  onChange={(e) => setZsTestRef(e.target.value)}
+                />
+                {zsTestRef.trim().startsWith('keepassxc://') && (
+                  <input
+                    type="text"
+                    className="termi-input"
+                    style={{ minWidth: 200 }}
+                    placeholder={t.zeroSecret.keepassDbPlaceholder}
+                    value={zsTestDb}
+                    onChange={(e) => setZsTestDb(e.target.value)}
+                  />
+                )}
+                <button
+                  type="button"
+                  className="termi-btn-secondary"
+                  data-testid="zero-secret-test-ref-btn"
+                  disabled={!zsTestRef.trim()}
+                  onClick={async () => {
+                    const res = await window.termi.zeroSecret.testReference({
+                      reference: zsTestRef.trim(),
+                      keepassDbPath: zsTestDb.trim() || undefined,
+                    });
+                    setZsTestResult(res);
+                  }}
+                >
+                  {t.zeroSecret.testRefBtn}
+                </button>
+              </div>
+              {zsTestResult && (
+                <div
+                  data-testid="zero-secret-test-result"
+                  className="termi-muted-sm"
+                  style={{ color: zsTestResult.ok ? '#92d5ac' : '#f28b9a' }}
+                >
+                  {zsTestResult.ok
+                    ? t.zeroSecret.testOkMsg
+                        .replace('{provider}', zsTestResult.provider ?? '')
+                        .replace('{bytes}', String(zsTestResult.byteLength ?? 0))
+                    : `${zsTestResult.code ?? 'ERROR'}: ${zsTestResult.error ?? ''}`}
+                </div>
+              )}
+            </div>
+          </div>
+
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
             <button
               type="button"
@@ -1350,7 +1505,50 @@ export const ConnectionsView: React.FC = () => {
                     </option>
                   ))}
                 </select>
+                <select
+                  className="termi-select"
+                  data-testid="conn-id-storage-mode-select"
+                  value={idStorageMode}
+                  onChange={(e) => setIdStorageMode(e.target.value as SecretStorageMode)}
+                >
+                  <option value="safe-storage">{t.zeroSecret.storageModes['safe-storage']}</option>
+                  <option value="zero-secret">{t.zeroSecret.storageModes['zero-secret']}</option>
+                </select>
               </div>
+              {idStorageMode === 'zero-secret' && (
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <select
+                    className="termi-select"
+                    data-testid="conn-id-provider-select"
+                    value={idSecretProvider}
+                    onChange={(e) => setIdSecretProvider(e.target.value as ZeroSecretProviderId)}
+                  >
+                    <option value="onepassword">{t.zeroSecret.providerNames.onepassword}</option>
+                    <option value="bitwarden">{t.zeroSecret.providerNames.bitwarden}</option>
+                    <option value="keepassxc">{t.zeroSecret.providerNames.keepassxc}</option>
+                    <option value="wincred">{t.zeroSecret.providerNames.wincred}</option>
+                  </select>
+                  <input
+                    type="text"
+                    className="termi-input"
+                    style={{ flex: 1, minWidth: 240 }}
+                    data-testid="conn-id-secret-ref-input"
+                    placeholder={t.zeroSecret.secretRefPlaceholder}
+                    value={idSecretRef}
+                    onChange={(e) => setIdSecretRef(e.target.value)}
+                  />
+                  {idSecretProvider === 'keepassxc' && (
+                    <input
+                      type="text"
+                      className="termi-input"
+                      style={{ minWidth: 220 }}
+                      placeholder={t.zeroSecret.keepassDbPlaceholder}
+                      value={idKeepassDb}
+                      onChange={(e) => setIdKeepassDb(e.target.value)}
+                    />
+                  )}
+                </div>
+              )}
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 <input
                   type="text"
@@ -1418,8 +1616,15 @@ export const ConnectionsView: React.FC = () => {
                       fido2Algorithm: idAuthType === 'fido2-sk' ? idFido2Algo : undefined,
                       fido2Resident: idAuthType === 'fido2-sk' ? idResident : undefined,
                       fido2VerifyRequired: idAuthType === 'fido2-sk' ? idVerify : undefined,
-                      password: idPassword || undefined,
-                      passphrase: idPassphrase || undefined,
+                      secretStorageMode: idStorageMode,
+                      secretProvider: idStorageMode === 'zero-secret' ? idSecretProvider : undefined,
+                      secretReference: idStorageMode === 'zero-secret' ? idSecretRef.trim() || undefined : undefined,
+                      keepassDbPath:
+                        idStorageMode === 'zero-secret' && idSecretProvider === 'keepassxc'
+                          ? idKeepassDb.trim() || undefined
+                          : undefined,
+                      password: idStorageMode === 'safe-storage' ? idPassword || undefined : undefined,
+                      passphrase: idStorageMode === 'safe-storage' ? idPassphrase || undefined : undefined,
                     });
                     setVault(res.state);
                     if (res.ok) {
@@ -1455,6 +1660,11 @@ export const ConnectionsView: React.FC = () => {
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                     <strong>{idn.name}</strong>
                     <span className="termi-badge">{t.connections.authTypes[idn.authType]}</span>
+                    {idn.secretStorageMode === 'zero-secret' && (
+                      <span className="termi-badge is-success" data-testid={`conn-id-zs-badge-${idn.name}`}>
+                        <Lock size={10} /> {t.zeroSecret.zeroSecretBadge}
+                      </span>
+                    )}
                     {(idn.hasPasswordSecret || idn.hasPassphraseSecret || idn.hasPrivateKeySecret) && (
                       <span className="termi-badge is-success">
                         <Lock size={10} /> {t.connections.hasSecretBadge}
@@ -1463,7 +1673,10 @@ export const ConnectionsView: React.FC = () => {
                   </div>
                   <div className="termi-muted-sm">
                     {idn.username ?? '—'} {idn.privateKeyPath ? `· ${idn.privateKeyPath}` : ''}{' '}
-                    {idn.certificatePath ? `· ${idn.certificatePath}` : ''}
+                    {idn.certificatePath ? `· ${idn.certificatePath}` : ''}{' '}
+                    {idn.secretStorageMode === 'zero-secret' && idn.secretReference
+                      ? `· ${idn.secretReference}`
+                      : ''}
                   </div>
                 </div>
                 <div style={{ display: 'flex', gap: 6 }}>
@@ -2105,6 +2318,11 @@ export const ConnectionsView: React.FC = () => {
           </div>
         </div>
       )}
+      {/* ==================== SUB-TAB 6: ENCRYPTED GIT SYNC ==================== */}
+      {subTab === 'sync' && <GitSyncPanel onVaultUpdated={loadAll} />}
+
+      {/* ==================== SUB-TAB 7: INFRASTRUCTURE CONNECTION HUB ==================== */}
+      {subTab === 'infra' && <InfraHubPanel />}
     </div>
   );
 };

@@ -5,6 +5,12 @@
  */
 import { z } from 'zod';
 import type { SshEnvTag } from '../terminal/resilient-session.js';
+import {
+  SecretStorageModeSchema,
+  ZeroSecretProviderIdSchema,
+  type SecretStorageMode,
+  type ZeroSecretProviderId,
+} from './zero-secret.js';
 
 const ConnSshEnvTagSchema = z.enum(['prod', 'staging', 'dev', 'default']);
 
@@ -158,6 +164,10 @@ export const KeychainIdentitySchema = z.object({
   hasPasswordSecret: z.boolean().default(false),
   hasPassphraseSecret: z.boolean().default(false),
   hasPrivateKeySecret: z.boolean().default(false),
+  secretStorageMode: SecretStorageModeSchema.default('safe-storage'),
+  secretProvider: ZeroSecretProviderIdSchema.optional(),
+  secretReference: z.string().max(512).optional(),
+  keepassDbPath: z.string().max(512).optional(),
   notes: z.string().max(300).optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -212,6 +222,9 @@ export interface EffectiveHostConfig {
   fido2Resident?: boolean;
   fido2VerifyRequired?: boolean;
   hasStoredSecret: boolean;
+  secretStorageMode?: SecretStorageMode;
+  secretProvider?: ZeroSecretProviderId;
+  secretReference?: string;
   proxyJump?: string;
   jumpHostIds: string[];
   forwardAgent: boolean;
@@ -425,6 +438,9 @@ export function resolveEffectiveHostConfig(
   let fido2Resident: boolean | undefined;
   let fido2VerifyRequired: boolean | undefined;
   let hasStoredSecret = false;
+  let secretStorageMode: SecretStorageMode | undefined;
+  let secretProvider: ZeroSecretProviderId | undefined;
+  let secretReference: string | undefined;
 
   if (identity) {
     authType = identity.authType;
@@ -444,10 +460,14 @@ export function resolveEffectiveHostConfig(
     fido2Algorithm = identity.fido2Algorithm;
     fido2Resident = identity.fido2Resident;
     fido2VerifyRequired = identity.fido2VerifyRequired;
+    secretStorageMode = identity.secretStorageMode;
+    secretProvider = identity.secretProvider;
+    secretReference = identity.secretReference;
     hasStoredSecret = Boolean(
       identity.hasPasswordSecret ||
         identity.hasPassphraseSecret ||
-        identity.hasPrivateKeySecret
+        identity.hasPrivateKeySecret ||
+        (identity.secretStorageMode === 'zero-secret' && identity.secretReference)
     );
   }
 
@@ -489,6 +509,9 @@ export function resolveEffectiveHostConfig(
     fido2Resident,
     fido2VerifyRequired,
     hasStoredSecret,
+    secretStorageMode,
+    secretProvider,
+    secretReference,
     proxyJump,
     jumpHostIds,
     forwardAgent,

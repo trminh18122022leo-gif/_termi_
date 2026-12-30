@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { GitBranch, History, Lock, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
 import type {
   GitSyncCommitEntry,
@@ -26,16 +26,22 @@ export const GitSyncPanel: React.FC<GitSyncPanelProps> = ({ onVaultUpdated }) =>
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'error' | 'warn'; text: string } | null>(null);
   const [confirmRestoreHash, setConfirmRestoreHash] = useState<string | null>(null);
+  const stateSeqRef = useRef(0);
+  const formDirtyRef = useRef(false);
 
   const loadAll = useCallback(async () => {
+    const seq = ++stateSeqRef.current;
     const [st, hist] = await Promise.all([
       window.termi.gitSync.getStatus(),
       window.termi.gitSync.listHistory(25),
     ]);
+    if (seq !== stateSeqRef.current) return;
     setStatus(st);
-    setRemoteUrl(st.config.remoteUrl);
-    setBranch(st.config.branch || 'main');
-    setSyncSettings(Boolean(st.config.syncSettings));
+    if (!formDirtyRef.current) {
+      setRemoteUrl(st.config.remoteUrl);
+      setBranch(st.config.branch || 'main');
+      setSyncSettings(Boolean(st.config.syncSettings));
+    }
     setHistory(hist);
   }, []);
 
@@ -44,6 +50,7 @@ export const GitSyncPanel: React.FC<GitSyncPanelProps> = ({ onVaultUpdated }) =>
   }, [loadAll]);
 
   const handleSaveConfig = async () => {
+    const seq = ++stateSeqRef.current;
     setBusy(true);
     setFeedback(null);
     try {
@@ -53,8 +60,13 @@ export const GitSyncPanel: React.FC<GitSyncPanelProps> = ({ onVaultUpdated }) =>
         branch: branch.trim() || 'main',
         syncSettings,
       });
+      if (seq !== stateSeqRef.current) return;
       setStatus(res.state);
       if (res.ok) {
+        formDirtyRef.current = false;
+        setRemoteUrl(res.state.config.remoteUrl);
+        setBranch(res.state.config.branch || 'main');
+        setSyncSettings(Boolean(res.state.config.syncSettings));
         setFeedback({ kind: 'ok', text: t.gitSync.savedMsg });
       } else {
         setFeedback({ kind: 'error', text: res.error ?? t.gitSync.syncFailedMsg });
@@ -65,6 +77,7 @@ export const GitSyncPanel: React.FC<GitSyncPanelProps> = ({ onVaultUpdated }) =>
   };
 
   const handleCheckRemote = async () => {
+    ++stateSeqRef.current;
     setBusy(true);
     setFeedback(null);
     try {
@@ -82,6 +95,7 @@ export const GitSyncPanel: React.FC<GitSyncPanelProps> = ({ onVaultUpdated }) =>
       setFeedback({ kind: 'error', text: t.gitSync.passphraseRequiredMsg });
       return;
     }
+    ++stateSeqRef.current;
     setBusy(true);
     setFeedback(null);
     try {
@@ -124,6 +138,7 @@ export const GitSyncPanel: React.FC<GitSyncPanelProps> = ({ onVaultUpdated }) =>
       setFeedback({ kind: 'error', text: t.gitSync.passphraseRequiredMsg });
       return;
     }
+    ++stateSeqRef.current;
     setBusy(true);
     setFeedback(null);
     try {
@@ -151,6 +166,7 @@ export const GitSyncPanel: React.FC<GitSyncPanelProps> = ({ onVaultUpdated }) =>
       setFeedback({ kind: 'error', text: t.gitSync.passphraseRequiredMsg });
       return;
     }
+    ++stateSeqRef.current;
     setBusy(true);
     setFeedback(null);
     try {
@@ -206,7 +222,10 @@ export const GitSyncPanel: React.FC<GitSyncPanelProps> = ({ onVaultUpdated }) =>
             data-testid="git-sync-remote-input"
             placeholder={t.gitSync.remotePlaceholder}
             value={remoteUrl}
-            onChange={(e) => setRemoteUrl(e.target.value)}
+            onChange={(e) => {
+              formDirtyRef.current = true;
+              setRemoteUrl(e.target.value);
+            }}
           />
           <input
             type="text"
@@ -215,7 +234,10 @@ export const GitSyncPanel: React.FC<GitSyncPanelProps> = ({ onVaultUpdated }) =>
             data-testid="git-sync-branch-input"
             placeholder={t.gitSync.branchPlaceholder}
             value={branch}
-            onChange={(e) => setBranch(e.target.value)}
+            onChange={(e) => {
+              formDirtyRef.current = true;
+              setBranch(e.target.value);
+            }}
           />
           <button
             type="button"
@@ -241,7 +263,10 @@ export const GitSyncPanel: React.FC<GitSyncPanelProps> = ({ onVaultUpdated }) =>
           <input
             type="checkbox"
             checked={syncSettings}
-            onChange={(e) => setSyncSettings(e.target.checked)}
+            onChange={(e) => {
+              formDirtyRef.current = true;
+              setSyncSettings(e.target.checked);
+            }}
           />
           {t.gitSync.syncSettingsLabel}
         </label>

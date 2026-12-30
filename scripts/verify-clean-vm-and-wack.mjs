@@ -299,7 +299,7 @@ const isCli =
 if (isCli) {
   const rootDir = process.cwd();
   const cleanVmPath = path.resolve(rootDir, getArg('--clean-vm', 'reports/clean-vm-qa-result.json'));
-  const wackPath = path.resolve(rootDir, getArg('--wack', 'reports/wack-result-k2.xml'));
+  const wackPath = path.resolve(rootDir, getArg('--wack', 'reports/wack-result-v100.xml'));
   const checksumsPath = path.resolve(rootDir, getArg('--checksums', 'release/SHA256SUMS.txt'));
   const appxArg = getArg('--appx', '');
   const appxPath = appxArg ? path.resolve(rootDir, appxArg) : null;

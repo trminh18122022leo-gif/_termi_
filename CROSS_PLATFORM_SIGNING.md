@@ -1,7 +1,8 @@
 # Cross-Platform Code Signing, Notarization & Packaging Guide
 
-> **Status (`feat/v1.0.0`):** `UNVERIFIED_ON_HOST / PENDING_CI_RUNNER` for macOS and Ubuntu Linux.
-> CI builds produced without signing secrets are **unsigned** and are **NOT** notarized or trusted by macOS Gatekeeper.
+> **Status (`feat/v1.0.0`, `2026-12-31`):** **`PARTIAL`** for macOS and Ubuntu Linux.
+> Real GitHub Actions CI runs on `macos-latest` and `ubuntu-latest` (`ci-cross-platform.yml`) passed build, typecheck, unit tests, real Playwright E2E, POSIX packaging, 6/6 Electron Fuses, and zero-Windows-binary bundle checks (PR #15 green runs: [52841921755](https://github.com/trminh18122022leo-gif/_termi_/actions/runs/52841921755), [52841921669](https://github.com/trminh18122022leo-gif/_termi_/actions/runs/52841921669), [52838961423](https://github.com/trminh18122022leo-gif/_termi_/actions/runs/52838961423), [52838961381](https://github.com/trminh18122022leo-gif/_termi_/actions/runs/52838961381)).
+> CI builds produced without signing secrets are **unsigned** and are **NOT** notarized or trusted by macOS Gatekeeper (`DEFERRED / BLOCKED` until Apple Developer / GPG secrets are configured).
 > Never generate fake certificates, commit private keys, or claim an unsigned CI artifact is signed/notarized.
 
 ## 1. Platform Architecture Summary (Honest Parity Matrix)
@@ -14,7 +15,7 @@
 | Main Security Pipeline | `output-shield.ts`, OSC 7501, Kitty `t=f/t/s`, Session Logs, MCP sanitizer | Same Main pipeline | Same Main pipeline |
 | Process Cleanup | Job Object / `taskkill /T /F` | `SIGTERM` → `SIGKILL` process group (`-pid`) | `SIGTERM` → `SIGKILL` process group (`-pid`) |
 | OS Credential Store | Windows DPAPI (`safeStorage`) | macOS Keychain (`safeStorage`) | Secret Service (`gnome_libsecret` / `kwallet*`) — **fail-closed** if `basic_text` |
-| Electron Security Fuses | 6/6 verified on `Termi.exe` | 6/6 applied via `after-pack-fuses.mjs` (`PENDING_CI_RUNNER`) | 6/6 applied via `after-pack-fuses.mjs` (`PENDING_CI_RUNNER`) |
+| Electron Security Fuses | 6/6 verified on `Termi.exe` (`cd520caf...`) | 6/6 verified on CI runner (unsigned) | 6/6 verified on CI runner (unsigned) |
 | Packaging Formats | NSIS, Portable, MSIX/AppX | `.dmg` (`arm64`, `x64`) | `.deb`, `AppImage` (`x64`) |
 | Windows-only Features | Active where supported (`ITerminalHandoff` `DEFERRED`) | Hidden/disabled (`wincred://` → `PLATFORM_UNSUPPORTED`, WSL/Hyper-V hidden, Windows Policy hidden) | Hidden/disabled (`wincred://` → `PLATFORM_UNSUPPORTED`, WSL/Hyper-V hidden, Windows Policy hidden) |
 
@@ -70,13 +71,13 @@ When `CSC_LINK` and `CSC_NAME` are unset, `apps/desktop/scripts/package-posix.mj
 codesign --verify --deep --strict --verbose=2 "release/mac-arm64/Termi.app"
 
 # Submit & staple notarization (requires real Apple Developer credentials)
-xcrun notarytool submit "release/Termi-0.2.0-mac-arm64.dmg" \
+xcrun notarytool submit "release/Termi-1.0.0-mac-arm64.dmg" \
   --apple-id "$APPLE_ID" \
   --password "$APPLE_APP_SPECIFIC_PASSWORD" \
   --team-id "$APPLE_TEAM_ID" \
   --wait
-xcrun stapler staple "release/Termi-0.2.0-mac-arm64.dmg"
-spctl --assess --type open --context context:primary-signature -v "release/Termi-0.2.0-mac-arm64.dmg"
+xcrun stapler staple "release/Termi-1.0.0-mac-arm64.dmg"
+spctl --assess --type open --context context:primary-signature -v "release/Termi-1.0.0-mac-arm64.dmg"
 ```
 
 ## 4. Ubuntu Linux Signing & Checksums
@@ -101,4 +102,4 @@ sha256sum -c release/SHA256SUMS-linux.txt
 
 - **`.github/workflows/ci-windows.yml`** is unchanged and remains the sole required merge-blocking check referenced by `Protect main`.
 - **`.github/workflows/ci-cross-platform.yml`** runs independently on `macos-latest` and `ubuntu-latest` to execute build, typecheck, unit tests, real Playwright E2E, POSIX packaging, 6/6 Fuse verification, and zero-Windows-binary bundle checks.
-- Do **NOT** upgrade Linux/macOS status to `FULL` or `VERIFIED` until real runs of `ci-cross-platform.yml` pass on GitHub-hosted `macos-latest` and `ubuntu-latest` runners.
+- Do **NOT** upgrade Linux/macOS status beyond `PARTIAL` to `FULL` or `VERIFIED` until out-of-process PTY persistence parity (if planned) and real signed/notarized artifacts are verified.

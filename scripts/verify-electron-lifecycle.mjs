@@ -14,10 +14,17 @@ export const OSV_QUERY_API_URL = 'https://api.osv.dev/v1/query';
  * and the network request fails. Fails automatically if snapshot age exceeds 60 days.
  */
 export const FALLBACK_ELECTRON_SCHEDULE = {
-  snapshotDate: '2026-12-28',
+  snapshotDate: '2026-12-30',
   source: ELECTRON_LIFECYCLE_API_URL,
   maxAgeDays: 60,
   exactReleases: {
+    '45.8.3': {
+      date: '2026-12-29',
+      chrome: '156.0.8078.159',
+      node: '24.24.0',
+      v8: '15.6.75.113-electron.c7ba4130c1049e77',
+      modules: '150',
+    },
     '45.8.2': {
       date: '2026-12-18',
       chrome: '156.0.8078.159',
@@ -31,8 +38,8 @@ export const FALLBACK_ELECTRON_SCHEDULE = {
       cycle: '45',
       releaseDate: '2026-10-20',
       eol: '2027-04-27',
-      latest: '45.8.2',
-      latestReleaseDate: '2026-12-18',
+      latest: '45.8.3',
+      latestReleaseDate: '2026-12-29',
       chromeVersion: 'M156',
       nodeVersion: '24',
     },

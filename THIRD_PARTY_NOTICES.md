@@ -1,12 +1,12 @@
 # THIRD_PARTY_NOTICES.md — Termi Third-Party Software & License Notices
 
-Generated deterministically from `pnpm-lock.yaml` and verified on-disk vendored assets (476 total SBOM components: 417 installed win32-x64 locked npm packages + 49 non-win32-x64 platform optionalDependencies + 10 vendored/native/WASM/embedded components; 17 stale unpruned `.pnpm` directories ignored). See `reports/sbom.cdx.json` for the complete CycloneDX 1.5 SBOM.
+Generated deterministically from `pnpm-lock.yaml` and verified on-disk vendored assets (476 total SBOM components: 417 installed win32-x64 locked npm packages + 49 non-win32-x64 platform optionalDependencies + 10 vendored/native/WASM/embedded components; 18 stale unpruned `.pnpm` directories ignored). See `reports/sbom.cdx.json` for the complete CycloneDX 1.5 SBOM.
 
 ## 1. Runtime Platform & Direct Runtime Dependencies (`@termi/desktop`)
 
 | Component | Version | License | Source / Notes |
 | :--- | :--- | :--- | :--- |
-| `electron` | `45.8.2` | `MIT` | Desktop runtime framework (devDependency bundled into packaged app) |
+| `electron` | `45.8.3` | `MIT` | Desktop runtime framework (devDependency bundled into packaged app) |
 | `chromium-embedded` | `156.0.8078.159` | `BSD-3-Clause` *(multi-license)* | Bundled inside Electron; multi-license Chromium & third-party components (BSD, MIT, Apache-2.0, ISC, LGPL, MPL, etc.) — full attributions shipped in packaged `LICENSES.chromium.html` |
 | `nodejs-embedded` | `24.24.0` | `MIT` *(multi-license)* | Bundled inside Electron; multi-license Node.js & bundled runtime libraries (V8 BSD-3-Clause, OpenSSL Apache-2.0, libuv MIT, zlib, etc.) — full attributions shipped in packaged `LICENSES.chromium.html` |
 | `@noble/hashes` | `1.8.0` | `MIT` | Direct runtime dependency |
@@ -36,7 +36,7 @@ Generated deterministically from `pnpm-lock.yaml` and verified on-disk vendored 
 | Component | Version | License | Artifact / Source & SHA-256 |
 | :--- | :--- | :--- | :--- |
 | `Microsoft.Windows.Console.ConPTY` | `1.25.261221001` | `MIT` | Windows Terminal `v1.25.3551.0` (https://github.com/microsoft/terminal/releases/tag/v1.25.3551.0); `conpty.dll` SHA-256 `e8df1f6736d612ce87e98f297df525886cd2e084c63957fef9788c514e3b4eed`, `OpenConsole.exe` SHA-256 `2e5cc8d417a065b55815b5ad8e9ade134a7fe6f964025f4ca7a81f32fd67d952` (mirrored in `resources/conpty`, `node-pty/build/Release/conpty`, `node-pty/prebuilds/win32-x64/conpty`) |
-| `termi-pty-host` | `0.2.0` | `MIT` | First-party out-of-process Windows ConPTY host (`native/pty-host`, Rust 1.98.1, **0 external crates**); `termi-pty-host.exe` (317952 bytes, SHA-256 `4510f8b7a515f76aaa7785ee9a972ea23139aa9b79a0b7ed94508e62fb7cd9b3`) |
+| `termi-pty-host` | `1.0.0` | `MIT` | First-party out-of-process Windows ConPTY host (`native/pty-host`, Rust 1.98.1, **0 external crates**); `termi-pty-host.exe` (317952 bytes, SHA-256 `4510f8b7a515f76aaa7785ee9a972ea23139aa9b79a0b7ed94508e62fb7cd9b3`) |
 | `ghostty-web` / `ghostty-vt.wasm` | `0.4.0` | `MIT` | `https://github.com/coder/ghostty-web` (Experimental/Beta VT engine); `ghostty-vt.wasm` (423045 bytes, SHA-256 `d6f0326f1874ad2ce9f289e3a4a0c5f3507d4cb38d8747e4b287def470a0c60a`) |
 | `node-pty` (native Win32 x64) | `1.1.0` | `MIT` | Built from source for Electron ABI 150 (`conpty.node`, `conpty_console_list.node`, `pty.node`, `winpty.dll`, `winpty-agent.exe`); includes `winpty` (MIT, Copyright 2011–2016 Ryan Prichard) |
 

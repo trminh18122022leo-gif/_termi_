@@ -153,7 +153,7 @@ jobs:
           WIN_STORE_PUBLISHER_DISPLAY_NAME: ${{ vars.WIN_STORE_PUBLISHER_DISPLAY_NAME || 'Katarinabluu' }}
 
       - name: Verify bundled ConPTY inside Microsoft Store .appx
-        run: node scripts/verify-conpty.mjs --mode appx --file release/Termi-0.2.0-win-x64-store.appx
+        run: node scripts/verify-conpty.mjs --mode appx --file release/Termi-1.0.0-win-x64-store.appx
 
       - name: Run RAM regression & 5-tab leak benchmark
         run: node scripts/benchmark.mjs --mode ram-gate --out reports/ram-gate.json

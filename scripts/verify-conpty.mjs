@@ -305,7 +305,11 @@ function compareExpectedMetadata(actualMeta, expectedMeta, label) {
   return errors;
 }
 
-export function verifyWorkspaceConpty({ repoRoot = defaultRepoRoot, nodePtyRoot: customNodePtyRoot = null } = {}) {
+export function verifyWorkspaceConpty({
+  repoRoot = defaultRepoRoot,
+  nodePtyRoot: customNodePtyRoot = null,
+  archDir: customArchDir = null,
+} = {}) {
   const versionJsonPath = path.join(repoRoot, 'resources', 'conpty', 'VERSION.json');
   const { meta, errors: metaErrors } = loadVersionJson(versionJsonPath);
   const errors = [...metaErrors];
@@ -335,7 +339,9 @@ export function verifyWorkspaceConpty({ repoRoot = defaultRepoRoot, nodePtyRoot:
   }
 
   if (nodePtyRoot) {
-    const archDir = process.arch === 'arm64' ? 'win32-arm64' : 'win32-x64';
+    const archDir =
+      customArchDir ??
+      (process.platform === 'win32' && process.arch === 'arm64' ? 'win32-arm64' : 'win32-x64');
     const otherWinArch = archDir === 'win32-arm64' ? 'win32-x64' : 'win32-arm64';
     const excludePrefixes = [
       'third_party',

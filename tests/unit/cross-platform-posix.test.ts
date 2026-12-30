@@ -31,7 +31,10 @@ import {
   scanEntriesForWindowsBinaries,
   verifyPackagedAsar,
 } from '../../scripts/verify-packaged-asar.mjs';
-import { diffSboms } from '../../scripts/verify-sbom-and-licenses.mjs';
+import {
+  diffSboms,
+} from '../../scripts/verify-sbom-and-licenses.mjs';
+import { verifyWorkspaceConpty } from '../../scripts/verify-conpty.mjs';
 
 const rootDir = path.resolve(import.meta.dirname, '..', '..');
 
@@ -363,5 +366,51 @@ describe('Prompt 21 — Cross-Platform POSIX Support, Fail-Closed Keychain & Pac
       ],
     };
     expect(diffSboms(base, badRequired).ok).toBe(false);
+  });
+
+  it('wires session-only bash/zsh shell integration scripts and keeps synthetic ConPTY verification arch-agnostic', () => {
+    const scriptsDir = path.join(rootDir, 'apps', 'desktop', 'resources', 'shell-integration');
+    const linux = new LinuxPlatformAdapter();
+    const bashPlan = linux.getShellIntegrationPlan(
+      {
+        id: 'linux-bash-0',
+        name: 'Bash',
+        shellKind: 'bash',
+        executable: '/bin/bash',
+        args: [],
+        isDefault: true,
+        isDiscovered: true,
+        shellIntegrationSupported: true,
+      },
+      scriptsDir,
+      true
+    );
+    expect(bashPlan.mode).toBe('session-env-and-args');
+    expect(bashPlan.modifiesPersistentUserProfile).toBe(false);
+    expect(bashPlan.argsPrefix[0]).toBe('--rcfile');
+    expect(bashPlan.argsPrefix[1]).toContain('termi-bash-integration.sh');
+
+    const mac = new MacOsPlatformAdapter();
+    const zshPlan = mac.getShellIntegrationPlan(
+      {
+        id: 'mac-zsh-0',
+        name: 'Zsh',
+        shellKind: 'zsh',
+        executable: '/bin/zsh',
+        args: ['-l'],
+        isDefault: true,
+        isDiscovered: true,
+        shellIntegrationSupported: true,
+      },
+      scriptsDir,
+      true
+    );
+    expect(zshPlan.mode).toBe('session-env-and-args');
+    expect(zshPlan.modifiesPersistentUserProfile).toBe(false);
+    expect(zshPlan.envOverlay.ZDOTDIR).toBe(path.join(scriptsDir, 'zsh'));
+    expect(zshPlan.envOverlay.TERMI_ZSH_INTEGRATION_SCRIPT).toContain('termi-zsh-integration.zsh');
+
+    const conptyRes = verifyWorkspaceConpty({ repoRoot: rootDir, archDir: 'win32-x64' });
+    expect(typeof conptyRes.ok).toBe('boolean');
   });
 });

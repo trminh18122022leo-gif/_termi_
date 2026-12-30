@@ -103,7 +103,7 @@ test.describe('Termi Prompt 10 — OSC 7501 Program Status & Multi-Agent Cockpit
       async ({ sid, b64, isWin }) => {
         const cmd = isWin
           ? `Write-Host -NoNewline "$([char]27)]7501;state=blocked:kind=permission:app=claude:msg=${b64}$([char]7)"\r`
-          : `printf '\\033]7501;state=blocked:kind=permission:app=claude:msg=${b64}\\007'\r`;
+          : `printf '\\033]7501;state=blocked:kind=permission:app=claude:msg=${b64}\\007'; read -r _termi_unblock\r`;
         await window.termi.pty.write(sid, cmd);
       },
       { sid: s1, b64: msgB64, isWin: process.platform === 'win32' }
@@ -158,7 +158,13 @@ test.describe('Termi Prompt 10 — OSC 7501 Program Status & Multi-Agent Cockpit
     expect(notifRes.payload!.body).not.toContain(canary);
     expect(notifRes.payload!.body).toBe('Waiting for input');
 
-    // 7. Transition tab 1 OSC 7501 to `done` then `error` and confirm real-time update
+    // 7. Release blocked read on POSIX, then transition tab 1 OSC 7501 to `done` then `error`
+    if (process.platform !== 'win32') {
+      await page.evaluate(async (sid) => {
+        await window.termi.pty.write(sid, '\r');
+      }, s1);
+      await page.waitForTimeout(250);
+    }
     await page.evaluate(async ({ sid, isWin }) => {
       const cmd = isWin
         ? `Write-Host -NoNewline "$([char]27)]7501;state=done:app=claude$([char]7)"\r`

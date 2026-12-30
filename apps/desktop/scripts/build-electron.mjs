@@ -72,9 +72,7 @@ async function build() {
   const dstScripts = path.join(outResources, 'shell-integration');
   if (fs.existsSync(srcScripts)) {
     fs.mkdirSync(dstScripts, { recursive: true });
-    for (const entry of fs.readdirSync(srcScripts)) {
-      fs.copyFileSync(path.join(srcScripts, entry), path.join(dstScripts, entry));
-    }
+    fs.cpSync(srcScripts, dstScripts, { recursive: true });
   }
 }
 

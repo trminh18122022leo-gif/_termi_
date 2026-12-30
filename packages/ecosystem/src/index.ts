@@ -17,6 +17,7 @@ import { SkillsPluginsService } from './ai/skills-plugins.js';
 import { CommunityPackManager } from './ai/pack-manager.js';
 import { WasmPluginHost } from './ai/wasm-plugin-host.js';
 import { ConnectionVaultService } from './connections/connection-vault.js';
+import { PortForwardManagerService } from './connections/port-forward-manager.js';
 import { SessionLogService } from './connections/session-log-service.js';
 
 export * from './execution/types.js';
@@ -41,6 +42,8 @@ export * from './ai/builtin-wasm-plugins.js';
 export * from './ai/wasm-plugin-host.js';
 export * from './security/kitty-file-guard.js';
 export * from './connections/connection-vault.js';
+export * from './connections/proxy-bridge.js';
+export * from './connections/port-forward-manager.js';
 export * from './connections/ssh-cert-fido2.js';
 export * from './connections/session-log-service.js';
 
@@ -63,6 +66,7 @@ export interface TermiEcosystemServices {
   packs: CommunityPackManager;
   wasmPlugins: WasmPluginHost;
   connections: ConnectionVaultService;
+  portForwards: PortForwardManagerService;
   sessionLogs: SessionLogService;
 }
 
@@ -86,6 +90,7 @@ export function createTermiEcosystemServices(
   );
   const runner = new SafeProcessRunner(policy);
 
+  const connections = new ConnectionVaultService(storageDir, secretProtector);
   return {
     policy,
     runner,
@@ -116,7 +121,8 @@ export function createTermiEcosystemServices(
     wasmPlugins: new WasmPluginHost(
       storageDir ? path.join(storageDir, 'wasm-plugins.json') : undefined
     ),
-    connections: new ConnectionVaultService(storageDir, secretProtector),
+    connections,
+    portForwards: new PortForwardManagerService(storageDir, connections),
     sessionLogs: new SessionLogService(storageDir, secretProtector),
   };
 }

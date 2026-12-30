@@ -7,6 +7,7 @@ import {
   FolderTree,
   KeyRound,
   Lock,
+  Network,
   Play,
   Plus,
   Search,
@@ -18,6 +19,8 @@ import {
   Upload,
 } from 'lucide-react';
 import {
+  formatForwardSpecLabel,
+  isExposedBindAddress,
   resolveEffectiveHostConfig,
   type ConnectionGroup,
   type ConnectionHost,
@@ -26,21 +29,24 @@ import {
   type ImportFormatKind,
   type KeychainAuthType,
   type KeychainIdentity,
+  type PortForwardMode,
   type SessionLogBookmark,
   type SessionLogMetadata,
   type SshCertificateInfo,
   type SshEnvTag,
+  type SshProxyType,
   type WindowsFido2Capability,
 } from '@termi/shared';
 import type {
   ConnectionVaultState,
+  PortForwardStateSnapshot,
   SessionLogSearchMatch,
   SessionLogStateSnapshot,
 } from '@termi/ecosystem';
 import { useI18n } from '../i18n/messages.js';
 import { useTermiStore } from '../store/useTermiStore.js';
 
-type SubTab = 'hosts' | 'identities' | 'logs';
+type SubTab = 'hosts' | 'identities' | 'tunnels' | 'logs';
 
 function buildGroupTreeOrder(groups: ConnectionGroup[]): Array<{ group: ConnectionGroup; depth: number }> {
   const byParent = new Map<string | null, ConnectionGroup[]>();
@@ -123,8 +129,27 @@ export const ConnectionsView: React.FC = () => {
   const [hKeyPath, setHKeyPath] = useState('');
   const [hCertPath, setHCertPath] = useState('');
   const [hProxyJump, setHProxyJump] = useState('');
+  const [hJumpHostIds, setHJumpHostIds] = useState<string[]>([]);
+  const [hJumpPickId, setHJumpPickId] = useState('');
+  const [hForwardAgent, setHForwardAgent] = useState(false);
+  const [hProxyType, setHProxyType] = useState<SshProxyType>('none');
+  const [hProxyHost, setHProxyHost] = useState('');
+  const [hProxyPort, setHProxyPort] = useState('1080');
+  const [hProxyUser, setHProxyUser] = useState('');
+  const [hProxyPass, setHProxyPass] = useState('');
   const [hTag, setHTag] = useState<SshEnvTag | ''>('');
   const [hLogging, setHLogging] = useState(false);
+
+  // Port Forwarding state
+  const [pfState, setPfState] = useState<PortForwardStateSnapshot | null>(null);
+  const [pfName, setPfName] = useState('');
+  const [pfHostId, setPfHostId] = useState('');
+  const [pfMode, setPfMode] = useState<PortForwardMode>('local');
+  const [pfBind, setPfBind] = useState('127.0.0.1');
+  const [pfLocalPort, setPfLocalPort] = useState('8080');
+  const [pfRemoteHost, setPfRemoteHost] = useState('127.0.0.1');
+  const [pfRemotePort, setPfRemotePort] = useState('8080');
+  const [pfAutoReconnect, setPfAutoReconnect] = useState(true);
 
   // Import panel
   const [importOpen, setImportOpen] = useState(false);
@@ -166,12 +191,14 @@ export const ConnectionsView: React.FC = () => {
   const [confirmPurge, setConfirmPurge] = useState(false);
 
   const loadAll = useCallback(async () => {
-    const [v, l] = await Promise.all([
+    const [v, l, pf] = await Promise.all([
       window.termi.connections.getState(),
       window.termi.sessionLogs.getState(),
+      window.termi.portForwards.getState(),
     ]);
     setVault(v);
     setLogState(l);
+    setPfState(pf);
     setRetentionDaysInput(String(l.config.retentionDays));
     setMaxSizeMbInput(String(l.config.maxTotalMb));
   }, []);
@@ -179,6 +206,8 @@ export const ConnectionsView: React.FC = () => {
   useEffect(() => {
     void loadAll();
     void window.termi.connections.probeFido2().then(setFido2Cap).catch(() => {});
+    const unsubPf = window.termi.portForwards.onStateChanged((snap) => setPfState(snap));
+    return () => unsubPf();
   }, [loadAll]);
 
   const orderedGroups = useMemo(
@@ -238,6 +267,14 @@ export const ConnectionsView: React.FC = () => {
     setHKeyPath('');
     setHCertPath('');
     setHProxyJump('');
+    setHJumpHostIds([]);
+    setHJumpPickId('');
+    setHForwardAgent(false);
+    setHProxyType('none');
+    setHProxyHost('');
+    setHProxyPort('1080');
+    setHProxyUser('');
+    setHProxyPass('');
     setHTag('');
     setHLogging(false);
   };
@@ -253,6 +290,14 @@ export const ConnectionsView: React.FC = () => {
     setHKeyPath(h.privateKeyPath ?? '');
     setHCertPath(h.certificatePath ?? '');
     setHProxyJump(h.proxyJump ?? '');
+    setHJumpHostIds(h.jumpHostIds ? [...h.jumpHostIds] : []);
+    setHJumpPickId('');
+    setHForwardAgent(Boolean(h.forwardAgent));
+    setHProxyType(h.proxy?.type ?? 'none');
+    setHProxyHost(h.proxy?.host ?? '');
+    setHProxyPort(String(h.proxy?.port ?? 1080));
+    setHProxyUser(h.proxy?.username ?? '');
+    setHProxyPass('');
     setHTag(h.tag ?? '');
     setHLogging(Boolean(h.sessionLoggingEnabled));
     setHostFormOpen(true);
@@ -322,6 +367,17 @@ export const ConnectionsView: React.FC = () => {
             onClick={() => setSubTab('identities')}
           >
             <KeyRound size={13} /> {t.connections.tabIdentities}
+          </button>
+          <button
+            type="button"
+            data-testid="connections-tab-tunnels"
+            className={subTab === 'tunnels' ? 'termi-btn-primary' : 'termi-btn-secondary'}
+            onClick={() => {
+              setSubTab('tunnels');
+              void loadAll();
+            }}
+          >
+            <Network size={13} /> {t.portForwarding.tabTunnels}
           </button>
           <button
             type="button"
@@ -933,6 +989,136 @@ export const ConnectionsView: React.FC = () => {
                     <option value="prod">PROD</option>
                   </select>
                 </div>
+                {/* Jump Host Chain Wizard */}
+                <div
+                  style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 8, border: '1px solid var(--termi-border)', borderRadius: 6 }}
+                  data-testid="conn-jump-wizard"
+                >
+                  <strong style={{ fontSize: 12 }}>{t.portForwarding.jumpWizardLabel}</strong>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <select
+                      className="termi-select"
+                      data-testid="conn-jump-add-select"
+                      value={hJumpPickId}
+                      onChange={(e) => setHJumpPickId(e.target.value)}
+                    >
+                      <option value="">{t.portForwarding.jumpAddPlaceholder}</option>
+                      {vault.hosts
+                        .filter((xh) => xh.id !== editingHostId && !hJumpHostIds.includes(xh.id))
+                        .map((xh) => (
+                          <option key={xh.id} value={xh.id}>
+                            {xh.name} ({xh.hostName}:{xh.port})
+                          </option>
+                        ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="termi-btn-secondary"
+                      data-testid="conn-jump-add-btn"
+                      disabled={!hJumpPickId}
+                      onClick={() => {
+                        if (!hJumpPickId) return;
+                        setHJumpHostIds((prev) => [...prev, hJumpPickId]);
+                        setHJumpPickId('');
+                      }}
+                    >
+                      {t.portForwarding.jumpAddBtn}
+                    </button>
+                  </div>
+                  {hJumpHostIds.length > 0 && (
+                    <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center', fontSize: 11.5 }} data-testid="conn-jump-chain">
+                      <span className="termi-muted-sm">{t.portForwarding.jumpChainPrefix}:</span>
+                      {hJumpHostIds.map((jid, idx) => {
+                        const found = vault.hosts.find((x) => x.id === jid);
+                        return (
+                          <React.Fragment key={jid}>
+                            <span className="termi-badge is-success">
+                              {found?.name ?? jid}
+                              <button
+                                type="button"
+                                style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', paddingLeft: 4 }}
+                                onClick={() => setHJumpHostIds((prev) => prev.filter((x) => x !== jid))}
+                              >
+                                ×
+                              </button>
+                            </span>
+                            {idx < hJumpHostIds.length - 1 && <span>→</span>}
+                          </React.Fragment>
+                        );
+                      })}
+                      <span>→ {hAlias || hHostName || 'target'}</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* ForwardAgent (OFF by default) + Security Warning */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+                    <input
+                      type="checkbox"
+                      data-testid="conn-forward-agent-checkbox"
+                      checked={hForwardAgent}
+                      onChange={(e) => setHForwardAgent(e.target.checked)}
+                    />
+                    {t.portForwarding.forwardAgentLabel}
+                  </label>
+                  {hForwardAgent && (
+                    <div
+                      data-testid="conn-forward-agent-warning"
+                      style={{ fontSize: 11.5, color: '#f28b9a', display: 'flex', alignItems: 'center', gap: 6 }}
+                    >
+                      <ShieldAlert size={13} />
+                      <span>{t.portForwarding.forwardAgentWarning}</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* HTTP / SOCKS5 Proxy (Loopback Bridge) */}
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <select
+                    className="termi-select"
+                    value={hProxyType}
+                    onChange={(e) => setHProxyType(e.target.value as SshProxyType)}
+                  >
+                    <option value="none">{t.portForwarding.proxyTypes.none}</option>
+                    <option value="http">{t.portForwarding.proxyTypes.http}</option>
+                    <option value="socks5">{t.portForwarding.proxyTypes.socks5}</option>
+                  </select>
+                  {hProxyType !== 'none' && (
+                    <>
+                      <input
+                        type="text"
+                        className="termi-input"
+                        placeholder={t.portForwarding.proxyHostPlaceholder}
+                        value={hProxyHost}
+                        onChange={(e) => setHProxyHost(e.target.value)}
+                      />
+                      <input
+                        type="number"
+                        className="termi-input"
+                        style={{ width: 80 }}
+                        placeholder={t.portForwarding.proxyPortPlaceholder}
+                        value={hProxyPort}
+                        onChange={(e) => setHProxyPort(e.target.value)}
+                      />
+                      <input
+                        type="text"
+                        className="termi-input"
+                        placeholder={t.portForwarding.proxyUserPlaceholder}
+                        value={hProxyUser}
+                        onChange={(e) => setHProxyUser(e.target.value)}
+                      />
+                      <input
+                        type="password"
+                        className="termi-input"
+                        placeholder={t.portForwarding.proxyPassPlaceholder}
+                        value={hProxyPass}
+                        onChange={(e) => setHProxyPass(e.target.value)}
+                      />
+                    </>
+                  )}
+                </div>
+
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                   <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
                     <input
@@ -960,6 +1146,18 @@ export const ConnectionsView: React.FC = () => {
                           privateKeyPath: hKeyPath.trim() || undefined,
                           certificatePath: hCertPath.trim() || undefined,
                           proxyJump: hProxyJump.trim() || undefined,
+                          jumpHostIds: hJumpHostIds,
+                          forwardAgent: hForwardAgent,
+                          proxy:
+                            hProxyType === 'none'
+                              ? null
+                              : {
+                                  type: hProxyType,
+                                  host: hProxyHost.trim(),
+                                  port: Number.parseInt(hProxyPort, 10) || 1080,
+                                  username: hProxyUser.trim() || undefined,
+                                },
+                          proxyPassword: hProxyPass || undefined,
                           tag: hTag || undefined,
                           sessionLoggingEnabled: hLogging,
                         });
@@ -1357,7 +1555,239 @@ export const ConnectionsView: React.FC = () => {
         </div>
       )}
 
-      {/* ==================== SUB-TAB 3: SESSION LOGS ==================== */}
+      {/* ==================== SUB-TAB 3: PORT FORWARDING ==================== */}
+      {subTab === 'tunnels' && vault && pfState && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }} data-testid="conn-tunnels-panel">
+          <div className="termi-info-card" style={{ gap: 8 }} data-testid="pf-wizard-form">
+            <div>
+              <strong style={{ fontSize: 13 }}>{t.portForwarding.title}</strong>
+              <div className="termi-muted-sm">{t.portForwarding.subtitle}</div>
+            </div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              <input
+                type="text"
+                className="termi-input"
+                data-testid="pf-name-input"
+                placeholder={t.portForwarding.namePlaceholder}
+                value={pfName}
+                onChange={(e) => setPfName(e.target.value)}
+              />
+              <select
+                className="termi-select"
+                data-testid="pf-host-select"
+                value={pfHostId}
+                onChange={(e) => setPfHostId(e.target.value)}
+              >
+                <option value="">{t.portForwarding.selectHostPlaceholder}</option>
+                {vault.hosts.map((h) => (
+                  <option key={h.id} value={h.id}>
+                    {h.name} ({h.hostName}:{h.port})
+                  </option>
+                ))}
+              </select>
+              <select
+                className="termi-select"
+                data-testid="pf-mode-select"
+                value={pfMode}
+                onChange={(e) => setPfMode(e.target.value as PortForwardMode)}
+              >
+                <option value="local">{t.portForwarding.modes.local}</option>
+                <option value="remote">{t.portForwarding.modes.remote}</option>
+                <option value="dynamic">{t.portForwarding.modes.dynamic}</option>
+              </select>
+            </div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12 }}>
+                {t.portForwarding.bindAddressLabel}
+                <input
+                  type="text"
+                  className="termi-input"
+                  style={{ width: 120 }}
+                  data-testid="pf-bind-input"
+                  value={pfBind}
+                  onChange={(e) => setPfBind(e.target.value)}
+                />
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12 }}>
+                {t.portForwarding.localPortLabel}
+                <input
+                  type="number"
+                  className="termi-input"
+                  style={{ width: 80 }}
+                  data-testid="pf-local-port-input"
+                  value={pfLocalPort}
+                  onChange={(e) => setPfLocalPort(e.target.value)}
+                />
+              </label>
+              {pfMode !== 'dynamic' && (
+                <>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12 }}>
+                    {t.portForwarding.remoteHostLabel}
+                    <input
+                      type="text"
+                      className="termi-input"
+                      style={{ width: 130 }}
+                      data-testid="pf-remote-host-input"
+                      value={pfRemoteHost}
+                      onChange={(e) => setPfRemoteHost(e.target.value)}
+                    />
+                  </label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12 }}>
+                    {t.portForwarding.remotePortLabel}
+                    <input
+                      type="number"
+                      className="termi-input"
+                      style={{ width: 80 }}
+                      data-testid="pf-remote-port-input"
+                      value={pfRemotePort}
+                      onChange={(e) => setPfRemotePort(e.target.value)}
+                    />
+                  </label>
+                </>
+              )}
+              <label style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12 }}>
+                <input
+                  type="checkbox"
+                  checked={pfAutoReconnect}
+                  onChange={(e) => setPfAutoReconnect(e.target.checked)}
+                />
+                {t.portForwarding.autoReconnectLabel}
+              </label>
+              <button
+                type="button"
+                className="termi-btn-primary"
+                data-testid="pf-save-btn"
+                disabled={!pfName.trim() || !pfHostId}
+                onClick={async () => {
+                  const res = await window.termi.portForwards.upsertRule({
+                    name: pfName.trim(),
+                    hostId: pfHostId,
+                    mode: pfMode,
+                    bindAddress: pfBind.trim() || '127.0.0.1',
+                    localPort: Number.parseInt(pfLocalPort, 10) || 8080,
+                    remoteHost: pfMode !== 'dynamic' ? pfRemoteHost.trim() || '127.0.0.1' : undefined,
+                    remotePort: pfMode !== 'dynamic' ? Number.parseInt(pfRemotePort, 10) || 8080 : undefined,
+                    autoReconnect: pfAutoReconnect,
+                  });
+                  setPfState(res.state);
+                  if (res.ok) {
+                    setPfName('');
+                  } else {
+                    setFeedback({ kind: 'error', text: res.error });
+                  }
+                }}
+              >
+                <Plus size={12} /> {t.portForwarding.saveTunnelBtn}
+              </button>
+            </div>
+            {isExposedBindAddress(pfBind) && (
+              <div
+                data-testid="pf-bind-warning"
+                style={{ fontSize: 12, color: '#f28b9a', display: 'flex', alignItems: 'center', gap: 6 }}
+              >
+                <ShieldAlert size={14} />
+                <span>{t.portForwarding.bindWarning}</span>
+              </div>
+            )}
+          </div>
+
+          {pfState.rules.length === 0 ? (
+            <div className="termi-info-card">
+              <span className="termi-muted-sm">{t.portForwarding.noTunnelsYet}</span>
+            </div>
+          ) : (
+            pfState.rules.map((rule) => {
+              const rt = pfState.runtimes[rule.id];
+              const status = rt?.status ?? 'stopped';
+              const running = status === 'active' || status === 'starting' || status === 'reconnecting';
+              const hostObj = vault.hosts.find((h) => h.id === rule.hostId);
+              return (
+                <div
+                  key={rule.id}
+                  className="termi-info-card"
+                  data-testid={`pf-rule-row-${rule.name}`}
+                  style={{ gap: 6 }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <strong>{rule.name}</strong>
+                      <span className="termi-badge">{t.portForwarding.modes[rule.mode]}</span>
+                      <span
+                        className={`termi-badge ${
+                          status === 'active'
+                            ? 'is-success'
+                            : status === 'error'
+                              ? 'is-error'
+                              : status === 'reconnecting' || status === 'starting'
+                                ? 'is-warning'
+                                : ''
+                        }`}
+                        data-testid={`pf-status-${rule.name}`}
+                      >
+                        {t.portForwarding.statuses[status]}
+                      </span>
+                      {rt?.reconnectAttempts ? (
+                        <span className="termi-badge is-warning">
+                          {t.portForwarding.retryCounterLabel
+                            .replace('{attempts}', String(rt.reconnectAttempts))
+                            .replace('{max}', String(rt.maxReconnectAttempts))}
+                        </span>
+                      ) : null}
+                      {isExposedBindAddress(rule.bindAddress) && (
+                        <span className="termi-badge is-error">LAN</span>
+                      )}
+                    </div>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button
+                        type="button"
+                        className={running ? 'termi-btn-secondary' : 'termi-btn-primary'}
+                        data-testid={`pf-toggle-${rule.name}`}
+                        onClick={async () => {
+                          if (running) {
+                            const res = await window.termi.portForwards.stop(rule.id);
+                            setPfState(res.state);
+                          } else {
+                            const res = await window.termi.portForwards.start({ ruleId: rule.id });
+                            setPfState(res.snapshot);
+                          }
+                        }}
+                      >
+                        {running ? t.portForwarding.stopBtn : t.portForwarding.startBtn}
+                      </button>
+                      <button
+                        type="button"
+                        className="termi-icon-btn"
+                        title={t.portForwarding.deleteBtn}
+                        onClick={async () => {
+                          const res = await window.termi.portForwards.deleteRule(rule.id);
+                          setPfState(res.state);
+                        }}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="termi-muted-sm">
+                    {formatForwardSpecLabel(rule)} · {hostObj?.name ?? rule.hostId}
+                    {rt?.pid ? ` · PID ${rt.pid}` : ''}
+                  </div>
+                  {rt?.errorKind && (
+                    <div
+                      data-testid={`pf-error-${rule.name}`}
+                      style={{ fontSize: 12, color: '#f28b9a' }}
+                    >
+                      {t.portForwarding.errors[rt.errorKind]}
+                      {rt.errorMessage ? ` — ${rt.errorMessage}` : ''}
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {/* ==================== SUB-TAB 4: SESSION LOGS ==================== */}
       {subTab === 'logs' && logState && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: 1 }} data-testid="conn-logs-panel">
           <div className="termi-info-card" style={{ gap: 8 }}>

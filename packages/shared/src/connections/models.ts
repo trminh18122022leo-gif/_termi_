@@ -33,10 +33,95 @@ export const ConnectionSourceSchema = z.enum([
 ]);
 export type ConnectionSource = z.infer<typeof ConnectionSourceSchema>;
 
+export const SshProxyTypeSchema = z.enum(['none', 'http', 'socks5']);
+export type SshProxyType = z.infer<typeof SshProxyTypeSchema>;
+
+/**
+ * Proxy metadata ONLY — proxy password is NEVER stored in this schema
+ * and is kept encrypted inside connections-secrets.bin via OS safeStorage.
+ */
+export const SshProxyConfigSchema = z.object({
+  type: SshProxyTypeSchema.default('none'),
+  host: z.string().max(260).default(''),
+  port: z.number().int().min(1).max(65535).default(1080),
+  username: z.string().max(128).optional(),
+  hasPasswordSecret: z.boolean().optional(),
+});
+export type SshProxyConfig = z.infer<typeof SshProxyConfigSchema>;
+
+export const JumpHopSpecSchema = z.object({
+  hostId: z.string().max(128).optional(),
+  alias: z.string().max(128).optional(),
+  hostName: z.string().min(1).max(260),
+  port: z.number().int().min(1).max(65535).default(22),
+  user: z.string().max(128).optional(),
+  identityFile: z.string().max(512).optional(),
+  certificateFile: z.string().max(512).optional(),
+});
+export type JumpHopSpec = z.infer<typeof JumpHopSpecSchema>;
+
+export const PortForwardModeSchema = z.enum(['local', 'remote', 'dynamic']);
+export type PortForwardMode = z.infer<typeof PortForwardModeSchema>;
+
+export const PortForwardStatusSchema = z.enum([
+  'stopped',
+  'starting',
+  'active',
+  'reconnecting',
+  'error',
+]);
+export type PortForwardStatus = z.infer<typeof PortForwardStatusSchema>;
+
+export const PortForwardErrorKindSchema = z.enum([
+  'port-in-use',
+  'auth-failed',
+  'connection-refused',
+  'network-dropped',
+  'host-key-failed',
+  'config-invalid',
+  'proxy-failed',
+  'unknown',
+]);
+export type PortForwardErrorKind = z.infer<typeof PortForwardErrorKindSchema>;
+
+export const PortForwardRuleSchema = z.object({
+  id: z.string().min(1).max(128),
+  name: z.string().min(1).max(80),
+  hostId: z.string().min(1).max(128),
+  mode: PortForwardModeSchema,
+  bindAddress: z.string().min(1).max(128).default('127.0.0.1'),
+  localPort: z.number().int().min(1).max(65535),
+  remoteHost: z.string().max(260).optional(),
+  remotePort: z.number().int().min(1).max(65535).optional(),
+  autoReconnect: z.boolean().default(true),
+  maxReconnectAttempts: z.number().int().min(1).max(10).default(5),
+  linkedSessionId: z.string().max(128).nullable().optional(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type PortForwardRule = z.infer<typeof PortForwardRuleSchema>;
+
+export interface PortForwardRuntimeState {
+  ruleId: string;
+  status: PortForwardStatus;
+  pid: number | null;
+  reconnectAttempts: number;
+  maxReconnectAttempts: number;
+  nextRetryDelayMs: number | null;
+  errorKind: PortForwardErrorKind | null;
+  errorMessage: string | null;
+  startedAt?: string;
+  lastErrorAt?: string;
+  activeBindLabel: string;
+}
+
 export const ConnectionGroupDefaultsSchema = z.object({
   protocol: ConnectionProtocolSchema.optional(),
   identityId: z.string().max(128).nullable().optional(),
   proxyJump: z.string().max(260).optional(),
+  jumpHostIds: z.array(z.string().min(1).max(128)).max(8).optional(),
+  forwardAgent: z.boolean().optional(),
+  proxy: SshProxyConfigSchema.nullable().optional(),
   startupSnippet: z.string().max(2048).optional(),
   env: z.record(z.string().min(1).max(128), z.string().max(1024)).optional(),
   themeId: z.string().max(64).optional(),
@@ -91,6 +176,9 @@ export const ConnectionHostSchema = z.object({
   privateKeyPath: z.string().max(512).optional(),
   certificatePath: z.string().max(512).optional(),
   proxyJump: z.string().max(260).optional(),
+  jumpHostIds: z.array(z.string().min(1).max(128)).max(8).optional(),
+  forwardAgent: z.boolean().optional(),
+  proxy: SshProxyConfigSchema.nullable().optional(),
   startupSnippet: z.string().max(2048).optional(),
   env: z.record(z.string().min(1).max(128), z.string().max(1024)).optional(),
   themeId: z.string().max(64).optional(),
@@ -125,6 +213,10 @@ export interface EffectiveHostConfig {
   fido2VerifyRequired?: boolean;
   hasStoredSecret: boolean;
   proxyJump?: string;
+  jumpHostIds: string[];
+  forwardAgent: boolean;
+  proxy: SshProxyConfig | null;
+  proxyOwner?: { kind: 'group' | 'host'; id: string };
   startupSnippet?: string;
   env: Record<string, string>;
   themeId?: string;
@@ -207,6 +299,10 @@ export function resolveEffectiveHostConfig(
   let protocol: ConnectionProtocol = 'ssh';
   let identityId: string | null = null;
   let proxyJump: string | undefined;
+  let jumpHostIds: string[] = [];
+  let forwardAgent = false;
+  let proxy: SshProxyConfig | null = null;
+  let proxyOwner: { kind: 'group' | 'host'; id: string } | undefined;
   let startupSnippet: string | undefined;
   let env: Record<string, string> = {};
   let themeId: string | undefined;
@@ -218,6 +314,7 @@ export function resolveEffectiveHostConfig(
     tag: 'default',
     user: 'default',
     authType: 'default',
+    forwardAgent: 'default',
   };
 
   for (const grp of chainRootToLeaf) {
@@ -233,6 +330,24 @@ export function resolveEffectiveHostConfig(
     if (d.proxyJump !== undefined && d.proxyJump.trim().length > 0) {
       proxyJump = d.proxyJump;
       fieldSources.proxyJump = 'group';
+    }
+    if (d.jumpHostIds !== undefined && d.jumpHostIds.length > 0) {
+      jumpHostIds = [...d.jumpHostIds];
+      fieldSources.jumpHostIds = 'group';
+    }
+    if (d.forwardAgent !== undefined) {
+      forwardAgent = Boolean(d.forwardAgent);
+      fieldSources.forwardAgent = 'group';
+    }
+    if (d.proxy !== undefined && d.proxy !== null) {
+      if (d.proxy.type === 'none') {
+        proxy = null;
+        proxyOwner = undefined;
+      } else {
+        proxy = { ...d.proxy };
+        proxyOwner = { kind: 'group', id: grp.id };
+      }
+      fieldSources.proxy = 'group';
     }
     if (d.startupSnippet !== undefined && d.startupSnippet.trim().length > 0) {
       startupSnippet = d.startupSnippet;
@@ -264,6 +379,24 @@ export function resolveEffectiveHostConfig(
   if (host.proxyJump !== undefined && host.proxyJump.trim().length > 0) {
     proxyJump = host.proxyJump;
     fieldSources.proxyJump = 'host';
+  }
+  if (host.jumpHostIds !== undefined) {
+    jumpHostIds = [...host.jumpHostIds];
+    fieldSources.jumpHostIds = 'host';
+  }
+  if (host.forwardAgent !== undefined) {
+    forwardAgent = Boolean(host.forwardAgent);
+    fieldSources.forwardAgent = 'host';
+  }
+  if (host.proxy !== undefined) {
+    if (host.proxy === null || host.proxy.type === 'none') {
+      proxy = null;
+      proxyOwner = undefined;
+    } else {
+      proxy = { ...host.proxy };
+      proxyOwner = { kind: 'host', id: host.id };
+    }
+    fieldSources.proxy = 'host';
   }
   if (host.startupSnippet !== undefined && host.startupSnippet.trim().length > 0) {
     startupSnippet = host.startupSnippet;
@@ -357,6 +490,10 @@ export function resolveEffectiveHostConfig(
     fido2VerifyRequired,
     hasStoredSecret,
     proxyJump,
+    jumpHostIds,
+    forwardAgent,
+    proxy,
+    proxyOwner,
     startupSnippet,
     env,
     themeId,

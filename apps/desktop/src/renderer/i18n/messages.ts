@@ -819,6 +819,65 @@ export interface UiMessages {
     noBookmarksYet: string;
     linePrefix: string;
   };
+  portForwarding: {
+    tabTunnels: string;
+    title: string;
+    subtitle: string;
+    newTunnelBtn: string;
+    namePlaceholder: string;
+    selectHostPlaceholder: string;
+    modeLabel: string;
+    modes: {
+      local: string;
+      remote: string;
+      dynamic: string;
+    };
+    bindAddressLabel: string;
+    bindWarning: string;
+    localPortLabel: string;
+    remoteHostLabel: string;
+    remotePortLabel: string;
+    autoReconnectLabel: string;
+    saveTunnelBtn: string;
+    startBtn: string;
+    stopBtn: string;
+    deleteBtn: string;
+    noTunnelsYet: string;
+    statuses: {
+      stopped: string;
+      starting: string;
+      active: string;
+      reconnecting: string;
+      error: string;
+    };
+    errors: {
+      'port-in-use': string;
+      'auth-failed': string;
+      'connection-refused': string;
+      'network-dropped': string;
+      'host-key-failed': string;
+      'config-invalid': string;
+      'proxy-failed': string;
+      unknown: string;
+    };
+    jumpWizardLabel: string;
+    jumpAddPlaceholder: string;
+    jumpAddBtn: string;
+    jumpChainPrefix: string;
+    forwardAgentLabel: string;
+    forwardAgentWarning: string;
+    proxyLabel: string;
+    proxyTypes: {
+      none: string;
+      http: string;
+      socks5: string;
+    };
+    proxyHostPlaceholder: string;
+    proxyPortPlaceholder: string;
+    proxyUserPlaceholder: string;
+    proxyPassPlaceholder: string;
+    retryCounterLabel: string;
+  };
 }
 
 export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
@@ -1706,6 +1765,65 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       noBookmarksYet: 'No bookmarks yet.',
       linePrefix: 'Line',
     },
+    portForwarding: {
+      tabTunnels: 'Port Forwarding',
+      title: 'SSH Port Forwarding & Tunnels',
+      subtitle: 'Managed Local (-L), Remote (-R), and Dynamic SOCKS5 (-D) tunnels powered by native Windows OpenSSH.',
+      newTunnelBtn: 'New Tunnel',
+      namePlaceholder: 'Tunnel name (e.g. db-tunnel)',
+      selectHostPlaceholder: 'Select target host...',
+      modeLabel: 'Forwarding Mode',
+      modes: {
+        local: 'Local Forward (-L)',
+        remote: 'Remote Forward (-R)',
+        dynamic: 'Dynamic SOCKS5 (-D)',
+      },
+      bindAddressLabel: 'Bind Address',
+      bindWarning: 'Security warning: binding outside 127.0.0.1 exposes this tunnel port to your LAN or network.',
+      localPortLabel: 'Local Port',
+      remoteHostLabel: 'Target Host',
+      remotePortLabel: 'Target Port',
+      autoReconnectLabel: 'Bounded auto-reconnect on network drop (max 5 attempts)',
+      saveTunnelBtn: 'Save Tunnel',
+      startBtn: 'Start',
+      stopBtn: 'Stop',
+      deleteBtn: 'Delete',
+      noTunnelsYet: 'No port forwarding rules yet. Create a Local, Remote, or Dynamic SOCKS5 tunnel above.',
+      statuses: {
+        stopped: 'Stopped',
+        starting: 'Starting...',
+        active: 'Active',
+        reconnecting: 'Reconnecting',
+        error: 'Error',
+      },
+      errors: {
+        'port-in-use': 'Port is already in use (EADDRINUSE).',
+        'auth-failed': 'SSH authentication failed (auto-retry stopped).',
+        'connection-refused': 'Connection refused or host unreachable.',
+        'network-dropped': 'Network connection dropped unexpectedly.',
+        'host-key-failed': 'SSH host key verification failed (auto-retry stopped).',
+        'config-invalid': 'Invalid tunnel or jump host configuration.',
+        'proxy-failed': 'HTTP/SOCKS5 proxy handshake failed.',
+        unknown: 'SSH tunnel exited unexpectedly.',
+      },
+      jumpWizardLabel: 'Jump Host Chain (ProxyJump)',
+      jumpAddPlaceholder: 'Choose bastion host hop...',
+      jumpAddBtn: 'Add Hop',
+      jumpChainPrefix: 'Route',
+      forwardAgentLabel: 'Enable SSH Agent Forwarding (ForwardAgent)',
+      forwardAgentWarning: 'Security warning: a compromised remote server can misuse your local ssh-agent keys while connected.',
+      proxyLabel: 'Upstream Proxy (Loopback Bridge)',
+      proxyTypes: {
+        none: 'Direct connection (no proxy)',
+        http: 'HTTP CONNECT Proxy',
+        socks5: 'SOCKS5 Proxy',
+      },
+      proxyHostPlaceholder: 'Proxy hostname or IP',
+      proxyPortPlaceholder: 'Proxy port',
+      proxyUserPlaceholder: 'Proxy username (optional)',
+      proxyPassPlaceholder: 'Proxy password (write-only, safeStorage)',
+      retryCounterLabel: 'Retry {attempts}/{max}',
+    },
   },
   vi: {
     nav: {
@@ -2592,6 +2710,65 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       bookmarksHeading: 'Dấu trang',
       noBookmarksYet: 'Chưa có dấu trang nào.',
       linePrefix: 'Dòng',
+    },
+    portForwarding: {
+      tabTunnels: 'Chuyển tiếp cổng',
+      title: 'Chuyển tiếp cổng SSH & Đường hầm',
+      subtitle: 'Quản lý đường hầm cục bộ (-L), từ xa (-R) và SOCKS5 động (-D) chạy trên OpenSSH gốc của Windows.',
+      newTunnelBtn: 'Đường hầm mới',
+      namePlaceholder: 'Tên đường hầm (ví dụ: db-tunnel)',
+      selectHostPlaceholder: 'Chọn máy chủ đích...',
+      modeLabel: 'Chế độ chuyển tiếp',
+      modes: {
+        local: 'Chuyển tiếp cục bộ (-L)',
+        remote: 'Chuyển tiếp từ xa (-R)',
+        dynamic: 'SOCKS5 động (-D)',
+      },
+      bindAddressLabel: 'Địa chỉ lắng nghe',
+      bindWarning: 'Cảnh báo an ninh: lắng nghe ngoài 127.0.0.1 sẽ mở cổng đường hầm này ra mạng LAN hoặc bên ngoài.',
+      localPortLabel: 'Cổng cục bộ',
+      remoteHostLabel: 'Máy chủ đích',
+      remotePortLabel: 'Cổng đích',
+      autoReconnectLabel: 'Tự kết nối lại có giới hạn khi rớt mạng (tối đa 5 lần)',
+      saveTunnelBtn: 'Lưu đường hầm',
+      startBtn: 'Bật',
+      stopBtn: 'Dừng',
+      deleteBtn: 'Xóa',
+      noTunnelsYet: 'Chưa có quy tắc chuyển tiếp cổng nào. Hãy tạo đường hầm cục bộ, từ xa hoặc SOCKS5 động.',
+      statuses: {
+        stopped: 'Đã dừng',
+        starting: 'Đang khởi động...',
+        active: 'Đang hoạt động',
+        reconnecting: 'Đang nối lại',
+        error: 'Lỗi',
+      },
+      errors: {
+        'port-in-use': 'Cổng đã được sử dụng (EADDRINUSE).',
+        'auth-failed': 'Xác thực SSH thất bại (đã dừng thử lại).',
+        'connection-refused': 'Từ chối kết nối hoặc không chạm được máy chủ.',
+        'network-dropped': 'Kết nối mạng bị ngắt đột ngột.',
+        'host-key-failed': 'Xác minh khóa máy chủ SSH thất bại (đã dừng thử lại).',
+        'config-invalid': 'Cấu hình đường hầm hoặc Jump Host không hợp lệ.',
+        'proxy-failed': 'Bắt tay proxy HTTP/SOCKS5 thất bại.',
+        unknown: 'Đường hầm SSH đã thoát bất thường.',
+      },
+      jumpWizardLabel: 'Chuỗi máy chủ nhảy (ProxyJump)',
+      jumpAddPlaceholder: 'Chọn máy chủ trung gian...',
+      jumpAddBtn: 'Thêm chặng',
+      jumpChainPrefix: 'Lộ trình',
+      forwardAgentLabel: 'Bật chuyển tiếp SSH Agent (ForwardAgent)',
+      forwardAgentWarning: 'Cảnh báo bảo mật: máy chủ từ xa bị chiếm quyền có thể lạm dụng khóa trong ssh-agent cục bộ.',
+      proxyLabel: 'Proxy trung gian (Cầu nối loopback)',
+      proxyTypes: {
+        none: 'Kết nối trực tiếp (không dùng proxy)',
+        http: 'Proxy HTTP CONNECT',
+        socks5: 'Proxy SOCKS5',
+      },
+      proxyHostPlaceholder: 'Tên miền hoặc IP proxy',
+      proxyPortPlaceholder: 'Cổng proxy',
+      proxyUserPlaceholder: 'Tài khoản proxy (tùy chọn)',
+      proxyPassPlaceholder: 'Mật khẩu proxy (chỉ ghi, safeStorage)',
+      retryCounterLabel: 'Thử lại {attempts}/{max}',
     },
   },
 };

@@ -328,6 +328,12 @@ export interface TermiStoreState {
     identityFile?: string;
     certificateFile?: string;
     fido2KeyPath?: string;
+    proxyJump?: string;
+    forwardAgent?: boolean;
+    configFile?: string;
+    targetAlias?: string;
+    hostKeyAlias?: string;
+    sshRuntimeId?: string;
     connectionHostId?: string;
     sessionLoggingEnabled?: boolean;
     tag: SshEnvTag;
@@ -2960,6 +2966,12 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
       identityFile: hostProfile.identityFile,
       certificateFile: hostProfile.certificateFile,
       fido2KeyPath: hostProfile.fido2KeyPath,
+      proxyJump: hostProfile.proxyJump,
+      forwardAgent: hostProfile.forwardAgent,
+      configFile: hostProfile.configFile,
+      targetAlias: hostProfile.targetAlias,
+      hostKeyAlias: hostProfile.hostKeyAlias,
+      sshRuntimeId: hostProfile.sshRuntimeId,
       connectionHostId: hostProfile.connectionHostId,
       tag: hostProfile.tag,
       folder: hostProfile.folder,
@@ -3000,14 +3012,26 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
       return;
     }
     const eff = resolved.data;
+    const prepared = await window.termi.connections.prepareSshLaunch(hostId);
+    if (!prepared.ok) {
+      get().setStatusBanner(prepared.error);
+      return;
+    }
+    const rt = prepared.data;
     await get().launchSshHost({
       host: eff.name,
-      hostName: eff.hostName,
-      user: eff.user,
-      port: String(eff.port),
-      identityFile: eff.privateKeyPath,
-      certificateFile: eff.certificatePath,
-      fido2KeyPath: eff.authType === 'fido2-sk' ? eff.privateKeyPath : undefined,
+      hostName: rt.hostName,
+      user: rt.user,
+      port: String(rt.port),
+      identityFile: rt.identityFile,
+      certificateFile: rt.certificateFile,
+      fido2KeyPath: eff.authType === 'fido2-sk' ? rt.identityFile : undefined,
+      proxyJump: rt.proxyJump,
+      forwardAgent: rt.forwardAgent,
+      configFile: rt.configFile,
+      targetAlias: rt.targetAlias,
+      hostKeyAlias: rt.hostKeyAlias,
+      sshRuntimeId: rt.runtimeId,
       connectionHostId: eff.hostId,
       sessionLoggingEnabled: eff.sessionLoggingEnabled,
       tag: eff.tag,

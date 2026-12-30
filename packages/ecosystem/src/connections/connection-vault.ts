@@ -29,9 +29,11 @@ import {
   type Fido2Algorithm,
   type HostImportPreview,
   type ImportFormatKind,
+  type JumpHopSpec,
   type KeychainAuthType,
   type KeychainIdentity,
   type SshEnvTag,
+  type SshProxyConfig,
 } from '@termi/shared';
 import type { SecretProtectorAdapter } from '../ai/remote-ai-provider.js';
 
@@ -39,6 +41,7 @@ export interface IdentitySecretBundle {
   password?: string;
   passphrase?: string;
   privateKeyContent?: string;
+  proxyPassword?: string;
 }
 
 interface PersistedVaultMetadata {
@@ -79,6 +82,8 @@ export interface UpsertGroupInput {
   parentId?: string | null;
   description?: string;
   defaults?: ConnectionGroupDefaults;
+  proxyPassword?: string;
+  clearProxyPassword?: boolean;
 }
 
 export interface UpsertIdentityInput {
@@ -110,6 +115,11 @@ export interface UpsertHostInput {
   privateKeyPath?: string;
   certificatePath?: string;
   proxyJump?: string;
+  jumpHostIds?: string[];
+  forwardAgent?: boolean;
+  proxy?: SshProxyConfig | null;
+  proxyPassword?: string;
+  clearProxyPassword?: boolean;
   startupSnippet?: string;
   env?: Record<string, string>;
   themeId?: string;
@@ -342,6 +352,131 @@ export class ConnectionVaultService {
     return { groupId: parentId, createdCount };
   }
 
+  /**
+   * Main-process internal helper — NEVER expose directly to renderer IPC.
+   */
+  public getProxyPassword(ownerKind: 'group' | 'host', ownerId: string): VaultResult<string | undefined> {
+    const key = `proxy:${ownerKind}:${ownerId}`;
+    const mapRes = this.loadSecretsMap();
+    if (!mapRes.ok) return mapRes;
+    return { ok: true, data: mapRes.data[key]?.proxyPassword };
+  }
+
+  private saveProxySecret(
+    ownerKind: 'group' | 'host',
+    ownerId: string,
+    proxyPassword: string | undefined,
+    clearProxyPassword: boolean | undefined
+  ): VaultResult<boolean | undefined> {
+    const key = `proxy:${ownerKind}:${ownerId}`;
+    const hasIncoming = proxyPassword !== undefined && proxyPassword.length > 0;
+    if (hasIncoming && !this.secretProtector.isAvailable()) {
+      return {
+        ok: false,
+        code: 'SAFE_STORAGE_UNAVAILABLE',
+        error:
+          'OS credential encryption (safeStorage) is unavailable; refusing to store proxy password in plaintext.',
+      };
+    }
+    if (clearProxyPassword) {
+      if (this.secretsPath && fs.existsSync(this.secretsPath)) {
+        const loaded = this.loadSecretsMap();
+        if (!loaded.ok) return loaded;
+        delete loaded.data[key];
+        const saved = this.saveSecretsMap(loaded.data);
+        if (!saved.ok) return saved;
+      }
+      return { ok: true, data: false };
+    }
+    if (hasIncoming) {
+      const loaded = this.loadSecretsMap();
+      if (!loaded.ok) return loaded;
+      loaded.data[key] = { proxyPassword };
+      const saved = this.saveSecretsMap(loaded.data);
+      if (!saved.ok) return saved;
+      return { ok: true, data: true };
+    }
+    return { ok: true, data: undefined };
+  }
+
+  /**
+   * Resolves a host's effective config together with its ordered multi-hop Jump Host chain
+   * and (Main-process only) decrypted proxy password if configured.
+   */
+  public resolveJumpChainForHost(
+    hostId: string,
+    opts?: { maxDepth?: number }
+  ): VaultResult<{
+    target: JumpHopSpec;
+    hops: JumpHopSpec[];
+    effective: EffectiveHostConfig;
+    proxyPassword?: string;
+  }> {
+    const effRes = this.resolveHost(hostId);
+    if (!effRes.ok) return effRes;
+    const eff = effRes.data;
+
+    const toHopSpec = (e: EffectiveHostConfig): JumpHopSpec => ({
+      hostId: e.hostId,
+      alias: e.name,
+      hostName: e.hostName,
+      port: e.port,
+      user: e.user,
+      identityFile: e.privateKeyPath,
+      certificateFile: e.certificatePath,
+    });
+
+    const maxDepth = Math.min(8, Math.max(1, opts?.maxDepth ?? 6));
+    const visited = new Set<string>([hostId]);
+    const hops: JumpHopSpec[] = [];
+
+    const expandHopChain = (jumpIds: string[], depth: number): VaultResult<void> => {
+      if (depth > maxDepth) {
+        return { ok: false, code: 'GROUP_CYCLE_DETECTED', error: 'Jump host chain exceeded max depth.' };
+      }
+      for (const jid of jumpIds) {
+        if (visited.has(jid)) {
+          return {
+            ok: false,
+            code: 'GROUP_CYCLE_DETECTED',
+            error: `Circular jump host reference detected involving "${jid}".`,
+          };
+        }
+        const hopRes = this.resolveHost(jid);
+        if (!hopRes.ok) {
+          return { ok: false, code: 'NOT_FOUND', error: `Jump host "${jid}" not found in vault.` };
+        }
+        visited.add(jid);
+        // If a bastion hop itself depends on upstream jump hosts, expand them first
+        if (hopRes.data.jumpHostIds.length > 0) {
+          const nested = expandHopChain(hopRes.data.jumpHostIds, depth + 1);
+          if (!nested.ok) return nested;
+        }
+        hops.push(toHopSpec(hopRes.data));
+      }
+      return { ok: true, data: undefined };
+    };
+
+    const expanded = expandHopChain(eff.jumpHostIds, 0);
+    if (!expanded.ok) return expanded;
+
+    let proxyPassword: string | undefined;
+    if (eff.proxy && eff.proxy.type !== 'none' && eff.proxyOwner) {
+      const pwRes = this.getProxyPassword(eff.proxyOwner.kind, eff.proxyOwner.id);
+      if (pwRes.ok) proxyPassword = pwRes.data;
+    }
+
+    return {
+      ok: true,
+      data: {
+        target: toHopSpec(eff),
+        hops,
+        effective: eff,
+        proxyPassword,
+      },
+    };
+  }
+
   public upsertGroup(input: UpsertGroupInput): VaultResult<ConnectionGroup> {
     const name = input.name.trim();
     if (!name) return { ok: false, code: 'INVALID_INPUT', error: 'Group name is required.' };
@@ -360,14 +495,31 @@ export class ConnectionVaultService {
       };
     }
 
+    const secretRes = this.saveProxySecret('group', targetId, input.proxyPassword, input.clearProxyPassword);
+    if (!secretRes.ok) return secretRes;
+
     const now = new Date().toISOString();
     const existingIdx = this.state.groups.findIndex((g) => g.id === targetId);
+    const prevDefaults = existingIdx >= 0 ? this.state.groups[existingIdx].defaults : {};
+    const nextDefaults: ConnectionGroupDefaults = input.defaults
+      ? { ...input.defaults }
+      : { ...prevDefaults };
+    if (nextDefaults.proxy) {
+      nextDefaults.proxy = {
+        ...nextDefaults.proxy,
+        hasPasswordSecret:
+          secretRes.data !== undefined
+            ? secretRes.data
+            : prevDefaults.proxy?.hasPasswordSecret ?? nextDefaults.proxy.hasPasswordSecret,
+      };
+    }
+
     const record: ConnectionGroup = {
       id: targetId,
       name: name.slice(0, 80),
       parentId,
       description: input.description?.trim().slice(0, 240) || undefined,
-      defaults: input.defaults ? { ...input.defaults } : existingIdx >= 0 ? { ...this.state.groups[existingIdx].defaults } : {},
+      defaults: nextDefaults,
       createdAt: existingIdx >= 0 ? this.state.groups[existingIdx].createdAt : now,
       updatedAt: now,
     };
@@ -567,6 +719,23 @@ export class ConnectionVaultService {
     const targetId = input.id?.trim() || `hst-${crypto.randomUUID().slice(0, 12)}`;
     const existingIdx = this.state.hosts.findIndex((h) => h.id === targetId);
     const existing = existingIdx >= 0 ? this.state.hosts[existingIdx] : undefined;
+
+    const secretRes = this.saveProxySecret('host', targetId, input.proxyPassword, input.clearProxyPassword);
+    if (!secretRes.ok) return secretRes;
+
+    const nextProxy: SshProxyConfig | null | undefined =
+      input.proxy === undefined
+        ? existing?.proxy
+        : input.proxy === null
+          ? null
+          : {
+              ...input.proxy,
+              hasPasswordSecret:
+                secretRes.data !== undefined
+                  ? secretRes.data
+                  : existing?.proxy?.hasPasswordSecret ?? input.proxy.hasPasswordSecret,
+            };
+
     const now = new Date().toISOString();
 
     const record: ConnectionHost = {
@@ -581,6 +750,9 @@ export class ConnectionVaultService {
       privateKeyPath: input.privateKeyPath?.trim() || undefined,
       certificatePath: input.certificatePath?.trim() || undefined,
       proxyJump: input.proxyJump?.trim() || undefined,
+      jumpHostIds: input.jumpHostIds ?? existing?.jumpHostIds,
+      forwardAgent: input.forwardAgent ?? existing?.forwardAgent,
+      proxy: nextProxy,
       startupSnippet: input.startupSnippet?.trim() || undefined,
       env: input.env,
       themeId: input.themeId?.trim() || undefined,

@@ -12,6 +12,8 @@ import {
   ConnImportApplySchema,
   ConnImportPreviewSchema,
   ConnInspectCertSchema,
+  ConnPrepareSshLaunchSchema,
+  ConnReleaseSshRuntimeSchema,
   ConnResolveHostSchema,
   ConnUpsertGroupSchema,
   ConnUpsertHostSchema,
@@ -24,6 +26,10 @@ import {
   LogSearchSchema,
   LogSetSessionLoggingSchema,
   LogUpdateConfigSchema,
+  PfDeleteRuleSchema,
+  PfStartRuleSchema,
+  PfStopRuleSchema,
+  PfUpsertRuleSchema,
 } from '@termi/shared';
 import {
   createFido2KeygenApproval,
@@ -73,6 +79,7 @@ export function registerConnectionsIpcHandlers(deps: {
   };
 
   const conn = deps.ecosystem.connections;
+  const pf = deps.ecosystem.portForwards;
   const logs = deps.ecosystem.sessionLogs;
   const policy = deps.ecosystem.policy;
 
@@ -228,5 +235,46 @@ export function registerConnectionsIpcHandlers(deps: {
   handle(IPC_CHANNELS.LOG_ENFORCE_RETENTION, () => {
     const res = logs.enforceRetention();
     return { ...res, state: logs.getState() };
+  });
+
+  // --- Interactive SSH Launch Runtime (Jump Host -F & Proxy Bridge) ---
+  handle(IPC_CHANNELS.CONN_PREPARE_SSH_LAUNCH, async (_e, rawArg) => {
+    const req = ConnPrepareSshLaunchSchema.parse(rawArg);
+    return pf.prepareInteractiveSshLaunch(req.hostId);
+  });
+
+  handle(IPC_CHANNELS.CONN_RELEASE_SSH_RUNTIME, async (_e, rawArg) => {
+    const req = ConnReleaseSshRuntimeSchema.parse(rawArg);
+    await pf.releaseInteractiveSshRuntime(req.runtimeId);
+    return { ok: true };
+  });
+
+  // --- Port Forwarding Manager (-L / -R / -D) ---
+  handle(IPC_CHANNELS.PF_GET_STATE, () => pf.getState());
+
+  handle(IPC_CHANNELS.PF_UPSERT_RULE, (_e, rawArg) => {
+    const req = PfUpsertRuleSchema.parse(rawArg);
+    const res = pf.upsertRule(req);
+    return { ...res, state: pf.getState() };
+  });
+
+  handle(IPC_CHANNELS.PF_DELETE_RULE, async (_e, rawArg) => {
+    const req = PfDeleteRuleSchema.parse(rawArg);
+    const res = await pf.deleteRule(req.ruleId);
+    return { ...res, state: pf.getState() };
+  });
+
+  handle(IPC_CHANNELS.PF_START, async (_e, rawArg) => {
+    const req = PfStartRuleSchema.parse(rawArg);
+    const res = await pf.startTunnel(req.ruleId, {
+      linkedSessionId: req.linkedSessionId,
+    });
+    return { ...res, snapshot: pf.getState() };
+  });
+
+  handle(IPC_CHANNELS.PF_STOP, async (_e, rawArg) => {
+    const req = PfStopRuleSchema.parse(rawArg);
+    await pf.stopTunnel(req.ruleId);
+    return { ok: true, state: pf.getState() };
   });
 }

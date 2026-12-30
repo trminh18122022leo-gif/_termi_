@@ -16,6 +16,9 @@ import {
   type McpAgentRole,
   type PartialUserSettings,
   type PersistedWorkspaceLayout,
+  type PortForwardMode,
+  type PortForwardRule,
+  type PortForwardRuntimeState,
   type ProjectWorkspacePreset,
   type PtyHostStatus,
   type QuitPolicyChoice,
@@ -25,6 +28,7 @@ import {
   type ShellProfile,
   type SshCertificateInfo,
   type SshEnvTag,
+  type SshProxyConfig,
   type SshSessionContext,
   type TermiCliAction,
   type TerminalProgressState,
@@ -66,6 +70,8 @@ import type {
   PackageManagerStatus,
   ParameterizedSnippet,
   PathDiagnosticEntry,
+  PortForwardStateSnapshot,
+  PreparedSshLaunch,
   ProjectDnaReport,
   PromptTemplate,
   RemoteAiProviderConfig,
@@ -763,6 +769,8 @@ export interface TermiPreloadApi {
       parentId?: string | null;
       description?: string;
       defaults?: ConnectionGroupDefaults;
+      proxyPassword?: string;
+      clearProxyPassword?: boolean;
     }): Promise<
       ({ ok: true; data: ConnectionGroup } | { ok: false; code: VaultErrorCode; error: string }) & {
         state: ConnectionVaultState;
@@ -815,6 +823,11 @@ export interface TermiPreloadApi {
       privateKeyPath?: string;
       certificatePath?: string;
       proxyJump?: string;
+      jumpHostIds?: string[];
+      forwardAgent?: boolean;
+      proxy?: SshProxyConfig | null;
+      proxyPassword?: string;
+      clearProxyPassword?: boolean;
       startupSnippet?: string;
       env?: Record<string, string>;
       themeId?: string;
@@ -891,6 +904,28 @@ export interface TermiPreloadApi {
       verifyRequired?: boolean;
       approvalToken: string;
     }): Promise<{ ok: true; outputPath: string; message: string } | { ok: false; error: string }>;
+    prepareSshLaunch(hostId: string): Promise<{ ok: true; data: PreparedSshLaunch } | { ok: false; error: string }>;
+    releaseSshRuntime(runtimeId: string): Promise<{ ok: boolean }>;
+  };
+  portForwards: {
+    getState(): Promise<PortForwardStateSnapshot>;
+    upsertRule(req: {
+      id?: string;
+      name: string;
+      hostId: string;
+      mode: PortForwardMode;
+      bindAddress?: string;
+      localPort: number;
+      remoteHost?: string;
+      remotePort?: number;
+      autoReconnect?: boolean;
+      maxReconnectAttempts?: number;
+      linkedSessionId?: string | null;
+    }): Promise<({ ok: true; data: PortForwardRule } | { ok: false; error: string }) & { state: PortForwardStateSnapshot }>;
+    deleteRule(ruleId: string): Promise<{ ok: boolean; error?: string; state: PortForwardStateSnapshot }>;
+    start(req: { ruleId: string; linkedSessionId?: string }): Promise<{ ok: boolean; state: PortForwardRuntimeState; snapshot: PortForwardStateSnapshot }>;
+    stop(ruleId: string): Promise<{ ok: boolean; state: PortForwardStateSnapshot }>;
+    onStateChanged(cb: (snapshot: PortForwardStateSnapshot) => void): () => void;
   };
   sessionLogs: {
     getState(): Promise<SessionLogStateSnapshot>;
@@ -1202,6 +1237,16 @@ const api: TermiPreloadApi = {
     inspectCert: (certPath) => ipcRenderer.invoke(IPC_CHANNELS.CONN_INSPECT_CERT, { certPath }),
     fido2KeygenPreview: (req) => ipcRenderer.invoke(IPC_CHANNELS.CONN_FIDO2_KEYGEN_PREVIEW, req),
     fido2KeygenExecute: (req) => ipcRenderer.invoke(IPC_CHANNELS.CONN_FIDO2_KEYGEN_EXECUTE, req),
+    prepareSshLaunch: (hostId) => ipcRenderer.invoke(IPC_CHANNELS.CONN_PREPARE_SSH_LAUNCH, { hostId }),
+    releaseSshRuntime: (runtimeId) => ipcRenderer.invoke(IPC_CHANNELS.CONN_RELEASE_SSH_RUNTIME, { runtimeId }),
+  },
+  portForwards: {
+    getState: () => ipcRenderer.invoke(IPC_CHANNELS.PF_GET_STATE),
+    upsertRule: (req) => ipcRenderer.invoke(IPC_CHANNELS.PF_UPSERT_RULE, req),
+    deleteRule: (ruleId) => ipcRenderer.invoke(IPC_CHANNELS.PF_DELETE_RULE, { ruleId }),
+    start: (req) => ipcRenderer.invoke(IPC_CHANNELS.PF_START, req),
+    stop: (ruleId) => ipcRenderer.invoke(IPC_CHANNELS.PF_STOP, { ruleId }),
+    onStateChanged: (cb) => subscribe(IPC_CHANNELS.EVT_PF_STATE, cb),
   },
   sessionLogs: {
     getState: () => ipcRenderer.invoke(IPC_CHANNELS.LOG_GET_STATE),

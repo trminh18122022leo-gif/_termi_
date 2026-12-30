@@ -7,6 +7,7 @@ export default defineConfig({
     globals: false,
     testTimeout: 120000,
     hookTimeout: 120000,
+    fileParallelism: false,
     sequence: {
       concurrent: false,
     },

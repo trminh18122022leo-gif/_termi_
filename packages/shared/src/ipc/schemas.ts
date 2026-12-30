@@ -719,6 +719,13 @@ export const IPC_CHANNELS = {
   CONN_INSPECT_CERT: 'termi:conn:inspectCert',
   CONN_FIDO2_KEYGEN_PREVIEW: 'termi:conn:fido2KeygenPreview',
   CONN_FIDO2_KEYGEN_EXECUTE: 'termi:conn:fido2KeygenExecute',
+  CONN_PREPARE_SSH_LAUNCH: 'termi:conn:prepareSshLaunch',
+  CONN_RELEASE_SSH_RUNTIME: 'termi:conn:releaseSshRuntime',
+  PF_GET_STATE: 'termi:pf:getState',
+  PF_UPSERT_RULE: 'termi:pf:upsertRule',
+  PF_DELETE_RULE: 'termi:pf:deleteRule',
+  PF_START: 'termi:pf:start',
+  PF_STOP: 'termi:pf:stop',
   LOG_GET_STATE: 'termi:log:getState',
   LOG_UPDATE_CONFIG: 'termi:log:updateConfig',
   LOG_SET_SESSION_LOGGING: 'termi:log:setSessionLogging',
@@ -773,11 +780,20 @@ export const IPC_CHANNELS = {
   EVT_QUIT_PROMPT: 'termi:evt:app:quitPrompt',
   EVT_PTY_HOST_STATE: 'termi:evt:pty:hostState',
   EVT_MCP_GATEWAY_STATE: 'termi:evt:mcpGateway:state',
+  EVT_PF_STATE: 'termi:evt:pf:state',
 } as const;
 
 export const ImportedThemeOutputSchema = TermiThemeSchema;
 
 // --- Connections Vault, Keychain Identities, FIDO2/Cert & Session Logs IPC schemas ---
+export const ConnProxyInputSchema = z.object({
+  type: z.enum(['none', 'http', 'socks5']),
+  host: z.string().max(260).default(''),
+  port: z.number().int().min(1).max(65535).default(1080),
+  username: z.string().max(128).optional(),
+  hasPasswordSecret: z.boolean().optional(),
+});
+
 export const ConnUpsertGroupSchema = z.object({
   id: z.string().min(1).max(128).optional(),
   name: z.string().min(1).max(80),
@@ -788,12 +804,17 @@ export const ConnUpsertGroupSchema = z.object({
       protocol: z.enum(['ssh', 'local', 'sftp', 'wsl']).optional(),
       identityId: z.string().max(128).nullable().optional(),
       proxyJump: z.string().max(260).optional(),
+      jumpHostIds: z.array(z.string().min(1).max(128)).max(8).optional(),
+      forwardAgent: z.boolean().optional(),
+      proxy: ConnProxyInputSchema.nullable().optional(),
       startupSnippet: z.string().max(2048).optional(),
       env: z.record(z.string().min(1).max(128), z.string().max(1024)).optional(),
       themeId: z.string().max(64).optional(),
       tag: z.enum(['prod', 'staging', 'dev', 'default']).optional(),
     })
     .optional(),
+  proxyPassword: z.string().max(1024).optional(),
+  clearProxyPassword: z.boolean().optional(),
 });
 
 export const ConnDeleteGroupSchema = z.object({
@@ -835,6 +856,11 @@ export const ConnUpsertHostSchema = z.object({
   privateKeyPath: z.string().max(512).optional(),
   certificatePath: z.string().max(512).optional(),
   proxyJump: z.string().max(260).optional(),
+  jumpHostIds: z.array(z.string().min(1).max(128)).max(8).optional(),
+  forwardAgent: z.boolean().optional(),
+  proxy: ConnProxyInputSchema.nullable().optional(),
+  proxyPassword: z.string().max(1024).optional(),
+  clearProxyPassword: z.boolean().optional(),
   startupSnippet: z.string().max(2048).optional(),
   env: z.record(z.string().min(1).max(128), z.string().max(1024)).optional(),
   themeId: z.string().max(64).optional(),
@@ -927,4 +953,40 @@ export const LogRemoveBookmarkSchema = z.object({
 
 export const LogClearSchema = z.object({
   hostId: z.string().max(128).optional(),
+});
+
+// --- Port Forwarding & Interactive SSH Runtime IPC schemas ---
+export const ConnPrepareSshLaunchSchema = z.object({
+  hostId: z.string().min(1).max(128),
+});
+
+export const ConnReleaseSshRuntimeSchema = z.object({
+  runtimeId: z.string().min(1).max(128),
+});
+
+export const PfUpsertRuleSchema = z.object({
+  id: z.string().min(1).max(128).optional(),
+  name: z.string().min(1).max(80),
+  hostId: z.string().min(1).max(128),
+  mode: z.enum(['local', 'remote', 'dynamic']),
+  bindAddress: z.string().min(1).max(128).default('127.0.0.1'),
+  localPort: z.number().int().min(1).max(65535),
+  remoteHost: z.string().max(260).optional(),
+  remotePort: z.number().int().min(1).max(65535).optional(),
+  autoReconnect: z.boolean().default(true),
+  maxReconnectAttempts: z.number().int().min(1).max(10).default(5),
+  linkedSessionId: z.string().max(128).nullable().optional(),
+});
+
+export const PfDeleteRuleSchema = z.object({
+  ruleId: z.string().min(1).max(128),
+});
+
+export const PfStartRuleSchema = z.object({
+  ruleId: z.string().min(1).max(128),
+  linkedSessionId: z.string().max(128).optional(),
+});
+
+export const PfStopRuleSchema = z.object({
+  ruleId: z.string().min(1).max(128),
 });

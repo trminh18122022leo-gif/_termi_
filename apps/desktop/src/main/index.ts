@@ -179,6 +179,7 @@ async function bootstrap(): Promise<void> {
     },
     onExit: (evt: Parameters<ConstructorParameters<typeof PtyService>[2]['onExit']>[0]) => {
       ecosystem?.sessionLogs.stopSessionLog(evt.sessionId);
+      void ecosystem?.portForwards.stopTunnelsForSession(evt.sessionId);
       intellisense?.engine.cancelSession(evt.sessionId);
       windowManager?.sendToSessionOwner(evt.sessionId, IPC_CHANNELS.EVT_PTY_EXIT, evt);
       windowManager?.removeSessionOwner(evt.sessionId);
@@ -535,6 +536,9 @@ async function bootstrap(): Promise<void> {
   });
 
   ecosystem.sessionLogs.enforceRetention();
+  ecosystem.portForwards.setOnStateChanged((snapshot) => {
+    windowManager?.broadcast(IPC_CHANNELS.EVT_PF_STATE, snapshot);
+  });
 
   registerEcosystemIpcHandlers({
     isManagedWebContents: (wc) => Boolean(windowManager?.isManagedWebContents(wc)),
@@ -626,6 +630,17 @@ async function performOrderedShutdown(keepSessionsInBackground?: boolean): Promi
     keepSessionsInBackground ?? windowManager?.shouldKeepSessionsInBackgroundOnQuit() ?? false;
   windowManager?.markQuitting();
   windowManager?.disposeAll();
+
+  if (ecosystem?.portForwards) {
+    try {
+      await Promise.race([
+        ecosystem.portForwards.disposeAll(),
+        new Promise<void>((r) => setTimeout(r, 3000)),
+      ]);
+    } catch {
+      // Ignore shutdown error
+    }
+  }
 
   if (mcpGateway) {
     try {

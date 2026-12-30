@@ -131,7 +131,7 @@ test.describe('Termi Wave 1 (v0.2.0) — VT/Graphics, CWE-150 Shield & Global Se
 
     // Command Palette fuzzy search + live theme preview restored on Esc
     const initialAppearance = await page.evaluate(() => document.documentElement.dataset.appearance);
-    await page.keyboard.press('Control+k');
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k');
     await page.waitForSelector('[data-testid="command-palette"]');
     await page.fill('[data-testid="command-palette"] input', 'prcln');
     const lightItem = page.locator('[data-testid="command-palette"] [role="option"]').first();

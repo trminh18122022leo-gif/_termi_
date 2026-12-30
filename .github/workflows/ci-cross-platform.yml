@@ -191,7 +191,7 @@ jobs:
             if (backend === 'basic_text' || backend === 'unknown') {
               console.log('PASS: Electron reported insecure fallback backend (' + backend + '); Termi evaluator rejects this fail-closed.');
             }
-            app.quit();
+            app.exit(0);
           });
           EOF
           env -u DBUS_SESSION_BUS_ADDRESS -u GNOME_KEYRING_CONTROL xvfb-run -a "$ELECTRON_EXE" --no-sandbox "$PROBE_FILE"

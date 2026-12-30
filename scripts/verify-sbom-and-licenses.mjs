@@ -64,6 +64,17 @@ function indexByKey(sbom) {
   return map;
 }
 
+const PLATFORM_OPTIONAL_PKG_RE = /^(?:@esbuild\/|@rollup\/rollup-|fsevents$)/;
+
+function isAllowedPlatformOptionalScopeSwap(name, base, curr) {
+  if (!PLATFORM_OPTIONAL_PKG_RE.test(name)) return false;
+  if (base.license !== curr.license) return false;
+  return (
+    (base.scope === 'optional' && curr.scope === 'excluded') ||
+    (base.scope === 'excluded' && curr.scope === 'optional')
+  );
+}
+
 export function diffSboms(baselineSbom, currentSbom, allowDiff = {}) {
   const allowedKeys = new Set([
     ...(allowDiff.allowAdded ?? []),
@@ -86,6 +97,9 @@ export function diffSboms(baselineSbom, currentSbom, allowDiff = {}) {
     }
     const base = baseMap.get(key);
     if (base.scope !== curr.scope || base.license !== curr.license) {
+      if (isAllowedPlatformOptionalScopeSwap(curr.name, base, curr)) {
+        continue;
+      }
       if (!allowedKeys.has(key) && !allowedKeys.has(`${curr.name}@${curr.version}`)) {
         changed.push(
           `${curr.name}@${curr.version}: scope ${base.scope}->${curr.scope}, license ${base.license}->${curr.license}`

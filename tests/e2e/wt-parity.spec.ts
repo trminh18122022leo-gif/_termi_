@@ -66,23 +66,25 @@ test.describe('Termi Windows Terminal Parity (M1–M6) Live Electron E2E', () =>
     await page.waitForTimeout(700);
     await expect(page.locator('[data-testid^="terminal-pane-"]')).toHaveCount(2);
 
-    await page.keyboard.press('Control+Shift+Enter');
+    const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+
+    await page.keyboard.press(`${mod}+Shift+Enter`);
     await page.waitForSelector('[data-testid="badge-zoomed-pane"]');
     await expect(page.locator('[data-testid^="terminal-pane-"]')).toHaveCount(1);
 
     // Unzoom -> both live panes still intact
-    await page.keyboard.press('Control+Shift+Enter');
+    await page.keyboard.press(`${mod}+Shift+Enter`);
     await expect(page.locator('[data-testid^="terminal-pane-"]')).toHaveCount(2);
 
     // 3. Toggle Read-Only mode & Broadcast Input banner
-    await page.keyboard.press('Control+Shift+R');
+    await page.keyboard.press(`${mod}+Shift+R`);
     await expect(page.locator('[data-testid="badge-readonly-pane"]')).toBeVisible();
-    await page.keyboard.press('Control+Shift+R');
+    await page.keyboard.press(`${mod}+Shift+R`);
     await expect(page.locator('[data-testid="badge-readonly-pane"]')).toHaveCount(0);
 
-    await page.keyboard.press('Control+Shift+B');
+    await page.keyboard.press(`${mod}+Shift+B`);
     await expect(page.locator('[data-testid="broadcast-warning-banner"]')).toBeVisible();
-    await page.keyboard.press('Control+Shift+B');
+    await page.keyboard.press(`${mod}+Shift+B`);
     await expect(page.locator('[data-testid="broadcast-warning-banner"]')).toHaveCount(0);
   });
 
@@ -94,8 +96,10 @@ test.describe('Termi Windows Terminal Parity (M1–M6) Live Electron E2E', () =>
     await page.keyboard.press('Enter');
     await page.waitForTimeout(900);
 
-    // Toggle Mark Mode via Ctrl+Shift+M, move cursor, extend selection, exit cleanly via Esc
-    await page.keyboard.press('Control+Shift+M');
+    const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+
+    // Toggle Mark Mode via Ctrl+Shift+M / Cmd+Shift+M, move cursor, extend selection, exit cleanly via Esc
+    await page.keyboard.press(`${mod}+Shift+M`);
     await expect(page.locator('[data-testid="mark-mode-indicator"]')).toBeVisible();
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('Shift+ArrowRight');
@@ -107,7 +111,7 @@ test.describe('Termi Windows Terminal Parity (M1–M6) Live Electron E2E', () =>
     await page.evaluate(async () => {
       await window.termi.app.writeClipboard('echo line1\necho line2', { source: 'user' });
     });
-    await page.keyboard.press('Control+Shift+V');
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+v' : 'Control+Shift+V');
     await expect(page.locator('[data-testid="multiline-paste-modal"]')).toBeVisible();
     await page.click('[data-testid="btn-multiline-paste-cancel"]');
     await expect(page.locator('[data-testid="multiline-paste-modal"]')).toHaveCount(0);

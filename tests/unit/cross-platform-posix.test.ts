@@ -31,6 +31,7 @@ import {
   scanEntriesForWindowsBinaries,
   verifyPackagedAsar,
 } from '../../scripts/verify-packaged-asar.mjs';
+import { diffSboms } from '../../scripts/verify-sbom-and-licenses.mjs';
 
 const rootDir = path.resolve(import.meta.dirname, '..', '..');
 
@@ -310,5 +311,57 @@ describe('Prompt 21 — Cross-Platform POSIX Support, Fail-Closed Keychain & Pac
       expect(signDoc).toContain(secretName);
     }
     expect(signDoc).toContain('PENDING_CI_RUNNER');
+  });
+
+  it('allows only platform-optional optional<->excluded scope swaps with unchanged license in SBOM diff', () => {
+    const base = {
+      components: [
+        { name: '@esbuild/linux-x64', version: '0.25.4', purl: 'pkg:npm/%40esbuild/linux-x64@0.25.4', scope: 'excluded', licenses: [{ license: { id: 'MIT' } }] },
+        { name: '@esbuild/darwin-arm64', version: '0.25.4', purl: 'pkg:npm/%40esbuild/darwin-arm64@0.25.4', scope: 'excluded', licenses: [{ license: { id: 'MIT' } }] },
+        { name: '@rollup/rollup-win32-x64-msvc', version: '4.71.1', purl: 'pkg:npm/%40rollup/rollup-win32-x64-msvc@4.71.1', scope: 'optional', licenses: [{ license: { id: 'MIT' } }] },
+        { name: 'fsevents', version: '2.3.3', purl: 'pkg:npm/fsevents@2.3.3', scope: 'excluded', licenses: [{ license: { id: 'MIT' } }] },
+        { name: 'zod', version: '4.6.7', purl: 'pkg:npm/zod@4.6.7', scope: 'required', licenses: [{ license: { id: 'MIT' } }] },
+      ],
+    };
+
+    const crossHostSwap = {
+      components: [
+        { ...base.components[0], scope: 'optional' },
+        { ...base.components[1], scope: 'optional' },
+        { ...base.components[2], scope: 'excluded' },
+        { ...base.components[3], scope: 'optional' },
+        base.components[4],
+      ],
+    };
+    const okDiff = diffSboms(base, crossHostSwap);
+    expect(okDiff.ok).toBe(true);
+    expect(okDiff.changed).toEqual([]);
+
+    // Non-platform package scope swap MUST fail closed
+    const badPkgSwap = {
+      components: [
+        ...base.components.slice(0, 4),
+        { ...base.components[4], scope: 'optional' },
+      ],
+    };
+    expect(diffSboms(base, badPkgSwap).ok).toBe(false);
+
+    // License change on platform-optional package MUST fail closed
+    const badLicense = {
+      components: [
+        { ...base.components[0], scope: 'optional', licenses: [{ license: { id: 'GPL-3.0-only' } }] },
+        ...base.components.slice(1),
+      ],
+    };
+    expect(diffSboms(base, badLicense).ok).toBe(false);
+
+    // Required <-> excluded on platform-optional package MUST fail closed
+    const badRequired = {
+      components: [
+        { ...base.components[0], scope: 'required' },
+        ...base.components.slice(1),
+      ],
+    };
+    expect(diffSboms(base, badRequired).ok).toBe(false);
   });
 });

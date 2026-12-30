@@ -113,7 +113,7 @@ export function syncAllConptyInDir(sourceDir, searchRoot, options = {}) {
 }
 
 export function syncConptyToNodePty(customRepoRoot = repoRoot, options = {}) {
-  if (process.platform !== 'win32') {
+  if (process.platform !== 'win32' && !options.nodePtyRoot) {
     return { ok: true, skipped: true, reason: 'non-win32' };
   }
   const sourceDir = path.join(customRepoRoot, 'resources', 'conpty');
@@ -130,7 +130,9 @@ export function syncConptyToNodePty(customRepoRoot = repoRoot, options = {}) {
     nodePtyRoot = path.dirname(path.dirname(nodePtyEntry));
   }
 
-  const archDir = process.arch === 'arm64' ? 'win32-arm64' : 'win32-x64';
+  const archDir =
+    options.archDir ??
+    (process.platform === 'win32' && process.arch === 'arm64' ? 'win32-arm64' : 'win32-x64');
   const ensureDirs = [];
   const prebuildDir = path.join(nodePtyRoot, 'prebuilds', archDir);
   if (fs.existsSync(prebuildDir)) {

@@ -176,7 +176,11 @@ test.describe('Termi v0.6.0 P18 — Real Kitty Graphics Protocol, Security Guard
       timeout: 5_000,
     });
     // Confirm terminal accepts subsequent real shell command cleanly
-    await writeToSession(page, firstSessionId, 'Write-Output "TERM_OK_987"\r');
+    await writeToSession(
+      page,
+      firstSessionId,
+      process.platform === 'win32' ? 'Write-Output "TERM_OK_987"\r' : 'echo "TERM_OK_987"\r'
+    );
     await page.waitForTimeout(600);
 
     // 4. Re-emit a valid Kitty PNG in Tab 1, open Tab 2 -> Tab 1 suspends GPU rendering & releases canvas

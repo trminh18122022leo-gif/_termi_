@@ -51,7 +51,11 @@ import {
   type UpdateDistributionChannel,
 } from '@termi/shared';
 import type { DefaultIntelliSenseBundle } from '@termi/intellisense';
-import type { McpAgentGateway, TermiEcosystemServices } from '@termi/ecosystem';
+import {
+  isEcosystemServiceInitialized,
+  type McpAgentGateway,
+  type TermiEcosystemServices,
+} from '@termi/ecosystem';
 import type { PlatformAdapter } from '@termi/platform';
 import type { PtyBackend } from '../pty/pty-backend.js';
 import type { SettingsStore } from '../storage/settings-store.js';
@@ -102,6 +106,7 @@ export function registerIpcHandlers(deps: {
   intellisense: DefaultIntelliSenseBundle;
   ecosystem: TermiEcosystemServices;
   mcpGateway?: McpAgentGateway;
+  getMcpGateway?: () => McpAgentGateway;
   settingsStore: SettingsStore;
   credentialVault: CredentialVaultService;
   updateService: UpdateService;
@@ -639,7 +644,9 @@ export function registerIpcHandlers(deps: {
   handle(IPC_CHANNELS.PTY_KILL, async (_event, rawArg) => {
     const { sessionId } = PtyKillRequestSchema.parse(rawArg);
     deps.intellisense.engine.cancelSession(sessionId);
-    deps.ecosystem.sessionPathScripts.cleanupSession(sessionId);
+    if (isEcosystemServiceInitialized(deps.ecosystem, 'sessionPathScripts')) {
+      deps.ecosystem.sessionPathScripts.cleanupSession(sessionId);
+    }
     deps.windowManager.removeSessionOwner(sessionId);
     return { ok: await deps.ptyService.killSession(sessionId) };
   });
@@ -829,7 +836,9 @@ export function registerIpcHandlers(deps: {
       totalCpuPercent: Number(totalCpuPercent.toFixed(2)),
       processes,
       pty: deps.ptyService.getDiagnostics(),
-      sftp: deps.ecosystem.sftp.getDiagnostics(),
+      sftp: isEcosystemServiceInitialized(deps.ecosystem, 'sftp')
+        ? deps.ecosystem.sftp.getDiagnostics()
+        : { activeHandles: 0, activeProcesses: 0, totalOperations: 0 },
     };
   });
 
@@ -952,16 +961,21 @@ export function registerIpcHandlers(deps: {
     };
   });
 
+  const resolveMcpGateway = (): McpAgentGateway | undefined =>
+    deps.mcpGateway ?? deps.getMcpGateway?.();
+
   // --- Prompt 9: Local RBAC MCP Agent Gateway (127.0.0.1 loopback only) ---
   handle(IPC_CHANNELS.MCP_GATEWAY_GET_STATE, () => {
-    if (!deps.mcpGateway) {
+    const gw = resolveMcpGateway();
+    if (!gw) {
       throw new Error('MCP Agent Gateway is not initialized');
     }
-    return deps.mcpGateway.getStateSnapshot();
+    return gw.getStateSnapshot();
   });
 
   handle(IPC_CHANNELS.MCP_GATEWAY_SET_ENABLED, async (_event, rawArg) => {
-    if (!deps.mcpGateway) {
+    const gw = resolveMcpGateway();
+    if (!gw) {
       throw new Error('MCP Agent Gateway is not initialized');
     }
     const req = McpGatewaySetEnabledSchema.parse(rawArg);
@@ -980,58 +994,64 @@ export function registerIpcHandlers(deps: {
     };
     const updatedSettings = deps.settingsStore.updateSettings({ mcpGateway: nextCfg });
     deps.windowManager.broadcast(IPC_CHANNELS.EVT_SETTINGS_SYNC, { settings: updatedSettings });
-    const state = await deps.mcpGateway.configure(nextCfg);
+    const state = await gw.configure(nextCfg);
     return state;
   });
 
   handle(IPC_CHANNELS.MCP_GATEWAY_ROTATE_TOKEN, (_event, rawArg) => {
-    if (!deps.mcpGateway) {
+    const gw = resolveMcpGateway();
+    if (!gw) {
       throw new Error('MCP Agent Gateway is not initialized');
     }
     const req = McpGatewayRotateTokenSchema.parse(rawArg ?? {});
-    return deps.mcpGateway.rotateToken(req.agentId);
+    return gw.rotateToken(req.agentId);
   });
 
   handle(IPC_CHANNELS.MCP_GATEWAY_UPSERT_AGENT, (_event, rawArg) => {
-    if (!deps.mcpGateway) {
+    const gw = resolveMcpGateway();
+    if (!gw) {
       throw new Error('MCP Agent Gateway is not initialized');
     }
     const req = McpGatewayUpsertAgentSchema.parse(rawArg);
-    return deps.mcpGateway.upsertAgent(req);
+    return gw.upsertAgent(req);
   });
 
   handle(IPC_CHANNELS.MCP_GATEWAY_DELETE_AGENT, (_event, rawArg) => {
-    if (!deps.mcpGateway) {
+    const gw = resolveMcpGateway();
+    if (!gw) {
       throw new Error('MCP Agent Gateway is not initialized');
     }
     const req = McpGatewayDeleteAgentSchema.parse(rawArg);
-    return deps.mcpGateway.deleteAgent(req.agentId);
+    return gw.deleteAgent(req.agentId);
   });
 
   handle(IPC_CHANNELS.MCP_GATEWAY_RESOLVE_APPROVAL, (_event, rawArg) => {
-    if (!deps.mcpGateway) {
+    const gw = resolveMcpGateway();
+    if (!gw) {
       throw new Error('MCP Agent Gateway is not initialized');
     }
     const req = McpGatewayResolveApprovalSchema.parse(rawArg);
-    const result = deps.mcpGateway.resolveApproval(req);
+    const result = gw.resolveApproval(req);
     return {
       ...result,
-      state: deps.mcpGateway.getStateSnapshot(),
+      state: gw.getStateSnapshot(),
     };
   });
 
   handle(IPC_CHANNELS.MCP_GATEWAY_GET_AUDIT, () => {
-    if (!deps.mcpGateway) {
+    const gw = resolveMcpGateway();
+    if (!gw) {
       return { records: [] };
     }
-    return { records: deps.mcpGateway.getAuditLog(200) };
+    return { records: gw.getAuditLog(200) };
   });
 
   handle(IPC_CHANNELS.MCP_GATEWAY_CLEAR_AUDIT, () => {
-    if (!deps.mcpGateway) {
+    const gw = resolveMcpGateway();
+    if (!gw) {
       return { ok: false, records: [] };
     }
-    deps.mcpGateway.clearAuditLog();
+    gw.clearAuditLog();
     return { ok: true, records: [] };
   });
 }

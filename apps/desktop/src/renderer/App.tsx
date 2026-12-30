@@ -11,11 +11,21 @@ import { TitleBar } from './components/TitleBar.js';
 import { Sidebar } from './components/Sidebar.js';
 import { SplitPaneContainer } from './components/SplitPaneContainer.js';
 import { StatusBar } from './components/StatusBar.js';
-import { MultiLinePasteModal, Osc52ReadModal } from './components/MultiLinePasteModal.js';
-import { QuitConfirmModal } from './components/QuitConfirmModal.js';
-import { McpApprovalModal } from './components/McpApprovalModal.js';
 import { AmbientBackdrop } from './components/AmbientBackdrop.js';
 import { ErrorBoundary } from './components/ErrorBoundary.js';
+
+const MultiLinePasteModal = lazy(() =>
+  import('./components/MultiLinePasteModal.js').then((m) => ({ default: m.MultiLinePasteModal }))
+);
+const Osc52ReadModal = lazy(() =>
+  import('./components/MultiLinePasteModal.js').then((m) => ({ default: m.Osc52ReadModal }))
+);
+const QuitConfirmModal = lazy(() =>
+  import('./components/QuitConfirmModal.js').then((m) => ({ default: m.QuitConfirmModal }))
+);
+const McpApprovalModal = lazy(() =>
+  import('./components/McpApprovalModal.js').then((m) => ({ default: m.McpApprovalModal }))
+);
 
 const CommandPalette = lazy(() =>
   import('./components/CommandPalette.js').then((m) => ({ default: m.CommandPalette }))
@@ -47,6 +57,12 @@ export const App: React.FC = () => {
   const tabSwitcherOpen = useTermiStore((s) => s.tabSwitcherOpen);
   const settingsOpen = useTermiStore((s) => s.settingsOpen);
   const settingsJsonOpen = useTermiStore((s) => s.settingsJsonOpen);
+  const hasPendingPaste = useTermiStore((s) => Boolean(s.pendingMultiLinePaste));
+  const hasPendingOsc52 = useTermiStore((s) => Boolean(s.pendingOsc52Read));
+  const hasPendingQuit = useTermiStore((s) => Boolean(s.pendingQuitPrompt));
+  const hasPendingMcpApproval = useTermiStore(
+    (s) => Boolean(s.mcpGatewayState?.pendingApprovals?.length)
+  );
   const statusBanner = useTermiStore((s) => s.statusBanner);
   const updateSettings = useTermiStore((s) => s.updateSettings);
 
@@ -326,10 +342,26 @@ export const App: React.FC = () => {
       </div>
 
       <StatusBar />
-      <MultiLinePasteModal />
-      <Osc52ReadModal />
-      <QuitConfirmModal />
-      <McpApprovalModal />
+      {hasPendingPaste && (
+        <Suspense fallback={null}>
+          <MultiLinePasteModal />
+        </Suspense>
+      )}
+      {hasPendingOsc52 && (
+        <Suspense fallback={null}>
+          <Osc52ReadModal />
+        </Suspense>
+      )}
+      {hasPendingQuit && (
+        <Suspense fallback={null}>
+          <QuitConfirmModal />
+        </Suspense>
+      )}
+      {hasPendingMcpApproval && (
+        <Suspense fallback={null}>
+          <McpApprovalModal />
+        </Suspense>
+      )}
       {commandPaletteOpen && (
         <ErrorBoundary
           scopeLabel="Command Palette"

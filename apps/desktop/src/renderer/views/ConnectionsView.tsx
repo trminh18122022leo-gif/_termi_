@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Bookmark,
   CheckSquare,
@@ -52,9 +52,15 @@ import type {
 } from '@termi/ecosystem';
 import { useI18n } from '../i18n/messages.js';
 import { useTermiStore } from '../store/useTermiStore.js';
-import { DualPaneSftpPanel } from '../components/DualPaneSftpPanel.js';
-import { GitSyncPanel } from '../components/GitSyncPanel.js';
-import { InfraHubPanel } from '../components/InfraHubPanel.js';
+const DualPaneSftpPanel = lazy(() =>
+  import('../components/DualPaneSftpPanel.js').then((m) => ({ default: m.DualPaneSftpPanel }))
+);
+const GitSyncPanel = lazy(() =>
+  import('../components/GitSyncPanel.js').then((m) => ({ default: m.GitSyncPanel }))
+);
+const InfraHubPanel = lazy(() =>
+  import('../components/InfraHubPanel.js').then((m) => ({ default: m.InfraHubPanel }))
+);
 
 type SubTab = 'hosts' | 'identities' | 'tunnels' | 'sftp' | 'logs' | 'sync' | 'infra';
 
@@ -2015,7 +2021,9 @@ export const ConnectionsView: React.FC = () => {
 
       {/* ==================== SUB-TAB 4: DUAL-PANE SFTP ==================== */}
       {subTab === 'sftp' && vault && (
-        <DualPaneSftpPanel hosts={vault.hosts} initialLocalDir={activeSession?.cwd || undefined} />
+        <Suspense fallback={<div className="termi-module-loading">Loading SFTP...</div>}>
+          <DualPaneSftpPanel hosts={vault.hosts} initialLocalDir={activeSession?.cwd || undefined} />
+        </Suspense>
       )}
 
       {/* ==================== SUB-TAB 5: SESSION LOGS ==================== */}
@@ -2319,10 +2327,18 @@ export const ConnectionsView: React.FC = () => {
         </div>
       )}
       {/* ==================== SUB-TAB 6: ENCRYPTED GIT SYNC ==================== */}
-      {subTab === 'sync' && <GitSyncPanel onVaultUpdated={loadAll} />}
+      {subTab === 'sync' && (
+        <Suspense fallback={<div className="termi-module-loading">Loading Git Sync...</div>}>
+          <GitSyncPanel onVaultUpdated={loadAll} />
+        </Suspense>
+      )}
 
       {/* ==================== SUB-TAB 7: INFRASTRUCTURE CONNECTION HUB ==================== */}
-      {subTab === 'infra' && <InfraHubPanel />}
+      {subTab === 'infra' && (
+        <Suspense fallback={<div className="termi-module-loading">Loading Infra Hub...</div>}>
+          <InfraHubPanel />
+        </Suspense>
+      )}
     </div>
   );
 };

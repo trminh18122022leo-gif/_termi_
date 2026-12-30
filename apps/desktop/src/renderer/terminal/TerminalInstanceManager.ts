@@ -1,8 +1,7 @@
 import { Terminal, type IBufferRange, type ILink, type ITheme } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
-import { SearchAddon } from '@xterm/addon-search';
+import type { SearchAddon } from '@xterm/addon-search';
 import { WebLinksAddon } from '@xterm/addon-web-links';
-import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebglAddon } from '@xterm/addon-webgl';
 import {
   CommandBlockTracker,
@@ -32,7 +31,11 @@ import {
 } from '@termi/shared';
 import type { CursorPixelCoords } from '../intellisense/useIntelliSenseStore.js';
 import { ensureGhosttyWasmLoaded, GhosttyWasmEngineAdapter } from './engine-adapter.js';
-import { KittyGraphicsOverlay } from './KittyGraphicsOverlay.js';
+import type { KittyGraphicsOverlay } from './KittyGraphicsOverlay.js';
+
+let unicode11LoadedPromise: Promise<typeof import('@xterm/addon-unicode11').Unicode11Addon | null> | null = null;
+let searchAddonCtorPromise: Promise<typeof import('@xterm/addon-search').SearchAddon | null> | null = null;
+let kittyOverlayCtorPromise: Promise<typeof import('./KittyGraphicsOverlay.js').KittyGraphicsOverlay | null> | null = null;
 
 export interface SearchMatchStats {
   resultIndex: number;
@@ -51,7 +54,9 @@ interface ManagedTerminal {
   profileId?: string;
   terminal: Terminal;
   fitAddon: FitAddon;
-  searchAddon: SearchAddon;
+  searchAddon: SearchAddon | null;
+  searchAddonListener: { dispose(): void } | null;
+  unicode11Loaded: boolean;
   webglAddon: WebglAddon | null;
   wasmAdapter: GhosttyWasmEngineAdapter | null;
   wasmRequested: boolean;
@@ -71,7 +76,7 @@ interface ManagedTerminal {
   blockTracker: CommandBlockTracker;
   kittyKeyboard: KittyKeyboardState;
   kittyExtractor: KittyApcStreamExtractor;
-  kittyOverlay: KittyGraphicsOverlay;
+  kittyOverlay: KittyGraphicsOverlay | null;
   kittyRenderRaf: number | null;
   isVisible: boolean;
   renderSuspended: boolean;
@@ -383,8 +388,6 @@ export class TerminalInstanceManager {
     });
 
     const fitAddon = new FitAddon();
-    const searchAddon = new SearchAddon();
-    const unicode11Addon = new Unicode11Addon();
     const webLinksAddon = new WebLinksAddon((event, uri) => {
       if (event.ctrlKey || event.metaKey) {
         void window.termi.app.openExternal(uri);
@@ -392,10 +395,7 @@ export class TerminalInstanceManager {
     });
 
     terminal.loadAddon(fitAddon);
-    terminal.loadAddon(searchAddon);
-    terminal.loadAddon(unicode11Addon);
     terminal.loadAddon(webLinksAddon);
-    terminal.unicode.activeVersion = '11';
 
     const disposables: Array<{ dispose(): void }> = [];
 
@@ -503,7 +503,7 @@ export class TerminalInstanceManager {
         kittyKeyboard.onRis();
         const m = this.instances.get(sessionId);
         if (m) {
-          m.kittyOverlay.clear();
+          m.kittyOverlay?.clear();
           m.kittyExtractor.reset();
         }
         return false; // Non-consuming: let xterm.js perform RIS
@@ -593,7 +593,7 @@ export class TerminalInstanceManager {
           this.scrollAwayListener?.(sessionId);
         }
         const m = this.instances.get(sessionId);
-        if (m && m.kittyOverlay.hasPlacements()) {
+        if (m && m.kittyOverlay?.hasPlacements()) {
           this.scheduleKittyOverlayRender(m);
         }
       })
@@ -602,7 +602,7 @@ export class TerminalInstanceManager {
     disposables.push(
       terminal.onRender(() => {
         const m = this.instances.get(sessionId);
-        if (m && !m.renderSuspended && m.kittyOverlay.hasPlacements()) {
+        if (m && !m.renderSuspended && m.kittyOverlay?.hasPlacements()) {
           this.scheduleKittyOverlayRender(m);
         }
       })
@@ -720,21 +720,14 @@ export class TerminalInstanceManager {
       })
     );
 
-    disposables.push(
-      searchAddon.onDidChangeResults((results) => {
-        this.searchStatsListener?.(sessionId, {
-          resultIndex: results.resultIndex,
-          resultCount: results.resultCount,
-        });
-      })
-    );
-
     const managed: ManagedTerminal = {
       sessionId,
       profileId,
       terminal,
       fitAddon,
-      searchAddon,
+      searchAddon: null,
+      searchAddonListener: null,
+      unicode11Loaded: false,
       webglAddon: null,
       wasmAdapter: null,
       wasmRequested: false,
@@ -754,7 +747,7 @@ export class TerminalInstanceManager {
       blockTracker: new CommandBlockTracker(sessionId),
       kittyKeyboard,
       kittyExtractor: new KittyApcStreamExtractor(),
-      kittyOverlay: new KittyGraphicsOverlay(sessionId),
+      kittyOverlay: null,
       kittyRenderRaf: null,
       isVisible: true,
       renderSuspended: false,
@@ -933,24 +926,26 @@ export class TerminalInstanceManager {
 
     if (!alreadyOpened) {
       managed.terminal.open(managed.hostRoot);
-      managed.kittyOverlay.mountInto(managed.hostRoot);
       const ov = managed.profileId ? settings.profileOverrides?.[managed.profileId] : undefined;
       const wantSixel = settings.terminal.sixelImages !== false && !settings.performanceMode;
       const wantLigatures = (ov?.fontLigatures ?? settings.terminal.fontLigatures) && !settings.performanceMode;
       managed.lastTheme = theme;
       managed.lastSettings = settings;
-      this.syncOptionalAddons(managed, wantSixel, wantLigatures);
       if (!isVisible && this.currentSuspendHiddenTabs) {
         managed.renderSuspended = true;
         managed.hostRoot.dataset.renderSuspended = 'true';
         managed.terminal.options.cursorBlink = false;
         managed.terminal.options.smoothScrollDuration = 0;
-        managed.kittyOverlay.suspend();
+        managed.imageAddonRequested = false;
+        managed.ligaturesAddonRequested = false;
+      } else {
+        this.ensureUnicode11Addon(managed);
+        this.syncOptionalAddons(managed, wantSixel, wantLigatures);
       }
       const effectivePref = settings.performanceMode ? 'dom' : settings.terminal.rendererPreference;
       this.configureRendererEngine(managed, effectivePref);
     } else {
-      managed.kittyOverlay.mountInto(managed.hostRoot);
+      managed.kittyOverlay?.mountInto(managed.hostRoot);
       this.setSessionVisibility(sessionId, isVisible);
     }
 
@@ -971,6 +966,92 @@ export class TerminalInstanceManager {
       }
     } else if (managed.renderSuspended) {
       this.resumeManagedRendering(managed);
+    }
+  }
+
+  private ensureUnicode11Addon(managed: ManagedTerminal): void {
+    if (managed.unicode11Loaded || !this.instances.has(managed.sessionId)) return;
+    if (!unicode11LoadedPromise) {
+      unicode11LoadedPromise = import('@xterm/addon-unicode11')
+        .then((m) => m.Unicode11Addon)
+        .catch(() => null);
+    }
+    void unicode11LoadedPromise.then((Ctor) => {
+      if (!Ctor || managed.unicode11Loaded || managed.renderSuspended || !this.instances.has(managed.sessionId)) {
+        return;
+      }
+      try {
+        const addon = new Ctor();
+        managed.terminal.loadAddon(addon);
+        managed.terminal.unicode.activeVersion = '11';
+        managed.unicode11Loaded = true;
+      } catch {
+        // Ignore if already disposed
+      }
+    });
+  }
+
+  private async ensureSearchAddon(managed: ManagedTerminal): Promise<SearchAddon | null> {
+    if (managed.searchAddon) return managed.searchAddon;
+    if (!searchAddonCtorPromise) {
+      searchAddonCtorPromise = import('@xterm/addon-search')
+        .then((m) => m.SearchAddon)
+        .catch(() => null);
+    }
+    const Ctor = await searchAddonCtorPromise;
+    if (!Ctor || !this.instances.has(managed.sessionId)) return null;
+    if (managed.searchAddon) return managed.searchAddon;
+    try {
+      const addon = new Ctor();
+      managed.terminal.loadAddon(addon);
+      managed.searchAddonListener = addon.onDidChangeResults((results) => {
+        this.searchStatsListener?.(managed.sessionId, {
+          resultIndex: results.resultIndex,
+          resultCount: results.resultCount,
+        });
+      });
+      managed.searchAddon = addon;
+      return addon;
+    } catch {
+      return null;
+    }
+  }
+
+  private async ensureKittyOverlay(managed: ManagedTerminal): Promise<KittyGraphicsOverlay | null> {
+    if (managed.kittyOverlay) {
+      managed.kittyOverlay.mountInto(managed.hostRoot);
+      return managed.kittyOverlay;
+    }
+    if (!kittyOverlayCtorPromise) {
+      kittyOverlayCtorPromise = import('./KittyGraphicsOverlay.js')
+        .then((m) => m.KittyGraphicsOverlay)
+        .catch(() => null);
+    }
+    const Ctor = await kittyOverlayCtorPromise;
+    if (!Ctor || !this.instances.has(managed.sessionId)) return null;
+    if (managed.kittyOverlay) return managed.kittyOverlay;
+    const overlay = new Ctor(managed.sessionId);
+    overlay.mountInto(managed.hostRoot);
+    if (managed.renderSuspended) {
+      overlay.suspend();
+    }
+    managed.kittyOverlay = overlay;
+    return overlay;
+  }
+
+  private disposeSearchAddon(managed: ManagedTerminal): void {
+    if (managed.searchAddonListener) {
+      try {
+        managed.searchAddonListener.dispose();
+      } catch {}
+      managed.searchAddonListener = null;
+    }
+    if (managed.searchAddon) {
+      try {
+        managed.searchAddon.clearDecorations();
+        managed.searchAddon.dispose();
+      } catch {}
+      managed.searchAddon = null;
     }
   }
 
@@ -995,10 +1076,30 @@ export class TerminalInstanceManager {
         this.engineChangeListener?.(managed.sessionId, 'dom');
       }
     }
+    // Prompt 19: reclaim non-essential per-tab addons & glyph texture atlas while hidden
+    // (scrollback text, OSC 133 marks & Kitty placement metadata remain 100% intact!)
+    managed.imageAddonRequested = false;
+    if (managed.imageAddon) {
+      try {
+        managed.imageAddon.dispose();
+      } catch {}
+      managed.imageAddon = null;
+    }
+    managed.ligaturesAddonRequested = false;
+    if (managed.ligaturesAddon) {
+      try {
+        managed.ligaturesAddon.dispose();
+      } catch {}
+      managed.ligaturesAddon = null;
+    }
+    this.disposeSearchAddon(managed);
+    try {
+      managed.terminal.clearTextureAtlas?.();
+    } catch {}
     managed.terminal.options.cursorBlink = false;
     managed.terminal.options.smoothScrollDuration = 0;
     managed.wasmAdapter?.setSuspended(true);
-    managed.kittyOverlay.suspend();
+    managed.kittyOverlay?.suspend();
   }
 
   private resumeManagedRendering(managed: ManagedTerminal): void {
@@ -1016,6 +1117,11 @@ export class TerminalInstanceManager {
     }
     managed.wasmAdapter?.setSuspended(false);
     if (settings && managed.terminal.element) {
+      const ov = managed.profileId ? settings.profileOverrides?.[managed.profileId] : undefined;
+      const wantSixel = settings.terminal.sixelImages !== false && !settings.performanceMode;
+      const wantLigatures = (ov?.fontLigatures ?? settings.terminal.fontLigatures) && !settings.performanceMode;
+      this.ensureUnicode11Addon(managed);
+      this.syncOptionalAddons(managed, wantSixel, wantLigatures);
       const effectivePref = settings.performanceMode ? 'dom' : settings.terminal.rendererPreference;
       this.configureRendererEngine(managed, effectivePref);
       this.fit(managed.sessionId);
@@ -1025,11 +1131,13 @@ export class TerminalInstanceManager {
         // Ignore
       }
     }
-    void managed.kittyOverlay.resume().then(() => {
-      if (!managed.renderSuspended && this.instances.has(managed.sessionId)) {
-        this.scheduleKittyOverlayRender(managed);
-      }
-    });
+    if (managed.kittyOverlay) {
+      void managed.kittyOverlay.resume().then(() => {
+        if (!managed.renderSuspended && this.instances.has(managed.sessionId)) {
+          this.scheduleKittyOverlayRender(managed);
+        }
+      });
+    }
   }
 
   private syncOptionalAddons(
@@ -1337,36 +1445,45 @@ export class TerminalInstanceManager {
     body: string,
     cursor: KittyCursorContext
   ): void {
-    void managed.kittyOverlay.handleCommand(body, cursor).then((res) => {
-      if (!this.instances.has(managed.sessionId)) return;
-      if (!res.ok && res.rejectedReason) {
-        this.securityEventListener?.(managed.sessionId, res.rejectedReason);
-      }
-      if (res.response) {
-        if (this.inputRouter) {
-          this.inputRouter(managed.sessionId, res.response);
-        } else {
-          void window.termi.pty.write(managed.sessionId, res.response);
+    void this.ensureKittyOverlay(managed).then((overlay) => {
+      if (!overlay || !this.instances.has(managed.sessionId)) return;
+      void overlay.handleCommand(body, cursor).then((res) => {
+        if (!this.instances.has(managed.sessionId)) return;
+        if (!res.ok && res.rejectedReason) {
+          this.securityEventListener?.(managed.sessionId, res.rejectedReason);
         }
-      }
-      if (res.changed) {
-        this.scheduleKittyOverlayRender(managed);
-      }
+        if (res.response) {
+          if (this.inputRouter) {
+            this.inputRouter(managed.sessionId, res.response);
+          } else {
+            void window.termi.pty.write(managed.sessionId, res.response);
+          }
+        }
+        if (res.changed) {
+          this.scheduleKittyOverlayRender(managed);
+        }
+      });
     });
   }
 
   private scheduleKittyOverlayRender(managed: ManagedTerminal): void {
-    if (managed.renderSuspended || managed.kittyRenderRaf !== null || !this.instances.has(managed.sessionId)) {
+    if (
+      !managed.kittyOverlay ||
+      managed.renderSuspended ||
+      managed.kittyRenderRaf !== null ||
+      !this.instances.has(managed.sessionId)
+    ) {
       return;
     }
     managed.kittyRenderRaf = requestAnimationFrame(() => {
       managed.kittyRenderRaf = null;
-      if (!this.instances.has(managed.sessionId)) return;
+      if (!managed.kittyOverlay || !this.instances.has(managed.sessionId)) return;
       this.renderKittyOverlay(managed);
     });
   }
 
   private renderKittyOverlay(managed: ManagedTerminal): void {
+    if (!managed.kittyOverlay) return;
     if (managed.wasmAdapter && managed.engine === 'wasm') {
       const dims = managed.wasmAdapter.getDimensions();
       const canvas = managed.wasmAdapter.getElement().querySelector('canvas') as HTMLElement | null;
@@ -1447,7 +1564,7 @@ export class TerminalInstanceManager {
           exitCode: null,
           timestamp: Date.now(),
         });
-        if (managed.commandMarks.length > 250) {
+        if (managed.commandMarks.length > 120) {
           managed.commandMarks.shift();
         }
       }
@@ -1650,7 +1767,7 @@ export class TerminalInstanceManager {
         void window.termi.pty.resize(sessionId, cols, rows);
         this.resizeListener?.(sessionId, cols, rows);
       }
-      if (managed.kittyOverlay.hasPlacements()) {
+      if (managed.kittyOverlay?.hasPlacements()) {
         this.scheduleKittyOverlayRender(managed);
       }
       return { cols, rows };
@@ -1675,7 +1792,7 @@ export class TerminalInstanceManager {
     if (!managed) return;
     managed.wasmAdapter?.clear();
     managed.terminal.clear();
-    managed.kittyOverlay.clear();
+    managed.kittyOverlay?.clear();
     managed.kittyExtractor.reset();
     managed.commandMarks = [];
     this.marksChangeListener?.(sessionId, []);
@@ -1733,6 +1850,12 @@ export class TerminalInstanceManager {
     managed.terminal.paste(sanitized);
   }
 
+  public prepareSearch(sessionId: string): void {
+    const managed = this.instances.get(sessionId);
+    if (!managed) return;
+    void this.ensureSearchAddon(managed);
+  }
+
   public findNext(
     sessionId: string,
     query: string,
@@ -1740,11 +1863,7 @@ export class TerminalInstanceManager {
   ): boolean {
     const managed = this.instances.get(sessionId);
     if (!managed) return false;
-    if (!query) {
-      managed.searchAddon.clearDecorations();
-      return false;
-    }
-    return managed.searchAddon.findNext(query, {
+    const searchOpts = {
       caseSensitive: options.caseSensitive,
       regex: options.regex,
       decorations: {
@@ -1753,7 +1872,20 @@ export class TerminalInstanceManager {
         matchBackground: '#AEC3F044',
         activeMatchBackground: '#E4BD8388',
       },
-    });
+    };
+    if (!query) {
+      managed.searchAddon?.clearDecorations();
+      return false;
+    }
+    if (!managed.searchAddon) {
+      void this.ensureSearchAddon(managed).then((addon) => {
+        if (addon && this.instances.has(sessionId)) {
+          addon.findNext(query, searchOpts);
+        }
+      });
+      return false;
+    }
+    return managed.searchAddon.findNext(query, searchOpts);
   }
 
   public findPrevious(
@@ -1763,11 +1895,7 @@ export class TerminalInstanceManager {
   ): boolean {
     const managed = this.instances.get(sessionId);
     if (!managed) return false;
-    if (!query) {
-      managed.searchAddon.clearDecorations();
-      return false;
-    }
-    return managed.searchAddon.findPrevious(query, {
+    const searchOpts = {
       caseSensitive: options.caseSensitive,
       regex: options.regex,
       decorations: {
@@ -1776,11 +1904,54 @@ export class TerminalInstanceManager {
         matchBackground: '#AEC3F044',
         activeMatchBackground: '#E4BD8388',
       },
-    });
+    };
+    if (!query) {
+      managed.searchAddon?.clearDecorations();
+      return false;
+    }
+    if (!managed.searchAddon) {
+      void this.ensureSearchAddon(managed).then((addon) => {
+        if (addon && this.instances.has(sessionId)) {
+          addon.findPrevious(query, searchOpts);
+        }
+      });
+      return false;
+    }
+    return managed.searchAddon.findPrevious(query, searchOpts);
   }
 
   public clearSearch(sessionId: string): void {
-    this.instances.get(sessionId)?.searchAddon.clearDecorations();
+    this.instances.get(sessionId)?.searchAddon?.clearDecorations();
+  }
+
+  public getMemoryOptimizationStats(): {
+    totalInstances: number;
+    suspendedInstances: number;
+    activeWebglCount: number;
+    kittyOverlayCount: number;
+    searchAddonCount: number;
+    imageAddonCount: number;
+  } {
+    let suspendedInstances = 0;
+    let activeWebglCount = 0;
+    let kittyOverlayCount = 0;
+    let searchAddonCount = 0;
+    let imageAddonCount = 0;
+    for (const m of this.instances.values()) {
+      if (m.renderSuspended) suspendedInstances += 1;
+      if (m.webglAddon) activeWebglCount += 1;
+      if (m.kittyOverlay) kittyOverlayCount += 1;
+      if (m.searchAddon) searchAddonCount += 1;
+      if (m.imageAddon) imageAddonCount += 1;
+    }
+    return {
+      totalInstances: this.instances.size,
+      suspendedInstances,
+      activeWebglCount,
+      kittyOverlayCount,
+      searchAddonCount,
+      imageAddonCount,
+    };
   }
 
   /**
@@ -1817,11 +1988,13 @@ export class TerminalInstanceManager {
         managed.lastTheme = effTheme;
         managed.lastSettings = settings;
         managed.wasmAdapter?.applyTheme(effTheme, settings);
-        const wantSixel = settings.terminal.sixelImages !== false && !settings.performanceMode;
-        const wantLigatures = (ov?.fontLigatures ?? settings.terminal.fontLigatures) && !settings.performanceMode;
-        this.syncOptionalAddons(managed, wantSixel, wantLigatures);
         const effectivePref = settings.performanceMode ? 'dom' : settings.terminal.rendererPreference;
         this.setSessionVisibility(managed.sessionId, managed.isVisible);
+        if (!managed.renderSuspended) {
+          const wantSixel = settings.terminal.sixelImages !== false && !settings.performanceMode;
+          const wantLigatures = (ov?.fontLigatures ?? settings.terminal.fontLigatures) && !settings.performanceMode;
+          this.syncOptionalAddons(managed, wantSixel, wantLigatures);
+        }
         this.configureRendererEngine(managed, effectivePref);
         if (!managed.renderSuspended) {
           this.fit(managed.sessionId);
@@ -2001,8 +2174,10 @@ export class TerminalInstanceManager {
       cancelAnimationFrame(managed.kittyRenderRaf);
       managed.kittyRenderRaf = null;
     }
+    this.disposeSearchAddon(managed);
     managed.kittyExtractor.reset();
-    managed.kittyOverlay.dispose();
+    managed.kittyOverlay?.dispose();
+    managed.kittyOverlay = null;
     this.linkHoverListeners.delete(sessionId);
     this.cursorMoveListeners.delete(sessionId);
     for (const d of managed.disposables) {

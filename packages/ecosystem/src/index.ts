@@ -100,56 +100,150 @@ const DEFAULT_UNAVAILABLE_SECRET_PROTECTOR: SecretProtectorAdapter = {
   getBackendName: () => 'unavailable',
 };
 
+const initializedServiceKeys = new WeakMap<TermiEcosystemServices, Set<keyof TermiEcosystemServices>>();
+
+export function isEcosystemServiceInitialized(
+  services: TermiEcosystemServices,
+  key: keyof TermiEcosystemServices
+): boolean {
+  const set = initializedServiceKeys.get(services);
+  if (!set) {
+    // Non-lazy mock/custom objects passed in tests are treated as initialized
+    return services[key] !== undefined;
+  }
+  return set.has(key);
+}
+
+export interface CreateEcosystemOptions {
+  onServiceCreated?: <K extends keyof TermiEcosystemServices>(
+    key: K,
+    instance: TermiEcosystemServices[K]
+  ) => void;
+}
+
 export function createTermiEcosystemServices(
   storageDir?: string,
-  secretProtector: SecretProtectorAdapter = DEFAULT_UNAVAILABLE_SECRET_PROTECTOR
+  secretProtector: SecretProtectorAdapter = DEFAULT_UNAVAILABLE_SECRET_PROTECTOR,
+  options?: CreateEcosystemOptions
 ): TermiEcosystemServices {
   const policy = new ExecutionPolicyEngine(
     storageDir ? path.join(storageDir, 'audit-log.json') : undefined
   );
   const runner = new SafeProcessRunner(policy);
+  const sessionLogs = new SessionLogService(storageDir, secretProtector);
 
-  const connections = new ConnectionVaultService(storageDir, secretProtector);
-  const portForwards = new PortForwardManagerService(storageDir, connections);
-  const sftp = new SftpService(policy, runner);
-  return {
+  const created = new Set<keyof TermiEcosystemServices>(['policy', 'runner', 'sessionLogs']);
+  const cache: Partial<TermiEcosystemServices> = {
     policy,
     runner,
-    commands: new CommandIntelligenceService(
-      storageDir ? path.join(storageDir, 'favorite-commands.json') : undefined
-    ),
-    toolStore: new ToolStoreService(policy, runner),
-    environments: new EnvironmentManagerService(runner),
-    workspace: new WorkspaceInspectorService(runner),
-    workflows: new WorkflowEngineService(policy, runner, storageDir),
-    ssh: new SshManagerService(policy, runner),
-    sftp,
-    gpg: new GpgManagerService(runner),
-    git: new GitCenterService(policy, runner),
-    aiHub: new AiHubService(
-      runner,
-      storageDir ? path.join(storageDir, 'ai-prompts.json') : undefined
-    ),
-    mcp: new McpManagerService(policy),
-    remoteAi: new RemoteAiProviderService(
-      secretProtector,
-      storageDir ? path.join(storageDir, 'remote-ai-provider.json') : undefined
-    ),
-    skillsPlugins: new SkillsPluginsService(),
-    packs: new CommunityPackManager(
-      storageDir ? path.join(storageDir, 'community-packs.json') : undefined
-    ),
-    wasmPlugins: new WasmPluginHost(
-      storageDir ? path.join(storageDir, 'wasm-plugins.json') : undefined
-    ),
-    connections,
-    portForwards,
-    dualSftp: new DualSftpManagerService(storageDir, connections, portForwards, sftp, policy),
-    sessionLogs: new SessionLogService(storageDir, secretProtector),
-    zeroSecret: new ZeroSecretService(),
-    gitSync: new GitSyncService(storageDir, connections, portForwards),
-    infraDiscovery: new InfraDiscoveryService(),
-    rawShellFiles: new RawShellFileService(),
-    sessionPathScripts: new SessionPathScriptsService(storageDir),
+    sessionLogs,
   };
+
+  const services = {} as TermiEcosystemServices;
+  initializedServiceKeys.set(services, created);
+
+  const defineEager = <K extends keyof TermiEcosystemServices>(
+    key: K,
+    value: TermiEcosystemServices[K]
+  ) => {
+    Object.defineProperty(services, key, {
+      enumerable: true,
+      configurable: false,
+      value,
+    });
+  };
+
+  const defineLazy = <K extends keyof TermiEcosystemServices>(
+    key: K,
+    factory: () => TermiEcosystemServices[K]
+  ) => {
+    Object.defineProperty(services, key, {
+      enumerable: true,
+      configurable: true,
+      get() {
+        if (!created.has(key)) {
+          const instance = factory();
+          cache[key] = instance;
+          created.add(key);
+          options?.onServiceCreated?.(key, instance);
+        }
+        return cache[key] as TermiEcosystemServices[K];
+      },
+    });
+  };
+
+  defineEager('policy', policy);
+  defineEager('runner', runner);
+  defineEager('sessionLogs', sessionLogs);
+
+  defineLazy(
+    'commands',
+    () =>
+      new CommandIntelligenceService(
+        storageDir ? path.join(storageDir, 'favorite-commands.json') : undefined
+      )
+  );
+  defineLazy('toolStore', () => new ToolStoreService(policy, runner));
+  defineLazy('environments', () => new EnvironmentManagerService(runner));
+  defineLazy('workspace', () => new WorkspaceInspectorService(runner));
+  defineLazy('workflows', () => new WorkflowEngineService(policy, runner, storageDir));
+  defineLazy('ssh', () => new SshManagerService(policy, runner));
+  defineLazy('sftp', () => new SftpService(policy, runner));
+  defineLazy('gpg', () => new GpgManagerService(runner));
+  defineLazy('git', () => new GitCenterService(policy, runner));
+  defineLazy(
+    'aiHub',
+    () =>
+      new AiHubService(
+        runner,
+        storageDir ? path.join(storageDir, 'ai-prompts.json') : undefined
+      )
+  );
+  defineLazy('mcp', () => new McpManagerService(policy));
+  defineLazy(
+    'remoteAi',
+    () =>
+      new RemoteAiProviderService(
+        secretProtector,
+        storageDir ? path.join(storageDir, 'remote-ai-provider.json') : undefined
+      )
+  );
+  defineLazy('skillsPlugins', () => new SkillsPluginsService());
+  defineLazy(
+    'packs',
+    () =>
+      new CommunityPackManager(
+        storageDir ? path.join(storageDir, 'community-packs.json') : undefined
+      )
+  );
+  defineLazy(
+    'wasmPlugins',
+    () =>
+      new WasmPluginHost(
+        storageDir ? path.join(storageDir, 'wasm-plugins.json') : undefined
+      )
+  );
+  defineLazy('connections', () => new ConnectionVaultService(storageDir, secretProtector));
+  defineLazy('portForwards', () => new PortForwardManagerService(storageDir, services.connections));
+  defineLazy(
+    'dualSftp',
+    () =>
+      new DualSftpManagerService(
+        storageDir,
+        services.connections,
+        services.portForwards,
+        services.sftp,
+        policy
+      )
+  );
+  defineLazy('zeroSecret', () => new ZeroSecretService());
+  defineLazy(
+    'gitSync',
+    () => new GitSyncService(storageDir, services.connections, services.portForwards)
+  );
+  defineLazy('infraDiscovery', () => new InfraDiscoveryService());
+  defineLazy('rawShellFiles', () => new RawShellFileService());
+  defineLazy('sessionPathScripts', () => new SessionPathScriptsService(storageDir));
+
+  return services;
 }

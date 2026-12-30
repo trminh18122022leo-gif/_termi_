@@ -10,9 +10,11 @@ import { createPlatformAdapter } from '@termi/platform';
 import { createDefaultIntelliSenseEngine, type DefaultIntelliSenseBundle } from '@termi/intellisense';
 import {
   createTermiEcosystemServices,
+  isEcosystemServiceInitialized,
   McpAgentGateway,
   type TermiEcosystemServices,
 } from '@termi/ecosystem';
+import { resolveStartupRuntimeFlags } from './startup-flags.js';
 import { PtyService } from './pty/pty-service.js';
 import { PtyHostClient } from './pty/pty-host-client.js';
 import type { PtyBackend } from './pty/pty-backend.js';
@@ -45,12 +47,27 @@ const startupTimings: StartupTimings = {
   windowReadyToShowMs: 0,
 };
 
-const isLowMemoryMode =
-  process.argv.includes('--termi-low-memory') || process.env.TERMI_LOW_MEMORY === '1';
-const isWasmEngineMode =
-  process.argv.includes('--termi-wasm-engine') || process.env.TERMI_WASM_ENGINE === '1';
-const isNoHiddenSuspendMode =
-  process.argv.includes('--termi-no-hidden-suspend') || process.env.TERMI_NO_HIDDEN_SUSPEND === '1';
+const {
+  lowMemoryMode: isLowMemoryMode,
+  wasmEngineMode: isWasmEngineMode,
+  noHiddenSuspendMode: isNoHiddenSuspendMode,
+} = resolveStartupRuntimeFlags({
+  isPackaged: app.isPackaged,
+  argv: process.argv,
+  env: process.env,
+});
+
+// Safe Chromium switches disabling unused desktop subsystems (zero security/sandbox impact)
+for (const sw of [
+  'disable-speech-api',
+  'disable-background-networking',
+  'disable-component-update',
+  'disable-domain-reliability',
+  'disable-sync',
+  'no-default-browser-check',
+] as const) {
+  app.commandLine.appendSwitch(sw);
+}
 
 // Allow isolated userData directory during automated E2E tests without touching real user state
 if (process.env.TERMI_USER_DATA_DIR) {
@@ -171,13 +188,54 @@ async function bootstrap(): Promise<void> {
     historyStoragePath: path.join(app.getPath('userData'), 'command-history.json'),
     dynamicSpecsCachePath: path.join(app.getPath('userData'), 'dynamic-cli-specs.json'),
   });
-  ecosystem = createTermiEcosystemServices(app.getPath('userData'), {
-    isAvailable: () => credentialVault.getStatus().osEncryptionAvailable,
-    encrypt: (plaintext) => credentialVault.encryptSecret(plaintext),
-    decrypt: (ciphertext) => credentialVault.decryptSecret(ciphertext),
-    getBackendName: () => credentialVault.getStatus().backend,
-  });
-  ecosystem.commands.mergeDynamicSpecs(intellisense.dynamicSpecProvider.getDynamicSpecs());
+  ecosystem = createTermiEcosystemServices(
+    app.getPath('userData'),
+    {
+      isAvailable: () => credentialVault.getStatus().osEncryptionAvailable,
+      encrypt: (plaintext) => credentialVault.encryptSecret(plaintext),
+      decrypt: (ciphertext) => credentialVault.decryptSecret(ciphertext),
+      getBackendName: () => credentialVault.getStatus().backend,
+    },
+    {
+      onServiceCreated: (key, instance) => {
+        if (key === 'commands' && intellisense) {
+          (instance as TermiEcosystemServices['commands']).mergeDynamicSpecs(
+            intellisense.dynamicSpecProvider.getDynamicSpecs()
+          );
+        } else if (key === 'portForwards') {
+          (instance as TermiEcosystemServices['portForwards']).setOnStateChanged((snapshot) => {
+            windowManager?.broadcast(IPC_CHANNELS.EVT_PF_STATE, snapshot);
+          });
+        } else if (key === 'dualSftp') {
+          const ds = instance as TermiEcosystemServices['dualSftp'];
+          ds.setOpenDefaultEditor((fp) => {
+            void shell.openPath(fp);
+          });
+          ds.setOnStateChanged((snapshot) => {
+            windowManager?.broadcast(IPC_CHANNELS.EVT_SFTP_DUAL_STATE, snapshot);
+          });
+        } else if (key === 'gitSync') {
+          (instance as TermiEcosystemServices['gitSync']).setSettingsAdapter({
+            getSyncableSettings: () => {
+              const s = settingsStore!.getSettings();
+              return {
+                locale: s.locale,
+                themeId: s.themeId,
+                appearanceMode: s.appearanceMode,
+                terminal: s.terminal,
+                ambient: s.ambient,
+                intellisense: s.intellisense,
+                keybindings: s.keybindings,
+              };
+            },
+            applySyncableSettings: (patch) => {
+              settingsStore!.updateSettings(patch as PartialUserSettings);
+            },
+          });
+        }
+      },
+    }
+  );
 
   const ptyCallbacks = {
     onData: (evt: Parameters<ConstructorParameters<typeof PtyService>[2]['onData']>[0]) => {
@@ -186,8 +244,12 @@ async function bootstrap(): Promise<void> {
     },
     onExit: (evt: Parameters<ConstructorParameters<typeof PtyService>[2]['onExit']>[0]) => {
       ecosystem?.sessionLogs.stopSessionLog(evt.sessionId);
-      ecosystem?.sessionPathScripts.cleanupSession(evt.sessionId);
-      void ecosystem?.portForwards.stopTunnelsForSession(evt.sessionId);
+      if (ecosystem && isEcosystemServiceInitialized(ecosystem, 'sessionPathScripts')) {
+        ecosystem.sessionPathScripts.cleanupSession(evt.sessionId);
+      }
+      if (ecosystem && isEcosystemServiceInitialized(ecosystem, 'portForwards')) {
+        void ecosystem.portForwards.stopTunnelsForSession(evt.sessionId);
+      }
       intellisense?.engine.cancelSession(evt.sessionId);
       windowManager?.sendToSessionOwner(evt.sessionId, IPC_CHANNELS.EVT_PTY_EXIT, evt);
       windowManager?.removeSessionOwner(evt.sessionId);
@@ -200,7 +262,9 @@ async function bootstrap(): Promise<void> {
     },
     onCommandExecuted: ({ commandLine, cwd }: { sessionId: string; commandLine: string; cwd: string }) => {
       intellisense?.historyProvider.recordCommand(commandLine, cwd);
-      ecosystem?.workflows.onTerminalCommandExecuted(commandLine, cwd);
+      if (ecosystem && isEcosystemServiceInitialized(ecosystem, 'workflows')) {
+        ecosystem.workflows.onTerminalCommandExecuted(commandLine, cwd);
+      }
     },
     onCommandCompleted: ({
       commandLine,
@@ -266,82 +330,88 @@ async function bootstrap(): Promise<void> {
     getBackendName: () => credentialVault.getStatus().backend,
   };
 
-  mcpGateway = new McpAgentGateway({
-    ptyBridge: {
-      listSessions: async () => {
-        if (!ptyService) return [];
-        const list = await ptyService.listSessions();
-        return list.map((s) => ({
-          sessionId: s.sessionId,
-          profileId: s.profileId,
-          shellName: s.shellName,
-          cwd: s.cwd,
-          cols: s.cols,
-          rows: s.rows,
-          status: s.status,
-          exitCode: s.exitCode,
-          title: s.title,
-          createdAt: s.createdAt,
-          isAlternateScreen: s.isAlternateScreen,
-        }));
-      },
-      readSessionOutput: async (sessionId, opts) => {
-        if (!ptyService) return { found: false, output: '' };
-        const snap = await ptyService.getReattachSnapshot(sessionId, {
-          fromSeq: opts.fromSeq ?? 0,
-          maxLines: opts.maxLines,
-        });
-        if (!snap) return { found: false, output: '' };
-        const output = snap.replayBase64
-          ? Buffer.from(snap.replayBase64, 'base64').toString('utf8')
-          : '';
-        return {
-          found: true,
-          output,
-          lastSeq: snap.currentSeq,
-        };
-      },
-      writeSession: (sessionId, data) => {
-        if (!ptyService) return false;
-        return ptyService.write(sessionId, data);
-      },
-      createSession: async (opts) => {
-        if (!ptyService) throw new Error('PTY service unavailable');
-        const profiles = await getDiscoveredShells();
-        const profile =
-          (opts.profileId ? profiles.find((p) => p.id === opts.profileId) : undefined) ??
-          profiles.find((p) => p.isDefault) ??
-          profiles[0];
-        if (!profile) throw new Error('No shell profiles available');
-        const created = await ptyService.createSession({
-          profile: opts.title ? { ...profile, name: opts.title } : profile,
-          cwd: opts.cwd,
-          cols: 100,
-          rows: 30,
-          shellIntegration: true,
-        });
-        return {
-          sessionId: created.sessionId,
-          profileId: created.profileId,
-          shellName: created.shellName,
-          cwd: created.cwd,
-          cols: created.cols,
-          rows: created.rows,
-        };
-      },
-    },
-    policy: ecosystem.policy,
-    secretProtector: secretProtectorAdapter,
-    storageDir: app.getPath('userData'),
-    defaultApprovalTimeoutMs: settings.mcpGateway?.approvalTimeoutMs ?? 60_000,
-    onStateChanged: (snapshot) => {
-      windowManager?.broadcast(IPC_CHANNELS.EVT_MCP_GATEWAY_STATE, snapshot);
-    },
-  });
+  const ensureMcpGateway = (): McpAgentGateway => {
+    if (!mcpGateway) {
+      const curSettings = settingsStore!.getSettings();
+      mcpGateway = new McpAgentGateway({
+        ptyBridge: {
+          listSessions: async () => {
+            if (!ptyService) return [];
+            const list = await ptyService.listSessions();
+            return list.map((s) => ({
+              sessionId: s.sessionId,
+              profileId: s.profileId,
+              shellName: s.shellName,
+              cwd: s.cwd,
+              cols: s.cols,
+              rows: s.rows,
+              status: s.status,
+              exitCode: s.exitCode,
+              title: s.title,
+              createdAt: s.createdAt,
+              isAlternateScreen: s.isAlternateScreen,
+            }));
+          },
+          readSessionOutput: async (sessionId, opts) => {
+            if (!ptyService) return { found: false, output: '' };
+            const snap = await ptyService.getReattachSnapshot(sessionId, {
+              fromSeq: opts.fromSeq ?? 0,
+              maxLines: opts.maxLines,
+            });
+            if (!snap) return { found: false, output: '' };
+            const output = snap.replayBase64
+              ? Buffer.from(snap.replayBase64, 'base64').toString('utf8')
+              : '';
+            return {
+              found: true,
+              output,
+              lastSeq: snap.currentSeq,
+            };
+          },
+          writeSession: (sessionId, data) => {
+            if (!ptyService) return false;
+            return ptyService.write(sessionId, data);
+          },
+          createSession: async (opts) => {
+            if (!ptyService) throw new Error('PTY service unavailable');
+            const profiles = await getDiscoveredShells();
+            const profile =
+              (opts.profileId ? profiles.find((p) => p.id === opts.profileId) : undefined) ??
+              profiles.find((p) => p.isDefault) ??
+              profiles[0];
+            if (!profile) throw new Error('No shell profiles available');
+            const created = await ptyService.createSession({
+              profile: opts.title ? { ...profile, name: opts.title } : profile,
+              cwd: opts.cwd,
+              cols: 100,
+              rows: 30,
+              shellIntegration: true,
+            });
+            return {
+              sessionId: created.sessionId,
+              profileId: created.profileId,
+              shellName: created.shellName,
+              cwd: created.cwd,
+              cols: created.cols,
+              rows: created.rows,
+            };
+          },
+        },
+        policy: ecosystem!.policy,
+        secretProtector: secretProtectorAdapter,
+        storageDir: app.getPath('userData'),
+        defaultApprovalTimeoutMs: curSettings.mcpGateway?.approvalTimeoutMs ?? 60_000,
+        onStateChanged: (snapshot) => {
+          windowManager?.broadcast(IPC_CHANNELS.EVT_MCP_GATEWAY_STATE, snapshot);
+        },
+      });
+    }
+    return mcpGateway;
+  };
 
-  // Strictly opt-in: OFF by default until the user explicitly enables it
+  // Strictly opt-in: lazily constructed unless user explicitly enabled MCP Gateway
   if (settings.mcpGateway?.enabled) {
-    void mcpGateway
+    void ensureMcpGateway()
       .configure({
         enabled: true,
         port: settings.mcpGateway.port ?? 0,
@@ -351,13 +421,6 @@ async function bootstrap(): Promise<void> {
       .catch((err) => {
         console.warn('[mcp-gateway] auto-start failed:', err instanceof Error ? err.message : String(err));
       });
-  } else {
-    void mcpGateway.configure({
-      enabled: false,
-      port: settings.mcpGateway?.port ?? 0,
-      persistTokenWithSafeStorage: Boolean(settings.mcpGateway?.persistTokenWithSafeStorage),
-      approvalTimeoutMs: settings.mcpGateway?.approvalTimeoutMs ?? 60_000,
-    });
   }
 
   const devServerUrl = process.env.TERMI_DEV_SERVER_URL;
@@ -532,7 +595,7 @@ async function bootstrap(): Promise<void> {
     ptyService,
     intellisense,
     ecosystem,
-    mcpGateway,
+    getMcpGateway: ensureMcpGateway,
     settingsStore,
     credentialVault,
     updateService,
@@ -543,33 +606,15 @@ async function bootstrap(): Promise<void> {
     rendererHtmlPath,
   });
 
-  ecosystem.sessionLogs.enforceRetention();
-  ecosystem.portForwards.setOnStateChanged((snapshot) => {
-    windowManager?.broadcast(IPC_CHANNELS.EVT_PF_STATE, snapshot);
-  });
-  ecosystem.dualSftp.setOpenDefaultEditor((fp) => {
-    void shell.openPath(fp);
-  });
-  ecosystem.dualSftp.setOnStateChanged((snapshot) => {
-    windowManager?.broadcast(IPC_CHANNELS.EVT_SFTP_DUAL_STATE, snapshot);
-  });
-  ecosystem.gitSync.setSettingsAdapter({
-    getSyncableSettings: () => {
-      const s = settingsStore!.getSettings();
-      return {
-        locale: s.locale,
-        themeId: s.themeId,
-        appearanceMode: s.appearanceMode,
-        terminal: s.terminal,
-        ambient: s.ambient,
-        intellisense: s.intellisense,
-        keybindings: s.keybindings,
-      };
-    },
-    applySyncableSettings: (patch) => {
-      settingsStore!.updateSettings(patch as PartialUserSettings);
-    },
-  });
+  // Defer session log retention scan off the critical cold-start path
+  const retentionTimer = setTimeout(() => {
+    try {
+      ecosystem?.sessionLogs.enforceRetention();
+    } catch {
+      // Non-fatal
+    }
+  }, 4000);
+  retentionTimer.unref?.();
 
   registerEcosystemIpcHandlers({
     isManagedWebContents: (wc) => Boolean(windowManager?.isManagedWebContents(wc)),
@@ -662,7 +707,7 @@ async function performOrderedShutdown(keepSessionsInBackground?: boolean): Promi
   windowManager?.markQuitting();
   windowManager?.disposeAll();
 
-  if (ecosystem?.sessionPathScripts) {
+  if (ecosystem && isEcosystemServiceInitialized(ecosystem, 'sessionPathScripts')) {
     try {
       ecosystem.sessionPathScripts.disposeAll();
     } catch {
@@ -670,7 +715,7 @@ async function performOrderedShutdown(keepSessionsInBackground?: boolean): Promi
     }
   }
 
-  if (ecosystem?.dualSftp) {
+  if (ecosystem && isEcosystemServiceInitialized(ecosystem, 'dualSftp')) {
     try {
       await Promise.race([
         ecosystem.dualSftp.disposeAll(),
@@ -681,7 +726,7 @@ async function performOrderedShutdown(keepSessionsInBackground?: boolean): Promi
     }
   }
 
-  if (ecosystem?.portForwards) {
+  if (ecosystem && isEcosystemServiceInitialized(ecosystem, 'portForwards')) {
     try {
       await Promise.race([
         ecosystem.portForwards.disposeAll(),

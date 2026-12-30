@@ -14,6 +14,11 @@ import {
   IntelliSenseQueryHistorySchema,
   IntelliSenseQueryRequestSchema,
   LaunchElevatedRequestSchema,
+  McpGatewayDeleteAgentSchema,
+  McpGatewayResolveApprovalSchema,
+  McpGatewayRotateTokenSchema,
+  McpGatewaySetEnabledSchema,
+  McpGatewayUpsertAgentSchema,
   OpenExternalUrlSchema,
   OpenLocalPathSchema,
   PartialUserSettingsSchema,
@@ -44,7 +49,7 @@ import {
   type UpdateDistributionChannel,
 } from '@termi/shared';
 import type { DefaultIntelliSenseBundle } from '@termi/intellisense';
-import type { TermiEcosystemServices } from '@termi/ecosystem';
+import type { McpAgentGateway, TermiEcosystemServices } from '@termi/ecosystem';
 import type { PlatformAdapter } from '@termi/platform';
 import type { PtyBackend } from '../pty/pty-backend.js';
 import type { SettingsStore } from '../storage/settings-store.js';
@@ -94,6 +99,7 @@ export function registerIpcHandlers(deps: {
   ptyService: PtyBackend;
   intellisense: DefaultIntelliSenseBundle;
   ecosystem: TermiEcosystemServices;
+  mcpGateway?: McpAgentGateway;
   settingsStore: SettingsStore;
   credentialVault: CredentialVaultService;
   updateService: UpdateService;
@@ -875,5 +881,88 @@ export function registerIpcHandlers(deps: {
       ...res,
       status: deps.intellisense.dynamicSpecProvider.getStatus(),
     };
+  });
+
+  // --- Prompt 9: Local RBAC MCP Agent Gateway (127.0.0.1 loopback only) ---
+  handle(IPC_CHANNELS.MCP_GATEWAY_GET_STATE, () => {
+    if (!deps.mcpGateway) {
+      throw new Error('MCP Agent Gateway is not initialized');
+    }
+    return deps.mcpGateway.getStateSnapshot();
+  });
+
+  handle(IPC_CHANNELS.MCP_GATEWAY_SET_ENABLED, async (_event, rawArg) => {
+    if (!deps.mcpGateway) {
+      throw new Error('MCP Agent Gateway is not initialized');
+    }
+    const req = McpGatewaySetEnabledSchema.parse(rawArg);
+    const cur = deps.settingsStore.getSettings().mcpGateway ?? {
+      enabled: false,
+      port: 0,
+      persistTokenWithSafeStorage: false,
+      approvalTimeoutMs: 60_000,
+    };
+    const nextCfg = {
+      enabled: req.enabled,
+      port: req.port ?? cur.port,
+      persistTokenWithSafeStorage:
+        req.persistTokenWithSafeStorage ?? cur.persistTokenWithSafeStorage,
+      approvalTimeoutMs: req.approvalTimeoutMs ?? cur.approvalTimeoutMs,
+    };
+    const updatedSettings = deps.settingsStore.updateSettings({ mcpGateway: nextCfg });
+    deps.windowManager.broadcast(IPC_CHANNELS.EVT_SETTINGS_SYNC, { settings: updatedSettings });
+    const state = await deps.mcpGateway.configure(nextCfg);
+    return state;
+  });
+
+  handle(IPC_CHANNELS.MCP_GATEWAY_ROTATE_TOKEN, (_event, rawArg) => {
+    if (!deps.mcpGateway) {
+      throw new Error('MCP Agent Gateway is not initialized');
+    }
+    const req = McpGatewayRotateTokenSchema.parse(rawArg ?? {});
+    return deps.mcpGateway.rotateToken(req.agentId);
+  });
+
+  handle(IPC_CHANNELS.MCP_GATEWAY_UPSERT_AGENT, (_event, rawArg) => {
+    if (!deps.mcpGateway) {
+      throw new Error('MCP Agent Gateway is not initialized');
+    }
+    const req = McpGatewayUpsertAgentSchema.parse(rawArg);
+    return deps.mcpGateway.upsertAgent(req);
+  });
+
+  handle(IPC_CHANNELS.MCP_GATEWAY_DELETE_AGENT, (_event, rawArg) => {
+    if (!deps.mcpGateway) {
+      throw new Error('MCP Agent Gateway is not initialized');
+    }
+    const req = McpGatewayDeleteAgentSchema.parse(rawArg);
+    return deps.mcpGateway.deleteAgent(req.agentId);
+  });
+
+  handle(IPC_CHANNELS.MCP_GATEWAY_RESOLVE_APPROVAL, (_event, rawArg) => {
+    if (!deps.mcpGateway) {
+      throw new Error('MCP Agent Gateway is not initialized');
+    }
+    const req = McpGatewayResolveApprovalSchema.parse(rawArg);
+    const result = deps.mcpGateway.resolveApproval(req);
+    return {
+      ...result,
+      state: deps.mcpGateway.getStateSnapshot(),
+    };
+  });
+
+  handle(IPC_CHANNELS.MCP_GATEWAY_GET_AUDIT, () => {
+    if (!deps.mcpGateway) {
+      return { records: [] };
+    }
+    return { records: deps.mcpGateway.getAuditLog(200) };
+  });
+
+  handle(IPC_CHANNELS.MCP_GATEWAY_CLEAR_AUDIT, () => {
+    if (!deps.mcpGateway) {
+      return { ok: false, records: [] };
+    }
+    deps.mcpGateway.clearAuditLog();
+    return { ok: true, records: [] };
   });
 }

@@ -14,6 +14,7 @@ export * from './intellisense/osc-parser.js';
 export * from './security/policies.js';
 export * from './security/terminal-shield.js';
 export * from './security/output-shield.js';
+export * from './security/mcp-output-sanitizer.js';
 export * from './pty-host/protocol.js';
 export * from './security/update-integrity.js';
 export * from './security/secret-redactor.js';

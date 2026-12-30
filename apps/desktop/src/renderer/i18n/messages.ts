@@ -152,6 +152,7 @@ export interface UiMessages {
       explorer: string;
       cliShim: string;
       defaultTerm: string;
+      mcpGateway: string;
       extensions: string;
       diagnostics: string;
     };
@@ -575,6 +576,74 @@ export interface UiMessages {
     ptyHostFallbackBanner: string;
     ptyHostRestartDisabledBanner: string;
   };
+  mcpGateway: {
+    title: string;
+    subtitle: string;
+    statusRunning: string;
+    statusStopped: string;
+    enableLabel: string;
+    enableDesc: string;
+    endpointLabel: string;
+    portLabel: string;
+    applyPortBtn: string;
+    persistTokenLabel: string;
+    persistTokenDesc: string;
+    safeStorageUnavailableNote: string;
+    securityNote: string;
+    openInAiHubBtn: string;
+    agentsTitle: string;
+    addAgentPlaceholder: string;
+    addAgentBtn: string;
+    roleLabel: string;
+    roles: {
+      'read-only': string;
+      'create-session': string;
+      'write-with-approval': string;
+      'write-trusted': string;
+    };
+    copyTokenBtn: string;
+    copiedTokenLabel: string;
+    rotateTokenBtn: string;
+    deleteAgentBtn: string;
+    defaultBadge: string;
+    pendingTitle: string;
+    pendingEmpty: string;
+    modalTitle: string;
+    modalSubtitle: string;
+    modalAgentLabel: string;
+    modalSessionLabel: string;
+    modalCwdLabel: string;
+    modalCommandLabel: string;
+    modalRiskLabel: string;
+    modalHashLabel: string;
+    modalExpiresIn: string;
+    riskLevels: {
+      safe: string;
+      caution: string;
+      destructive: string;
+    };
+    approveBtn: string;
+    rejectBtn: string;
+    auditTitle: string;
+    auditEmpty: string;
+    clearAuditBtn: string;
+    refreshBtn: string;
+    auditColTime: string;
+    auditColAgent: string;
+    auditColTool: string;
+    auditColSession: string;
+    auditColCommand: string;
+    auditColDecision: string;
+    auditColApprovedBy: string;
+    auditColHash: string;
+    decisions: {
+      allowed: string;
+      denied: string;
+      approved: string;
+      rejected: string;
+      expired: string;
+    };
+  };
 }
 
 export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
@@ -733,6 +802,7 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
         explorer: 'Windows Explorer Context Menu ("Open in Termi")',
         cliShim: 'CLI Launcher (`termi` in User PATH)',
         defaultTerm: 'Default Terminal Policy (MSIX / ITerminalHandoff)',
+        mcpGateway: 'Local MCP Agent Gateway (Loopback RBAC)',
         extensions: 'Packs & WASM Sandbox Plugins',
         diagnostics: 'Process Memory, ConPTY & PID Diagnostics',
       },
@@ -1208,6 +1278,80 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       ptyHostRestartDisabledBanner:
         'OS credential encryption unavailable; cross-restart PTY reattachment is disabled (in-app reload still works).',
     },
+    mcpGateway: {
+      title: 'Local MCP Agent Gateway (Loopback)',
+      subtitle:
+        'Built-in Streamable HTTP MCP server strictly bound to 127.0.0.1 with DNS rebinding protection, per-agent RBAC, single-use SHA-256 command approval, and redacted audit logging.',
+      statusRunning: 'Listening (127.0.0.1)',
+      statusStopped: 'Stopped (Default Off)',
+      enableLabel: 'Enable Local MCP Server',
+      enableDesc:
+        'Off by default. Exposes list_sessions, read_session_output, create_session, and send_command only on 127.0.0.1 with Bearer token authentication.',
+      endpointLabel: 'Endpoint:',
+      portLabel: 'Port (0 = auto):',
+      applyPortBtn: 'Apply',
+      persistTokenLabel: 'Persist tokens via OS safeStorage',
+      persistTokenDesc:
+        'When off, fresh CSPRNG Bearer tokens are generated on every server start. When on, tokens are encrypted with OS safeStorage (fail-closed).',
+      safeStorageUnavailableNote:
+        'OS credential encryption unavailable — tokens stay strictly in memory only.',
+      securityNote:
+        'Security: Bound exclusively to 127.0.0.1 (no LAN exposure), validates Host/Origin against DNS rebinding, strips OSC 52/OSC 8/CSI/Kitty escapes, and marks terminal output as untrusted data.',
+      openInAiHubBtn: 'Manage in AI Hub → MCP',
+      agentsTitle: 'Registered Local Agents & Permissions',
+      addAgentPlaceholder: 'Agent name (e.g. Claude Code, Codex CLI)',
+      addAgentBtn: 'Add Agent',
+      roleLabel: 'Role',
+      roles: {
+        'read-only': 'Read-only (default)',
+        'create-session': 'Read + Create session',
+        'write-with-approval': 'Write with approval',
+        'write-trusted': 'Write trusted (safe auto, risky approved)',
+      },
+      copyTokenBtn: 'Copy Token',
+      copiedTokenLabel: 'Copied',
+      rotateTokenBtn: 'Rotate',
+      deleteAgentBtn: 'Remove',
+      defaultBadge: 'default',
+      pendingTitle: 'Pending Command Approvals',
+      pendingEmpty: 'No pending commands waiting for approval.',
+      modalTitle: 'Approve Agent Command',
+      modalSubtitle:
+        'An external local MCP agent requested executing a command in your terminal. Review every byte carefully before approving.',
+      modalAgentLabel: 'Agent',
+      modalSessionLabel: 'Session',
+      modalCwdLabel: 'Directory',
+      modalCommandLabel: 'Exact Command',
+      modalRiskLabel: 'Risk',
+      modalHashLabel: 'SHA-256 Approval Hash',
+      modalExpiresIn: 'Expires in {sec}s (fail-closed)',
+      riskLevels: {
+        safe: 'Low Risk',
+        caution: 'Caution',
+        destructive: 'Destructive',
+      },
+      approveBtn: 'Approve & Execute',
+      rejectBtn: 'Reject',
+      auditTitle: 'MCP Gateway Audit Log (Redacted)',
+      auditEmpty: 'No MCP agent requests recorded yet.',
+      clearAuditBtn: 'Clear Log',
+      refreshBtn: 'Refresh',
+      auditColTime: 'Time',
+      auditColAgent: 'Agent',
+      auditColTool: 'Tool',
+      auditColSession: 'Session',
+      auditColCommand: 'Command',
+      auditColDecision: 'Decision',
+      auditColApprovedBy: 'Approved By',
+      auditColHash: 'SHA-256',
+      decisions: {
+        allowed: 'Allowed',
+        denied: 'Denied',
+        approved: 'Approved',
+        rejected: 'Rejected',
+        expired: 'Expired',
+      },
+    },
   },
   vi: {
     nav: {
@@ -1364,6 +1508,7 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
         explorer: 'Menu chuột phải Explorer ("Open in Termi")',
         cliShim: 'Trình khởi chạy CLI (`termi` trong User PATH)',
         defaultTerm: 'Chính sách Terminal mặc định (MSIX / ITerminalHandoff)',
+        mcpGateway: 'Cổng Agent MCP cục bộ (Loopback RBAC)',
         extensions: 'Gói mở rộng & Plugin Sandbox WASM',
         diagnostics: 'Chẩn đoán RAM tiến trình, ConPTY & PID',
       },
@@ -1840,6 +1985,80 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
         'Không thể dùng PTY Host độc lập ({reason}); đang chạy chế độ dự phòng nội tiến trình.',
       ptyHostRestartDisabledBanner:
         'Không có mã hóa bảo mật OS; khôi phục phiên xuyên lần khởi động lại đã bị tắt (tải lại giao diện vẫn hoạt động).',
+    },
+    mcpGateway: {
+      title: 'Cổng Agent MCP cục bộ (Loopback)',
+      subtitle:
+        'Máy chủ MCP Streamable HTTP tích hợp chỉ lắng nghe trên 127.0.0.1, chặn DNS rebinding, phân quyền RBAC theo agent, duyệt lệnh SHA-256 dùng một lần và nhật ký kiểm toán đã lọc bí mật.',
+      statusRunning: 'Đang lắng nghe (127.0.0.1)',
+      statusStopped: 'Đang tắt (Mặc định)',
+      enableLabel: 'Bật máy chủ MCP cục bộ',
+      enableDesc:
+        'Mặc định tắt. Chỉ mở list_sessions, read_session_output, create_session và send_command trên 127.0.0.1 kèm xác thực Bearer token.',
+      endpointLabel: 'Điểm cuối:',
+      portLabel: 'Cổng (0 = tự động):',
+      applyPortBtn: 'Áp dụng',
+      persistTokenLabel: 'Lưu token qua OS safeStorage',
+      persistTokenDesc:
+        'Khi tắt, hệ thống sinh token CSPRNG mới mỗi lần khởi động máy chủ. Khi bật, token được mã hóa bằng OS safeStorage (fail-closed).',
+      safeStorageUnavailableNote:
+        'Không có mã hóa bảo mật OS — token chỉ được giữ trong bộ nhớ.',
+      securityNote:
+        'An ninh: Chỉ gắn vào 127.0.0.1 (không mở ra LAN), kiểm tra Host/Origin chống DNS rebinding, lọc bỏ chuỗi OSC 52/OSC 8/CSI/Kitty và đánh dấu đầu ra terminal là dữ liệu không tin cậy.',
+      openInAiHubBtn: 'Quản lý tại AI Hub → MCP',
+      agentsTitle: 'Danh sách Agent cục bộ & Phân quyền',
+      addAgentPlaceholder: 'Tên agent (vd: Claude Code, Codex CLI)',
+      addAgentBtn: 'Thêm Agent',
+      roleLabel: 'Quyền hạn',
+      roles: {
+        'read-only': 'Chỉ đọc (mặc định)',
+        'create-session': 'Đọc + Tạo phiên',
+        'write-with-approval': 'Ghi cần duyệt lệnh',
+        'write-trusted': 'Ghi tin cậy (an toàn tự chạy, rủi ro cần duyệt)',
+      },
+      copyTokenBtn: 'Sao chép token',
+      copiedTokenLabel: 'Đã sao chép',
+      rotateTokenBtn: 'Đổi token',
+      deleteAgentBtn: 'Xóa',
+      defaultBadge: 'mặc định',
+      pendingTitle: 'Hàng đợi lệnh chờ duyệt',
+      pendingEmpty: 'Không có lệnh nào đang chờ duyệt.',
+      modalTitle: 'Phê duyệt lệnh từ Agent',
+      modalSubtitle:
+        'Một agent MCP cục bộ yêu cầu chạy lệnh trong terminal của bạn. Hãy kiểm tra kỹ toàn bộ nội dung trước khi phê duyệt.',
+      modalAgentLabel: 'Tác nhân Agent',
+      modalSessionLabel: 'Phiên',
+      modalCwdLabel: 'Thư mục',
+      modalCommandLabel: 'Lệnh chính xác',
+      modalRiskLabel: 'Mức rủi ro',
+      modalHashLabel: 'Mã băm phê duyệt SHA-256',
+      modalExpiresIn: 'Hết hạn sau {sec}s (tự từ chối)',
+      riskLevels: {
+        safe: 'Rủi ro thấp',
+        caution: 'Cần thận trọng',
+        destructive: 'Có nguy cơ phá hủy',
+      },
+      approveBtn: 'Duyệt & Thực thi',
+      rejectBtn: 'Từ chối',
+      auditTitle: 'Nhật ký kiểm toán MCP Gateway (Đã lọc bí mật)',
+      auditEmpty: 'Chưa ghi nhận yêu cầu nào từ agent MCP.',
+      clearAuditBtn: 'Xóa nhật ký',
+      refreshBtn: 'Làm mới',
+      auditColTime: 'Thời gian',
+      auditColAgent: 'Tác nhân Agent',
+      auditColTool: 'Công cụ',
+      auditColSession: 'Phiên',
+      auditColCommand: 'Lệnh',
+      auditColDecision: 'Quyết định',
+      auditColApprovedBy: 'Người duyệt',
+      auditColHash: 'Mã băm SHA-256',
+      decisions: {
+        allowed: 'Cho phép',
+        denied: 'Từ chối quyền',
+        approved: 'Đã duyệt',
+        rejected: 'Đã bác bỏ',
+        expired: 'Hết hạn',
+      },
     },
   },
 };

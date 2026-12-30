@@ -31,6 +31,7 @@ export * from './identity/gpg-manager.js';
 export * from './identity/git-center.js';
 export * from './ai/ai-hub.js';
 export * from './ai/mcp-manager.js';
+export * from './ai/mcp-agent-gateway.js';
 export * from './ai/remote-ai-provider.js';
 export * from './ai/skills-plugins.js';
 export * from './ai/pack-manager.js';

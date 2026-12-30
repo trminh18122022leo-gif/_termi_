@@ -1,3 +1,7 @@
+import type {
+  McpAuditRecord,
+  McpGatewayStateSnapshot,
+} from '@termi/ecosystem';
 import { create } from 'zustand';
 import {
   BUILTIN_THEMES,
@@ -14,6 +18,7 @@ import {
   type CommandBlockMark,
   type CommandBlockRecord,
   type PaneNode,
+  type McpAgentRole,
   type PartialUserSettings,
   type PersistedPaneNode,
   type PersistedWorkspaceLayout,
@@ -150,6 +155,27 @@ export interface TermiStoreState {
     state: 'ready' | 'reconnecting' | 'crashed' | 'fallback';
   } | null;
   resolveQuitPrompt: (action: 'quit-all' | 'keep-background' | 'cancel', rememberChoice: boolean) => Promise<void>;
+
+  mcpGatewayState: McpGatewayStateSnapshot | null;
+  mcpGatewayAudit: McpAuditRecord[];
+  refreshMcpGateway: () => Promise<void>;
+  setMcpGatewayEnabled: (req: {
+    enabled: boolean;
+    port?: number;
+    persistTokenWithSafeStorage?: boolean;
+    approvalTimeoutMs?: number;
+  }) => Promise<void>;
+  upsertMcpAgent: (req: { id?: string; name: string; role: McpAgentRole }) => Promise<void>;
+  deleteMcpAgent: (agentId: string) => Promise<void>;
+  rotateMcpToken: (agentId?: string) => Promise<void>;
+  resolveMcpApproval: (req: {
+    approvalId: string;
+    decision: 'approve' | 'reject';
+    approvalToken?: string;
+    expectedCommand?: string;
+    expectedSessionId?: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  clearMcpAudit: () => Promise<void>;
 
   commandPaletteOpen: boolean;
   tabSwitcherOpen: boolean;
@@ -658,6 +684,8 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
   pendingOsc52Read: null,
   pendingQuitPrompt: null,
   ptyHostStatus: null,
+  mcpGatewayState: null,
+  mcpGatewayAudit: [],
 
   commandPaletteOpen: false,
   tabSwitcherOpen: false,
@@ -1357,6 +1385,24 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
       void window.termi.pty
         .getHostStatus()
         .then((s) => set({ ptyHostStatus: s }))
+        .catch(() => {});
+
+      window.termi.mcpGateway.onStateChanged((mcpState) => {
+        set({ mcpGatewayState: mcpState });
+        void window.termi.mcpGateway
+          .getAudit()
+          .then((res) => set({ mcpGatewayAudit: res.records }))
+          .catch(() => {});
+      });
+
+      void window.termi.mcpGateway
+        .getState()
+        .then((mcpState) => set({ mcpGatewayState: mcpState }))
+        .catch(() => {});
+
+      void window.termi.mcpGateway
+        .getAudit()
+        .then((res) => set({ mcpGatewayAudit: res.records }))
         .catch(() => {});
 
       window.termi.window.onMaximizedChanged(({ isMaximized }) => {
@@ -2270,6 +2316,59 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
   resolveQuitPrompt: async (action, rememberChoice) => {
     set({ pendingQuitPrompt: null });
     await window.termi.app.resolveQuitPolicy({ action, rememberChoice });
+  },
+
+  refreshMcpGateway: async () => {
+    try {
+      const [st, aud] = await Promise.all([
+        window.termi.mcpGateway.getState(),
+        window.termi.mcpGateway.getAudit(),
+      ]);
+      set({ mcpGatewayState: st, mcpGatewayAudit: aud.records });
+    } catch {
+      // Non-fatal
+    }
+  },
+
+  setMcpGatewayEnabled: async (req) => {
+    const st = await window.termi.mcpGateway.setEnabled(req);
+    set({ mcpGatewayState: st });
+  },
+
+  upsertMcpAgent: async (req) => {
+    const res = await window.termi.mcpGateway.upsertAgent(req);
+    set({ mcpGatewayState: res.state });
+  },
+
+  deleteMcpAgent: async (agentId) => {
+    const res = await window.termi.mcpGateway.deleteAgent(agentId);
+    set({ mcpGatewayState: res.state });
+  },
+
+  rotateMcpToken: async (agentId) => {
+    const res = await window.termi.mcpGateway.rotateToken({ agentId });
+    set({ mcpGatewayState: res.state });
+  },
+
+  resolveMcpApproval: async (req) => {
+    const res = await window.termi.mcpGateway.resolveApproval(req);
+    set({ mcpGatewayState: res.state });
+    try {
+      const aud = await window.termi.mcpGateway.getAudit();
+      set({ mcpGatewayAudit: aud.records });
+    } catch {
+      // Non-fatal
+    }
+    return { ok: res.ok, error: res.error };
+  },
+
+  clearMcpAudit: async () => {
+    const res = await window.termi.mcpGateway.clearAudit();
+    set({ mcpGatewayAudit: res.records });
+    void window.termi.mcpGateway
+      .getState()
+      .then((st) => set({ mcpGatewayState: st }))
+      .catch(() => {});
   },
 
   approveOsc52Read: async () => {

@@ -13,6 +13,7 @@ import { SplitPaneContainer } from './components/SplitPaneContainer.js';
 import { StatusBar } from './components/StatusBar.js';
 import { MultiLinePasteModal, Osc52ReadModal } from './components/MultiLinePasteModal.js';
 import { QuitConfirmModal } from './components/QuitConfirmModal.js';
+import { McpApprovalModal } from './components/McpApprovalModal.js';
 import { AmbientBackdrop } from './components/AmbientBackdrop.js';
 import { ErrorBoundary } from './components/ErrorBoundary.js';
 
@@ -326,6 +327,7 @@ export const App: React.FC = () => {
       <MultiLinePasteModal />
       <Osc52ReadModal />
       <QuitConfirmModal />
+      <McpApprovalModal />
       {commandPaletteOpen && (
         <ErrorBoundary
           scopeLabel="Command Palette"

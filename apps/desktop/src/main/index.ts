@@ -8,7 +8,11 @@ import {
 } from '@termi/shared';
 import { createPlatformAdapter } from '@termi/platform';
 import { createDefaultIntelliSenseEngine, type DefaultIntelliSenseBundle } from '@termi/intellisense';
-import { createTermiEcosystemServices, type TermiEcosystemServices } from '@termi/ecosystem';
+import {
+  createTermiEcosystemServices,
+  McpAgentGateway,
+  type TermiEcosystemServices,
+} from '@termi/ecosystem';
 import { PtyService } from './pty/pty-service.js';
 import { PtyHostClient } from './pty/pty-host-client.js';
 import type { PtyBackend } from './pty/pty-backend.js';
@@ -71,6 +75,7 @@ let shutdownStarted = false;
 let shutdownComplete = false;
 let intellisense: DefaultIntelliSenseBundle | null = null;
 let ecosystem: TermiEcosystemServices | null = null;
+let mcpGateway: McpAgentGateway | null = null;
 let settingsStore: SettingsStore | null = null;
 let updateService: UpdateService | null = null;
 let cachedShells: ShellProfile[] | null = null;
@@ -236,6 +241,110 @@ async function bootstrap(): Promise<void> {
   ptyService.setPolicy(initialPolicy);
   // Start reconnection attempt in parallel with window creation (never blocks ready-to-show)
   void ptyService.init();
+
+  const secretProtectorAdapter = {
+    isAvailable: () => credentialVault.getStatus().osEncryptionAvailable,
+    encrypt: (plaintext: string) => credentialVault.encryptSecret(plaintext),
+    decrypt: (ciphertext: string | Buffer) =>
+      credentialVault.decryptSecret(
+        typeof ciphertext === 'string' ? Buffer.from(ciphertext, 'base64') : ciphertext
+      ),
+    getBackendName: () => credentialVault.getStatus().backend,
+  };
+
+  mcpGateway = new McpAgentGateway({
+    ptyBridge: {
+      listSessions: async () => {
+        if (!ptyService) return [];
+        const list = await ptyService.listSessions();
+        return list.map((s) => ({
+          sessionId: s.sessionId,
+          profileId: s.profileId,
+          shellName: s.shellName,
+          cwd: s.cwd,
+          cols: s.cols,
+          rows: s.rows,
+          status: s.status,
+          exitCode: s.exitCode,
+          title: s.title,
+          createdAt: s.createdAt,
+          isAlternateScreen: s.isAlternateScreen,
+        }));
+      },
+      readSessionOutput: async (sessionId, opts) => {
+        if (!ptyService) return { found: false, output: '' };
+        const snap = await ptyService.getReattachSnapshot(sessionId, {
+          fromSeq: opts.fromSeq ?? 0,
+          maxLines: opts.maxLines,
+        });
+        if (!snap) return { found: false, output: '' };
+        const output = snap.replayBase64
+          ? Buffer.from(snap.replayBase64, 'base64').toString('utf8')
+          : '';
+        return {
+          found: true,
+          output,
+          lastSeq: snap.currentSeq,
+        };
+      },
+      writeSession: (sessionId, data) => {
+        if (!ptyService) return false;
+        return ptyService.write(sessionId, data);
+      },
+      createSession: async (opts) => {
+        if (!ptyService) throw new Error('PTY service unavailable');
+        const profiles = await getDiscoveredShells();
+        const profile =
+          (opts.profileId ? profiles.find((p) => p.id === opts.profileId) : undefined) ??
+          profiles.find((p) => p.isDefault) ??
+          profiles[0];
+        if (!profile) throw new Error('No shell profiles available');
+        const created = await ptyService.createSession({
+          profile: opts.title ? { ...profile, name: opts.title } : profile,
+          cwd: opts.cwd,
+          cols: 100,
+          rows: 30,
+          shellIntegration: true,
+        });
+        return {
+          sessionId: created.sessionId,
+          profileId: created.profileId,
+          shellName: created.shellName,
+          cwd: created.cwd,
+          cols: created.cols,
+          rows: created.rows,
+        };
+      },
+    },
+    policy: ecosystem.policy,
+    secretProtector: secretProtectorAdapter,
+    storageDir: app.getPath('userData'),
+    defaultApprovalTimeoutMs: settings.mcpGateway?.approvalTimeoutMs ?? 60_000,
+    onStateChanged: (snapshot) => {
+      windowManager?.broadcast(IPC_CHANNELS.EVT_MCP_GATEWAY_STATE, snapshot);
+    },
+  });
+
+  // Strictly opt-in: OFF by default until the user explicitly enables it
+  if (settings.mcpGateway?.enabled) {
+    void mcpGateway
+      .configure({
+        enabled: true,
+        port: settings.mcpGateway.port ?? 0,
+        persistTokenWithSafeStorage: Boolean(settings.mcpGateway.persistTokenWithSafeStorage),
+        approvalTimeoutMs: settings.mcpGateway.approvalTimeoutMs ?? 60_000,
+      })
+      .catch((err) => {
+        console.warn('[mcp-gateway] auto-start failed:', err instanceof Error ? err.message : String(err));
+      });
+  } else {
+    void mcpGateway.configure({
+      enabled: false,
+      port: settings.mcpGateway?.port ?? 0,
+      persistTokenWithSafeStorage: Boolean(settings.mcpGateway?.persistTokenWithSafeStorage),
+      approvalTimeoutMs: settings.mcpGateway?.approvalTimeoutMs ?? 60_000,
+    });
+  }
 
   const devServerUrl = process.env.TERMI_DEV_SERVER_URL;
   const preloadPath = path.resolve(__dirname, '..', 'preload', 'index.cjs');
@@ -409,6 +518,7 @@ async function bootstrap(): Promise<void> {
     ptyService,
     intellisense,
     ecosystem,
+    mcpGateway,
     settingsStore,
     credentialVault,
     updateService,
@@ -503,6 +613,17 @@ async function performOrderedShutdown(keepSessionsInBackground?: boolean): Promi
   windowManager?.markQuitting();
   windowManager?.disposeAll();
 
+  if (mcpGateway) {
+    try {
+      await Promise.race([
+        mcpGateway.stop(),
+        new Promise<void>((r) => setTimeout(r, 1500)),
+      ]);
+    } catch {
+      // Ignore shutdown error
+    }
+  }
+
   if (ptyService) {
     try {
       await Promise.race([
@@ -523,6 +644,10 @@ app.on('before-quit', (event) => {
   if (shutdownComplete) return;
   event.preventDefault();
   void performOrderedShutdown();
+});
+
+app.on('will-quit', () => {
+  void mcpGateway?.stop();
 });
 
 app.on('window-all-closed', () => {

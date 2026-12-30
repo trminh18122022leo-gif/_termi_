@@ -26,6 +26,7 @@ import type {
 } from '@termi/ecosystem';
 import { useTermiStore } from '../store/useTermiStore.js';
 import { ExtensionsManagerPanel } from '../components/ExtensionsManagerPanel.js';
+import { McpGatewayPanel } from '../components/McpGatewayPanel.js';
 
 export const AiHubView: React.FC = () => {
   const activeSession = useTermiStore((s) => s.getActiveSession());
@@ -36,6 +37,9 @@ export const AiHubView: React.FC = () => {
   const focusSessionPane = useTermiStore((s) => s.focusSessionPane);
   const insertCommandIntoTerminal = useTermiStore((s) => s.insertCommandIntoTerminal);
   const setActiveView = useTermiStore((s) => s.setActiveView);
+  const pendingMcpApprovals = useTermiStore(
+    (s) => s.mcpGatewayState?.pendingApprovals.length ?? 0
+  );
   const cwd = activeSession?.cwd || '';
 
   const [subTab, setSubTab] = useState<'agents' | 'mcp' | 'skills' | 'audit'>('agents');
@@ -116,8 +120,18 @@ export const AiHubView: React.FC = () => {
           <button type="button" className={`termi-seg-btn ${subTab === 'agents' ? 'is-active' : ''}`} onClick={() => setSubTab('agents')}>
             <Bot size={13} /> Agents & Prompts
           </button>
-          <button type="button" className={`termi-seg-btn ${subTab === 'mcp' ? 'is-active' : ''}`} onClick={() => setSubTab('mcp')}>
+          <button
+            type="button"
+            className={`termi-seg-btn ${subTab === 'mcp' ? 'is-active' : ''}`}
+            data-testid="ai-subtab-mcp"
+            onClick={() => setSubTab('mcp')}
+          >
             <Plug size={13} /> MCP ({mcp?.servers.length ?? 0})
+            {pendingMcpApprovals > 0 && (
+              <span className="termi-badge is-error" style={{ marginLeft: 4 }}>
+                {pendingMcpApprovals}
+              </span>
+            )}
           </button>
           <button type="button" className={`termi-seg-btn ${subTab === 'skills' ? 'is-active' : ''}`} onClick={() => setSubTab('skills')}>
             <Puzzle size={13} /> Local Skills
@@ -422,8 +436,11 @@ export const AiHubView: React.FC = () => {
         </div>
       )}
 
-      {subTab === 'mcp' && mcp && (
+      {subTab === 'mcp' && (
         <div className="termi-detail-stack" data-testid="ai-mcp-panel">
+          <McpGatewayPanel />
+          {mcp && (
+            <>
           <div className="termi-info-card">{mcp.securityPolicy}</div>
 
           <div className="termi-setting-group" data-testid="mcp-curated-templates">
@@ -607,6 +624,8 @@ export const AiHubView: React.FC = () => {
                 </div>
               ))}
             </div>
+          )}
+            </>
           )}
         </div>
       )}

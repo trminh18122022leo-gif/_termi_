@@ -70,6 +70,7 @@ const SETTINGS_SEARCH_INDEX: Array<{
   { id: 'explorer', tab: 'security', keywords: 'hkcu shell integration' },
   { id: 'cliShim', tab: 'security', keywords: 'cmd shim' },
   { id: 'defaultTerm', tab: 'security', keywords: 'windows settings' },
+  { id: 'mcpGateway', tab: 'security', keywords: 'mcp agent gateway loopback rbac approval token' },
   { id: 'extensions', tab: 'extensions', keywords: 'plugin wasm pack extension sandbox' },
   { id: 'diagnostics', tab: 'diagnostics', keywords: 'ram cpu telemetry latency' },
 ];
@@ -101,6 +102,9 @@ export const SettingsModal: React.FC = () => {
   const appInfo = useTermiStore((s) => s.appInfo);
   const securityStatus = useTermiStore((s) => s.securityStatus);
   const previousThemeId = useTermiStore((s) => s.previousThemeId);
+  const mcpGatewayState = useTermiStore((s) => s.mcpGatewayState);
+  const setMcpGatewayEnabled = useTermiStore((s) => s.setMcpGatewayEnabled);
+  const setActiveView = useTermiStore((s) => s.setActiveView);
   const themePackRollback = useTermiStore((s) => s.themePackRollback);
   const hibernation = useTermiStore((s) => s.hibernation);
   const activeTheme = useTermiStore((s) => s.getActiveTheme());
@@ -2564,6 +2568,50 @@ export const SettingsModal: React.FC = () => {
                       </div>
                       <div>
                         <strong>{t.settings.securityTelemetryLabel}</strong> {t.settings.securityTelemetryValue}
+                      </div>
+                    </div>
+                  </section>
+
+                  <section className="termi-setting-group" data-testid="settings-mcp-gateway-card">
+                    <h3 className="termi-setting-group-title">{t.mcpGateway.title}</h3>
+                    <div className="termi-setting-row">
+                      <div className="termi-setting-row-text">
+                        <span className="termi-setting-label">{t.mcpGateway.enableLabel}</span>
+                        <span className="termi-setting-desc">{t.mcpGateway.enableDesc}</span>
+                      </div>
+                      <Switch.Root
+                        className="termi-switch"
+                        data-testid="settings-toggle-mcp-gateway"
+                        checked={Boolean(mcpGatewayState?.enabled ?? settings.mcpGateway?.enabled)}
+                        onCheckedChange={(checked) =>
+                          void setMcpGatewayEnabled({ enabled: checked })
+                        }
+                      >
+                        <Switch.Thumb className="termi-switch-thumb" />
+                      </Switch.Root>
+                    </div>
+                    <div className="termi-info-card" style={{ gap: 6, fontSize: 11.5 }}>
+                      <div>
+                        <strong>
+                          {mcpGatewayState?.running
+                            ? t.mcpGateway.statusRunning
+                            : t.mcpGateway.statusStopped}
+                        </strong>
+                        {mcpGatewayState?.endpointUrl ? ` — ${mcpGatewayState.endpointUrl}` : ''}
+                      </div>
+                      <div>{t.mcpGateway.securityNote}</div>
+                      <div>
+                        <button
+                          type="button"
+                          className="termi-btn-secondary"
+                          data-testid="btn-open-mcp-ai-hub"
+                          onClick={() => {
+                            setSettingsOpen(false);
+                            setActiveView('ai-hub');
+                          }}
+                        >
+                          {t.mcpGateway.openInAiHubBtn}
+                        </button>
                       </div>
                     </div>
                   </section>

@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import {
   IPC_CHANNELS,
   type CompletionResponse,
+  type McpAgentRole,
   type PartialUserSettings,
   type PersistedWorkspaceLayout,
   type ProjectWorkspacePreset,
@@ -38,7 +39,10 @@ import type {
   ListeningPortEntry,
   LocalAgentStatus,
   LocalProcessEntry,
+  McpAgentView,
+  McpAuditRecord,
   McpDiscoveryReport,
+  McpGatewayStateSnapshot,
   McpStdioProbeResult,
   PackageEntry,
   PackageManagerId,
@@ -685,6 +689,42 @@ export interface TermiPreloadApi {
       }): Promise<WasmExecutionResult>;
     };
   };
+  mcpGateway: {
+    getState(): Promise<McpGatewayStateSnapshot>;
+    setEnabled(req: {
+      enabled: boolean;
+      port?: number;
+      persistTokenWithSafeStorage?: boolean;
+      approvalTimeoutMs?: number;
+    }): Promise<McpGatewayStateSnapshot>;
+    rotateToken(req?: {
+      agentId?: string;
+    }): Promise<{ ok: boolean; token?: string; state: McpGatewayStateSnapshot }>;
+    upsertAgent(req: {
+      id?: string;
+      name: string;
+      role: McpAgentRole;
+    }): Promise<{ agent: McpAgentView; state: McpGatewayStateSnapshot }>;
+    deleteAgent(
+      agentId: string
+    ): Promise<{ ok: boolean; error?: string; state: McpGatewayStateSnapshot }>;
+    resolveApproval(req: {
+      approvalId: string;
+      decision: 'approve' | 'reject';
+      approvalToken?: string;
+      expectedCommand?: string;
+      expectedSessionId?: string;
+    }): Promise<{
+      ok: boolean;
+      decision?: 'approved' | 'rejected';
+      approvalHash?: string;
+      error?: string;
+      state: McpGatewayStateSnapshot;
+    }>;
+    getAudit(): Promise<{ records: McpAuditRecord[] }>;
+    clearAudit(): Promise<{ ok: boolean; records: McpAuditRecord[] }>;
+    onStateChanged(cb: (state: McpGatewayStateSnapshot) => void): () => void;
+  };
 }
 
 function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
@@ -911,6 +951,17 @@ const api: TermiPreloadApi = {
       revokeWasmPlugin: (pluginId) => ipcRenderer.invoke('termi:eco:wasm:revoke', { pluginId }),
       runBuiltinWasmPlugin: (req) => ipcRenderer.invoke('termi:eco:wasm:runBuiltin', req),
     },
+  },
+  mcpGateway: {
+    getState: () => ipcRenderer.invoke(IPC_CHANNELS.MCP_GATEWAY_GET_STATE),
+    setEnabled: (req) => ipcRenderer.invoke(IPC_CHANNELS.MCP_GATEWAY_SET_ENABLED, req),
+    rotateToken: (req) => ipcRenderer.invoke(IPC_CHANNELS.MCP_GATEWAY_ROTATE_TOKEN, req ?? {}),
+    upsertAgent: (req) => ipcRenderer.invoke(IPC_CHANNELS.MCP_GATEWAY_UPSERT_AGENT, req),
+    deleteAgent: (agentId) => ipcRenderer.invoke(IPC_CHANNELS.MCP_GATEWAY_DELETE_AGENT, { agentId }),
+    resolveApproval: (req) => ipcRenderer.invoke(IPC_CHANNELS.MCP_GATEWAY_RESOLVE_APPROVAL, req),
+    getAudit: () => ipcRenderer.invoke(IPC_CHANNELS.MCP_GATEWAY_GET_AUDIT),
+    clearAudit: () => ipcRenderer.invoke(IPC_CHANNELS.MCP_GATEWAY_CLEAR_AUDIT),
+    onStateChanged: (cb) => subscribe(IPC_CHANNELS.EVT_MCP_GATEWAY_STATE, cb),
   },
 };
 

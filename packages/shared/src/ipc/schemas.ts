@@ -255,6 +255,19 @@ export const UserSettingsSchema = z.object({
     startupBehavior: 'restore-layout',
     maxPersistedBufferLines: 200,
   }),
+  mcpGateway: z
+    .object({
+      enabled: z.boolean().default(false),
+      port: z.number().int().min(0).max(65535).default(0),
+      persistTokenWithSafeStorage: z.boolean().default(false),
+      approvalTimeoutMs: z.number().int().min(5_000).max(300_000).default(60_000),
+    })
+    .default({
+      enabled: false,
+      port: 0,
+      persistTokenWithSafeStorage: false,
+      approvalTimeoutMs: 60_000,
+    }),
 });
 
 export type UserSettings = z.infer<typeof UserSettingsSchema>;
@@ -321,6 +334,14 @@ export const PartialUserSettingsSchema = z.object({
   updates: UpdateSettingsSchema.partial().optional(),
   intellisense: IntelliSenseSettingsSchema.partial().optional(),
   terminal: TerminalSettingsSchema.partial().optional(),
+  mcpGateway: z
+    .object({
+      enabled: z.boolean().optional(),
+      port: z.number().int().min(0).max(65535).optional(),
+      persistTokenWithSafeStorage: z.boolean().optional(),
+      approvalTimeoutMs: z.number().int().min(5_000).max(300_000).optional(),
+    })
+    .optional(),
 });
 
 export type PartialUserSettings = z.infer<typeof PartialUserSettingsSchema>;
@@ -538,6 +559,56 @@ export const QuitPolicyChoiceSchema = z.object({
   rememberChoice: z.boolean().default(false),
 });
 
+export const McpAgentRoleSchema = z.enum([
+  'read-only',
+  'create-session',
+  'write-with-approval',
+  'write-trusted',
+]);
+export type McpAgentRole = z.infer<typeof McpAgentRoleSchema>;
+
+export const McpGatewaySettingsSchema = z.object({
+  enabled: z.boolean().default(false),
+  port: z.number().int().min(0).max(65535).default(0),
+  persistTokenWithSafeStorage: z.boolean().default(false),
+  approvalTimeoutMs: z.number().int().min(5_000).max(300_000).default(60_000),
+});
+export type McpGatewaySettings = z.infer<typeof McpGatewaySettingsSchema>;
+
+export const McpGatewaySetEnabledSchema = z.object({
+  enabled: z.boolean(),
+  port: z.number().int().min(0).max(65535).optional(),
+  persistTokenWithSafeStorage: z.boolean().optional(),
+  approvalTimeoutMs: z.number().int().min(5_000).max(300_000).optional(),
+});
+
+export const McpGatewayUpsertAgentSchema = z.object({
+  id: z
+    .string()
+    .min(1)
+    .max(64)
+    .regex(/^[a-zA-Z0-9._-]+$/)
+    .optional(),
+  name: z.string().min(1).max(80),
+  role: McpAgentRoleSchema,
+});
+
+export const McpGatewayDeleteAgentSchema = z.object({
+  agentId: z.string().min(1).max(64),
+});
+
+export const McpGatewayRotateTokenSchema = z.object({
+  agentId: z.string().min(1).max(64).optional(),
+});
+
+export const McpGatewayResolveApprovalSchema = z.object({
+  approvalId: z.string().min(1).max(128),
+  decision: z.enum(['approve', 'reject']),
+  approvalToken: z.string().min(8).max(128).optional(),
+  expectedCommand: z.string().max(8192).optional(),
+  expectedSessionId: z.string().min(1).max(128).optional(),
+});
+
 export const IntelliSenseQueryHistorySchema = z.object({
   query: z.string().max(200).optional(),
   cwd: z.string().max(1024).optional(),
@@ -613,6 +684,14 @@ export const IPC_CHANNELS = {
   PTY_LIST: 'termi:pty:list',
   PTY_REATTACH: 'termi:pty:reattach',
   PTY_HOST_GET_STATUS: 'termi:pty:hostGetStatus',
+  MCP_GATEWAY_GET_STATE: 'termi:mcpGateway:getState',
+  MCP_GATEWAY_SET_ENABLED: 'termi:mcpGateway:setEnabled',
+  MCP_GATEWAY_ROTATE_TOKEN: 'termi:mcpGateway:rotateToken',
+  MCP_GATEWAY_UPSERT_AGENT: 'termi:mcpGateway:upsertAgent',
+  MCP_GATEWAY_DELETE_AGENT: 'termi:mcpGateway:deleteAgent',
+  MCP_GATEWAY_RESOLVE_APPROVAL: 'termi:mcpGateway:resolveApproval',
+  MCP_GATEWAY_GET_AUDIT: 'termi:mcpGateway:getAudit',
+  MCP_GATEWAY_CLEAR_AUDIT: 'termi:mcpGateway:clearAudit',
   SETTINGS_GET: 'termi:settings:get',
   SETTINGS_UPDATE: 'termi:settings:update',
   SETTINGS_RESET: 'termi:settings:reset',
@@ -657,6 +736,7 @@ export const IPC_CHANNELS = {
   EVT_UPDATER_STATE: 'termi:evt:updater:state',
   EVT_QUIT_PROMPT: 'termi:evt:app:quitPrompt',
   EVT_PTY_HOST_STATE: 'termi:evt:pty:hostState',
+  EVT_MCP_GATEWAY_STATE: 'termi:evt:mcpGateway:state',
 } as const;
 
 export const ImportedThemeOutputSchema = TermiThemeSchema;

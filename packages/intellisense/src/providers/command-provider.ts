@@ -57,7 +57,7 @@ export class CommandDiscoveryProvider implements CompletionProvider {
   public readonly supportedShells = '*' as const;
   public readonly modes = ['basic', 'smart'] as const;
   public readonly priority = 90;
-  public readonly timeoutMs = 150;
+  public readonly timeoutMs = 500;
 
   private cachedPathCommands: string[] | null = null;
   private cacheExpiresAt = 0;

@@ -22,7 +22,7 @@ export class FilesystemPathProvider implements CompletionProvider {
   public readonly supportedShells = '*' as const;
   public readonly modes = ['basic', 'smart'] as const;
   public readonly priority = 88;
-  public readonly timeoutMs = 120;
+  public readonly timeoutMs = 500;
 
   public async provideCompletions(
     request: CompletionRequest,

@@ -27,7 +27,7 @@ export class LocalHistoryProvider implements CompletionProvider {
   public readonly supportedShells = '*' as const;
   public readonly modes = ['smart'] as const;
   public readonly priority = 80;
-  public readonly timeoutMs = 25;
+  public readonly timeoutMs = 150;
 
   private entries: HistoryEntry[] = [];
   private readonly storageFilePath: string | null;

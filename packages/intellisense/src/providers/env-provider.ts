@@ -26,7 +26,7 @@ export class EnvVarProvider implements CompletionProvider {
   public readonly supportedShells = '*' as const;
   public readonly modes = ['basic', 'smart'] as const;
   public readonly priority = 91;
-  public readonly timeoutMs = 25;
+  public readonly timeoutMs = 150;
 
   public async provideCompletions(request: CompletionRequest): Promise<CompletionItem[]> {
     const parsed = parseShellCommand(

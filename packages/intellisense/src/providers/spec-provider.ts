@@ -14,7 +14,7 @@ export class CliSpecProvider implements CompletionProvider {
   public readonly supportedShells = '*' as const;
   public readonly modes = ['basic', 'smart'] as const;
   public readonly priority = 95;
-  public readonly timeoutMs = 40;
+  public readonly timeoutMs = 150;
 
   public async provideCompletions(request: CompletionRequest): Promise<CompletionItem[]> {
     const parsed = parseShellCommand(

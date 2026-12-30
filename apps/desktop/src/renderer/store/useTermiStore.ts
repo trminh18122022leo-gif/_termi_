@@ -226,7 +226,7 @@ export interface TermiStoreState {
     | 'security'
     | 'extensions'
     | 'diagnostics';
-  activeView: 'terminal' | 'commands' | 'workflows' | 'devtools' | 'ai-hub';
+  activeView: 'terminal' | 'commands' | 'workflows' | 'devtools' | 'ai-hub' | 'connections';
   statusBanner: string | null;
 
   initialize: () => Promise<void>;
@@ -326,10 +326,21 @@ export interface TermiStoreState {
     user?: string;
     port?: string;
     identityFile?: string;
+    certificateFile?: string;
+    fido2KeyPath?: string;
+    proxyJump?: string;
+    forwardAgent?: boolean;
+    configFile?: string;
+    targetAlias?: string;
+    hostKeyAlias?: string;
+    sshRuntimeId?: string;
+    connectionHostId?: string;
+    sessionLoggingEnabled?: boolean;
     tag: SshEnvTag;
     folder?: string;
     tmuxAttach?: boolean;
   }) => Promise<void>;
+  launchConnectionHost: (hostId: string) => Promise<void>;
   reconnectSshSession: (sessionId: string) => Promise<void>;
   setSftpDrawerSessionId: (sessionId: string | null) => void;
   launchAgentInTab: (agentId: string, agentName: string, launchCommand: string, cwd?: string) => Promise<void>;
@@ -2953,6 +2964,15 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
       user: hostProfile.user,
       port: hostProfile.port,
       identityFile: hostProfile.identityFile,
+      certificateFile: hostProfile.certificateFile,
+      fido2KeyPath: hostProfile.fido2KeyPath,
+      proxyJump: hostProfile.proxyJump,
+      forwardAgent: hostProfile.forwardAgent,
+      configFile: hostProfile.configFile,
+      targetAlias: hostProfile.targetAlias,
+      hostKeyAlias: hostProfile.hostKeyAlias,
+      sshRuntimeId: hostProfile.sshRuntimeId,
+      connectionHostId: hostProfile.connectionHostId,
       tag: hostProfile.tag,
       folder: hostProfile.folder,
       tmuxAttach: hostProfile.tmuxAttach,
@@ -2971,6 +2991,52 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
               : null,
       command: ['ssh', ...args],
       sshContext,
+    });
+    if (hostProfile.sessionLoggingEnabled) {
+      const createdSess = get().getActiveSession();
+      if (createdSess) {
+        void window.termi.sessionLogs.setSessionLogging({
+          sessionId: createdSess.sessionId,
+          enabled: true,
+          hostId: hostProfile.connectionHostId ?? hostProfile.host,
+          hostName: hostProfile.host,
+        });
+      }
+    }
+  },
+
+  launchConnectionHost: async (hostId) => {
+    const resolved = await window.termi.connections.resolveHost(hostId);
+    if (!resolved.ok) {
+      get().setStatusBanner(resolved.error);
+      return;
+    }
+    const eff = resolved.data;
+    const prepared = await window.termi.connections.prepareSshLaunch(hostId);
+    if (!prepared.ok) {
+      get().setStatusBanner(prepared.error);
+      return;
+    }
+    const rt = prepared.data;
+    await get().launchSshHost({
+      host: eff.name,
+      hostName: rt.hostName,
+      user: rt.user,
+      port: String(rt.port),
+      identityFile: rt.identityFile,
+      certificateFile: rt.certificateFile,
+      fido2KeyPath: eff.authType === 'fido2-sk' ? rt.identityFile : undefined,
+      proxyJump: rt.proxyJump,
+      forwardAgent: rt.forwardAgent,
+      configFile: rt.configFile,
+      targetAlias: rt.targetAlias,
+      hostKeyAlias: rt.hostKeyAlias,
+      sshRuntimeId: rt.runtimeId,
+      connectionHostId: eff.hostId,
+      sessionLoggingEnabled: eff.sessionLoggingEnabled,
+      tag: eff.tag,
+      folder: eff.inheritedGroupNames.join('/'),
+      tmuxAttach: eff.tmuxAttach,
     });
   },
 

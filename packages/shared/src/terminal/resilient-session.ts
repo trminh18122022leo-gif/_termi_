@@ -12,7 +12,18 @@ export interface SshSessionContext {
   user?: string;
   port?: string;
   identityFile?: string;
+  certificateFile?: string;
+  fido2KeyPath?: string;
   knownHostsFile?: string;
+  proxyJump?: string;
+  forwardAgent?: boolean;
+  configFile?: string;
+  targetAlias?: string;
+  hostKeyAlias?: string;
+  connectHostOverride?: string;
+  connectPortOverride?: number;
+  sshRuntimeId?: string;
+  connectionHostId?: string;
   tag: SshEnvTag;
   folder?: string;
   tmuxAttach?: boolean;
@@ -126,10 +137,61 @@ export function buildSshConnectArgs(profile: {
   user?: string;
   port?: string;
   identityFile?: string;
+  certificateFile?: string;
+  fido2KeyPath?: string;
   knownHostsFile?: string;
+  proxyJump?: string;
+  forwardAgent?: boolean;
+  configFile?: string;
+  targetAlias?: string;
+  hostKeyAlias?: string;
+  connectHostOverride?: string;
+  connectPortOverride?: number;
   tmuxAttach?: boolean;
 }): string[] {
-  const hostCandidate = profile.host.trim();
+  const args: string[] = [];
+
+  if (profile.configFile && profile.configFile.trim()) {
+    const cf = profile.configFile.trim();
+    if (
+      /[\x00-\x1f\x7f]/.test(cf) ||
+      cf.startsWith('-') ||
+      /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(cf)
+    ) {
+      throw new Error('Invalid SSH configFile path.');
+    }
+    args.push('-F', cf);
+  }
+
+  args.push(
+    '-o',
+    'ServerAliveInterval=15',
+    '-o',
+    'ServerAliveCountMax=3',
+    '-o',
+    'StrictHostKeyChecking=accept-new',
+    '-o',
+    profile.forwardAgent === true ? 'ForwardAgent=yes' : 'ForwardAgent=no'
+  );
+
+  if (profile.configFile && profile.configFile.trim()) {
+    const alias = profile.targetAlias?.trim() || 'termi-target';
+    if (!isSafeSshArg(alias)) {
+      throw new Error(`Unsafe SSH target alias: "${alias}"`);
+    }
+    if (profile.tmuxAttach) {
+      args.push(
+        '-t',
+        alias,
+        'command -v tmux >/dev/null 2>&1 && tmux new-session -A -s termi || exec "${SHELL:-/bin/sh}" -l'
+      );
+    } else {
+      args.push(alias);
+    }
+    return args;
+  }
+
+  const hostCandidate = profile.connectHostOverride?.trim() || profile.host.trim();
   const hostNameCandidate = profile.hostName?.trim();
   const targetHost = hostCandidate && hostCandidate !== '*' ? hostCandidate : hostNameCandidate ?? '';
 
@@ -137,29 +199,45 @@ export function buildSshConnectArgs(profile: {
     throw new Error(`Unsafe SSH host identifier: "${targetHost}"`);
   }
 
-  const args: string[] = [
-    '-o',
-    'ServerAliveInterval=15',
-    '-o',
-    'ServerAliveCountMax=3',
-    '-o',
-    'StrictHostKeyChecking=accept-new',
-  ];
-
-  if (profile.port && profile.port.trim()) {
-    const portNum = Number.parseInt(profile.port.trim(), 10);
+  const portStr = profile.connectPortOverride ? String(profile.connectPortOverride) : profile.port?.trim();
+  if (portStr) {
+    const portNum = Number.parseInt(portStr, 10);
     if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
-      throw new Error(`Invalid SSH port: "${profile.port}"`);
+      throw new Error(`Invalid SSH port: "${portStr}"`);
     }
     args.push('-p', String(portNum));
   }
 
-  if (profile.identityFile && profile.identityFile.trim()) {
-    const idFile = profile.identityFile.trim();
-    if (/[\x00-\x1f\x7f]/.test(idFile) || idFile.startsWith('-')) {
+  if (profile.hostKeyAlias && profile.hostKeyAlias.trim()) {
+    const hka = profile.hostKeyAlias.trim();
+    if (!isSafeSshArg(hka)) {
+      throw new Error(`Unsafe SSH HostKeyAlias: "${hka}"`);
+    }
+    args.push('-o', `HostKeyAlias=${hka}`);
+  }
+
+  const keyFileCandidate = profile.identityFile?.trim() || profile.fido2KeyPath?.trim();
+  if (keyFileCandidate) {
+    if (
+      /[\x00-\x1f\x7f]/.test(keyFileCandidate) ||
+      keyFileCandidate.startsWith('-') ||
+      /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(keyFileCandidate)
+    ) {
       throw new Error(`Invalid SSH IdentityFile path.`);
     }
-    args.push('-i', idFile);
+    args.push('-i', keyFileCandidate);
+  }
+
+  if (profile.certificateFile && profile.certificateFile.trim()) {
+    const certFile = profile.certificateFile.trim();
+    if (
+      /[\x00-\x1f\x7f]/.test(certFile) ||
+      certFile.startsWith('-') ||
+      /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(certFile)
+    ) {
+      throw new Error(`Invalid SSH CertificateFile path.`);
+    }
+    args.push('-o', `CertificateFile=${certFile}`);
   }
 
   if (profile.knownHostsFile && profile.knownHostsFile.trim()) {
@@ -175,15 +253,27 @@ export function buildSshConnectArgs(profile: {
     args.push('-o', `UserKnownHostsFile=${kh}`);
   }
 
+  if (profile.proxyJump && profile.proxyJump.trim()) {
+    const pj = profile.proxyJump.trim();
+    if (pj.startsWith('-') || /[\x00-\x1f\x7f\s'"`;|$&<>]/.test(pj) || pj.includes('..')) {
+      throw new Error(`Unsafe SSH ProxyJump value.`);
+    }
+    args.push('-J', pj);
+  }
+
   let destination = targetHost;
   if (profile.user && profile.user.trim()) {
     const user = profile.user.trim();
     if (!isSafeSshArg(user)) {
       throw new Error(`Unsafe SSH username: "${user}"`);
     }
-    // Prepend user@ for direct host/IP targets (omit only when using a separate ~/.ssh/config alias
-    // whose HostName differs from Host, since the alias block may already define User).
-    if (!hostCandidate || hostCandidate === '*' || !hostNameCandidate || hostNameCandidate === targetHost) {
+    if (
+      profile.connectHostOverride ||
+      !hostCandidate ||
+      hostCandidate === '*' ||
+      !hostNameCandidate ||
+      hostNameCandidate === targetHost
+    ) {
       destination = `${user}@${targetHost}`;
     }
   }

@@ -3,14 +3,39 @@ import {
   IPC_CHANNELS,
   type AgentStatusSnapshot,
   type CompletionResponse,
+  type ConnectionGroup,
+  type ConnectionGroupDefaults,
+  type ConnectionHost,
+  type ConnectionProtocol,
+  type DualSftpStateSnapshot,
+  type EffectiveHostConfig,
+  type Fido2Algorithm,
+  type HostImportPreview,
+  type ImportFormatKind,
+  type KeychainAuthType,
+  type KeychainIdentity,
   type McpAgentRole,
   type PartialUserSettings,
   type PersistedWorkspaceLayout,
+  type PortForwardMode,
+  type PortForwardRule,
+  type PortForwardRuntimeState,
   type ProjectWorkspacePreset,
   type PtyHostStatus,
   type QuitPolicyChoice,
+  type RemoteConflictReason,
+  type RemoteEditSessionView,
+  type SessionLogBookmark,
+  type SessionLogMetadata,
+  type SessionLogRetentionConfig,
+  type SftpEditorPreset,
+  type SftpEntryItem,
+  type SftpTransferItem,
+  type SftpTransferKind,
   type ShellProfile,
+  type SshCertificateInfo,
   type SshEnvTag,
+  type SshProxyConfig,
   type SshSessionContext,
   type TermiCliAction,
   type TerminalProgressState,
@@ -21,6 +46,7 @@ import {
   type UpdateIntegrityStatus,
   type UpdaterStateSnapshot,
   type UserSettings,
+  type WindowsFido2Capability,
 } from '@termi/shared';
 import type { KeyboardConventions, WindowBehaviorConfig, DefaultTerminalPolicyInfo } from '@termi/platform';
 import type {
@@ -30,6 +56,7 @@ import type {
   CommandLibraryEntry,
   CommandTranslationResult,
   CommunityPackPreview,
+  ConnectionVaultState,
   CuratedMcpTemplate,
   ErrorDoctorDiagnosis,
   ExecutionResult,
@@ -50,16 +77,21 @@ import type {
   PackageManagerStatus,
   ParameterizedSnippet,
   PathDiagnosticEntry,
+  PortForwardStateSnapshot,
+  PreparedSshLaunch,
   ProjectDnaReport,
   PromptTemplate,
   RemoteAiProviderConfig,
   RuntimeInfo,
   SafeFilePreview,
+  SessionLogSearchMatch,
+  SessionLogStateSnapshot,
   SftpConnectionTarget,
   SftpRemoteEntry,
   SkillsAndPluginsReport,
   SshOverview,
   ToolCollection,
+  VaultErrorCode,
   WasmExecutionResult,
   WasmPluginStatus,
   WorkflowDefinition,
@@ -736,6 +768,270 @@ export interface TermiPreloadApi {
     clearAudit(): Promise<{ ok: boolean; records: McpAuditRecord[] }>;
     onStateChanged(cb: (state: McpGatewayStateSnapshot) => void): () => void;
   };
+  connections: {
+    getState(): Promise<ConnectionVaultState>;
+    upsertGroup(req: {
+      id?: string;
+      name: string;
+      parentId?: string | null;
+      description?: string;
+      defaults?: ConnectionGroupDefaults;
+      proxyPassword?: string;
+      clearProxyPassword?: boolean;
+    }): Promise<
+      ({ ok: true; data: ConnectionGroup } | { ok: false; code: VaultErrorCode; error: string }) & {
+        state: ConnectionVaultState;
+      }
+    >;
+    deleteGroup(req: {
+      groupId: string;
+      mode?: 'reparent-to-parent' | 'cascade';
+    }): Promise<
+      (
+        | { ok: true; data: { deletedGroupIds: string[]; affectedHosts: number } }
+        | { ok: false; code: VaultErrorCode; error: string }
+      ) & { state: ConnectionVaultState }
+    >;
+    upsertIdentity(req: {
+      id?: string;
+      name: string;
+      username?: string;
+      authType: KeychainAuthType;
+      privateKeyPath?: string;
+      certificatePath?: string;
+      fido2Algorithm?: Fido2Algorithm;
+      fido2Resident?: boolean;
+      fido2VerifyRequired?: boolean;
+      notes?: string;
+      password?: string;
+      passphrase?: string;
+      privateKeyContent?: string;
+      clearSecrets?: boolean;
+    }): Promise<
+      ({ ok: true; data: KeychainIdentity } | { ok: false; code: VaultErrorCode; error: string }) & {
+        state: ConnectionVaultState;
+      }
+    >;
+    deleteIdentity(identityId: string): Promise<
+      (
+        | { ok: true; data: { affectedHosts: number } }
+        | { ok: false; code: VaultErrorCode; error: string }
+      ) & { state: ConnectionVaultState }
+    >;
+    upsertHost(req: {
+      id?: string;
+      name: string;
+      hostName: string;
+      port?: number;
+      groupId?: string | null;
+      identityId?: string | null;
+      protocol?: ConnectionProtocol;
+      user?: string;
+      privateKeyPath?: string;
+      certificatePath?: string;
+      proxyJump?: string;
+      jumpHostIds?: string[];
+      forwardAgent?: boolean;
+      proxy?: SshProxyConfig | null;
+      proxyPassword?: string;
+      clearProxyPassword?: boolean;
+      startupSnippet?: string;
+      env?: Record<string, string>;
+      themeId?: string;
+      tag?: SshEnvTag;
+      tmuxAttach?: boolean;
+      knownHostsFile?: string;
+      sessionLoggingEnabled?: boolean;
+    }): Promise<
+      ({ ok: true; data: ConnectionHost } | { ok: false; code: VaultErrorCode; error: string }) & {
+        state: ConnectionVaultState;
+      }
+    >;
+    deleteHost(hostId: string): Promise<
+      ({ ok: true; data: undefined } | { ok: false; code: VaultErrorCode; error: string }) & {
+        state: ConnectionVaultState;
+      }
+    >;
+    bulkAction(req: {
+      hostIds: string[];
+      action: 'move-group' | 'assign-identity' | 'delete';
+      targetGroupId?: string | null;
+      targetIdentityId?: string | null;
+    }): Promise<
+      (
+        | { ok: true; data: { affectedCount: number } }
+        | { ok: false; code: VaultErrorCode; error: string }
+      ) & { state: ConnectionVaultState }
+    >;
+    resolveHost(
+      hostId: string
+    ): Promise<{ ok: true; data: EffectiveHostConfig } | { ok: false; code: VaultErrorCode; error: string }>;
+    pickImportFile(
+      format: 'ssh-config' | 'known-hosts' | 'putty-reg' | 'mobaxterm' | 'csv'
+    ): Promise<{ canceled: boolean; filePath: string | null }>;
+    previewImport(req: {
+      format: ImportFormatKind;
+      content?: string;
+      filePath?: string;
+    }): Promise<{ ok: true; data: HostImportPreview } | { ok: false; code: VaultErrorCode; error: string }>;
+    applyImport(req: {
+      format: ImportFormatKind;
+      content?: string;
+      filePath?: string;
+      overwriteDuplicates?: boolean;
+      defaultGroupId?: string | null;
+    }): Promise<
+      (
+        | {
+            ok: true;
+            data: {
+              importedCount: number;
+              updatedCount: number;
+              createdGroups: number;
+              preview: HostImportPreview;
+            };
+          }
+        | { ok: false; code: VaultErrorCode; error: string }
+      ) & { state: ConnectionVaultState }
+    >;
+    probeFido2(): Promise<WindowsFido2Capability>;
+    inspectCert(certPath: string): Promise<SshCertificateInfo>;
+    fido2KeygenPreview(req: {
+      algorithm: Fido2Algorithm;
+      outputPath: string;
+      comment?: string;
+      resident?: boolean;
+      verifyRequired?: boolean;
+    }): Promise<{ ok: true; challenge: ApprovalChallenge; args: string[] } | { ok: false; error: string }>;
+    fido2KeygenExecute(req: {
+      algorithm: Fido2Algorithm;
+      outputPath: string;
+      comment?: string;
+      resident?: boolean;
+      verifyRequired?: boolean;
+      approvalToken: string;
+    }): Promise<{ ok: true; outputPath: string; message: string } | { ok: false; error: string }>;
+    prepareSshLaunch(hostId: string): Promise<{ ok: true; data: PreparedSshLaunch } | { ok: false; error: string }>;
+    releaseSshRuntime(runtimeId: string): Promise<{ ok: boolean }>;
+  };
+  portForwards: {
+    getState(): Promise<PortForwardStateSnapshot>;
+    upsertRule(req: {
+      id?: string;
+      name: string;
+      hostId: string;
+      mode: PortForwardMode;
+      bindAddress?: string;
+      localPort: number;
+      remoteHost?: string;
+      remotePort?: number;
+      autoReconnect?: boolean;
+      maxReconnectAttempts?: number;
+      linkedSessionId?: string | null;
+    }): Promise<({ ok: true; data: PortForwardRule } | { ok: false; error: string }) & { state: PortForwardStateSnapshot }>;
+    deleteRule(ruleId: string): Promise<{ ok: boolean; error?: string; state: PortForwardStateSnapshot }>;
+    start(req: { ruleId: string; linkedSessionId?: string }): Promise<{ ok: boolean; state: PortForwardRuntimeState; snapshot: PortForwardStateSnapshot }>;
+    stop(ruleId: string): Promise<{ ok: boolean; state: PortForwardStateSnapshot }>;
+    onStateChanged(cb: (snapshot: PortForwardStateSnapshot) => void): () => void;
+  };
+  dualSftp: {
+    getState(): Promise<DualSftpStateSnapshot>;
+    listLocal(dirPath?: string): Promise<{ ok: boolean; path: string; entries: SftpEntryItem[]; error?: string }>;
+    listRemote(hostId: string, remotePath?: string): Promise<{ ok: boolean; path: string; entries: SftpEntryItem[]; error?: string }>;
+    mkdir(req: { side: 'local' | 'remote'; hostId?: string; parentPath: string; name: string }): Promise<{ ok: boolean; error?: string }>;
+    rename(req: { side: 'local' | 'remote'; hostId?: string; oldPath: string; newName: string }): Promise<{ ok: boolean; error?: string }>;
+    deleteEntry(req: { side: 'local' | 'remote'; hostId?: string; targetPath: string; isDir?: boolean }): Promise<{ ok: boolean; error?: string }>;
+    enqueueTransfer(req: {
+      kind: SftpTransferKind;
+      sourceHostId?: string;
+      destHostId?: string;
+      sourcePath: string;
+      destDir: string;
+      fileName?: string;
+    }): Promise<{ ok: boolean; item?: SftpTransferItem; error?: string; state: DualSftpStateSnapshot }>;
+    transferAction(req: {
+      action: 'pause' | 'resume' | 'retry' | 'cancel' | 'clear-finished';
+      transferId?: string;
+    }): Promise<{ ok: boolean; error?: string; state: DualSftpStateSnapshot }>;
+    editOpen(req: {
+      hostId: string;
+      remotePath: string;
+      editor: SftpEditorPreset;
+      launchEditor?: boolean;
+    }): Promise<{ ok: boolean; session?: RemoteEditSessionView; error?: string; state: DualSftpStateSnapshot }>;
+    editUpload(req: {
+      editId: string;
+      resolution: 'check' | 'overwrite' | 'save-as';
+      saveAsPath?: string;
+      sudoPassword?: string;
+    }): Promise<{
+      ok: boolean;
+      conflict?: boolean;
+      conflictReasons?: RemoteConflictReason[];
+      needsSudo?: boolean;
+      session?: RemoteEditSessionView;
+      error?: string;
+      state: DualSftpStateSnapshot;
+    }>;
+    editReload(editId: string): Promise<{ ok: boolean; error?: string; session?: RemoteEditSessionView; state: DualSftpStateSnapshot }>;
+    editClose(editId: string): Promise<{ ok: boolean; state: DualSftpStateSnapshot }>;
+    onStateChanged(cb: (snapshot: DualSftpStateSnapshot) => void): () => void;
+  };
+  sessionLogs: {
+    getState(): Promise<SessionLogStateSnapshot>;
+    updateConfig(
+      patch: Partial<SessionLogRetentionConfig>
+    ): Promise<
+      (
+        | { ok: true; data: SessionLogRetentionConfig }
+        | { ok: false; code: string; error: string }
+      ) & { state: SessionLogStateSnapshot }
+    >;
+    setSessionLogging(req: {
+      sessionId: string;
+      enabled: boolean;
+      hostId?: string;
+      hostName?: string;
+    }): Promise<
+      (
+        | { ok: true; data: SessionLogMetadata | null }
+        | { ok: false; code: string; error: string }
+      ) & { state: SessionLogStateSnapshot }
+    >;
+    read(req: {
+      logId: string;
+      offsetLine?: number;
+      limitLines?: number;
+    }): Promise<
+      | {
+          ok: true;
+          data: {
+            metadata: SessionLogMetadata;
+            lines: Array<{ lineNumber: number; text: string }>;
+            totalLines: number;
+            bookmarks: SessionLogBookmark[];
+          };
+        }
+      | { ok: false; code: string; error: string }
+    >;
+    search(req: {
+      query: string;
+      hostId?: string;
+      maxMatches?: number;
+    }): Promise<{ matches: SessionLogSearchMatch[]; skippedEncryptedCount: number }>;
+    addBookmark(req: {
+      logId: string;
+      lineNumber: number;
+      label: string;
+    }): Promise<
+      ({ ok: true; data: SessionLogBookmark } | { ok: false; code: string; error: string }) & {
+        state: SessionLogStateSnapshot;
+      }
+    >;
+    removeBookmark(bookmarkId: string): Promise<{ ok: boolean; state: SessionLogStateSnapshot }>;
+    clear(hostId?: string): Promise<{ deletedLogCount: number; freedBytes: number; state: SessionLogStateSnapshot }>;
+    enforceRetention(): Promise<{ deletedLogCount: number; freedBytes: number; state: SessionLogStateSnapshot }>;
+  };
 }
 
 function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
@@ -973,6 +1269,60 @@ const api: TermiPreloadApi = {
     getAudit: () => ipcRenderer.invoke(IPC_CHANNELS.MCP_GATEWAY_GET_AUDIT),
     clearAudit: () => ipcRenderer.invoke(IPC_CHANNELS.MCP_GATEWAY_CLEAR_AUDIT),
     onStateChanged: (cb) => subscribe(IPC_CHANNELS.EVT_MCP_GATEWAY_STATE, cb),
+  },
+  connections: {
+    getState: () => ipcRenderer.invoke(IPC_CHANNELS.CONN_GET_STATE),
+    upsertGroup: (req) => ipcRenderer.invoke(IPC_CHANNELS.CONN_UPSERT_GROUP, req),
+    deleteGroup: (req) => ipcRenderer.invoke(IPC_CHANNELS.CONN_DELETE_GROUP, req),
+    upsertIdentity: (req) => ipcRenderer.invoke(IPC_CHANNELS.CONN_UPSERT_IDENTITY, req),
+    deleteIdentity: (identityId) => ipcRenderer.invoke(IPC_CHANNELS.CONN_DELETE_IDENTITY, { identityId }),
+    upsertHost: (req) => ipcRenderer.invoke(IPC_CHANNELS.CONN_UPSERT_HOST, req),
+    deleteHost: (hostId) => ipcRenderer.invoke(IPC_CHANNELS.CONN_DELETE_HOST, { hostId }),
+    bulkAction: (req) => ipcRenderer.invoke(IPC_CHANNELS.CONN_BULK_ACTION, req),
+    resolveHost: (hostId) => ipcRenderer.invoke(IPC_CHANNELS.CONN_RESOLVE_HOST, { hostId }),
+    pickImportFile: (format) => ipcRenderer.invoke(IPC_CHANNELS.CONN_IMPORT_PICK_FILE, { format }),
+    previewImport: (req) => ipcRenderer.invoke(IPC_CHANNELS.CONN_IMPORT_PREVIEW, req),
+    applyImport: (req) => ipcRenderer.invoke(IPC_CHANNELS.CONN_IMPORT_APPLY, req),
+    probeFido2: () => ipcRenderer.invoke(IPC_CHANNELS.CONN_PROBE_FIDO2),
+    inspectCert: (certPath) => ipcRenderer.invoke(IPC_CHANNELS.CONN_INSPECT_CERT, { certPath }),
+    fido2KeygenPreview: (req) => ipcRenderer.invoke(IPC_CHANNELS.CONN_FIDO2_KEYGEN_PREVIEW, req),
+    fido2KeygenExecute: (req) => ipcRenderer.invoke(IPC_CHANNELS.CONN_FIDO2_KEYGEN_EXECUTE, req),
+    prepareSshLaunch: (hostId) => ipcRenderer.invoke(IPC_CHANNELS.CONN_PREPARE_SSH_LAUNCH, { hostId }),
+    releaseSshRuntime: (runtimeId) => ipcRenderer.invoke(IPC_CHANNELS.CONN_RELEASE_SSH_RUNTIME, { runtimeId }),
+  },
+  portForwards: {
+    getState: () => ipcRenderer.invoke(IPC_CHANNELS.PF_GET_STATE),
+    upsertRule: (req) => ipcRenderer.invoke(IPC_CHANNELS.PF_UPSERT_RULE, req),
+    deleteRule: (ruleId) => ipcRenderer.invoke(IPC_CHANNELS.PF_DELETE_RULE, { ruleId }),
+    start: (req) => ipcRenderer.invoke(IPC_CHANNELS.PF_START, req),
+    stop: (ruleId) => ipcRenderer.invoke(IPC_CHANNELS.PF_STOP, { ruleId }),
+    onStateChanged: (cb) => subscribe(IPC_CHANNELS.EVT_PF_STATE, cb),
+  },
+  dualSftp: {
+    getState: () => ipcRenderer.invoke(IPC_CHANNELS.SFTP_DUAL_GET_STATE),
+    listLocal: (dirPath) => ipcRenderer.invoke(IPC_CHANNELS.SFTP_DUAL_LIST_LOCAL, { dirPath }),
+    listRemote: (hostId, remotePath = '.') => ipcRenderer.invoke(IPC_CHANNELS.SFTP_DUAL_LIST_REMOTE, { hostId, remotePath }),
+    mkdir: (req) => ipcRenderer.invoke(IPC_CHANNELS.SFTP_DUAL_MKDIR, req),
+    rename: (req) => ipcRenderer.invoke(IPC_CHANNELS.SFTP_DUAL_RENAME, req),
+    deleteEntry: (req) => ipcRenderer.invoke(IPC_CHANNELS.SFTP_DUAL_DELETE, req),
+    enqueueTransfer: (req) => ipcRenderer.invoke(IPC_CHANNELS.SFTP_DUAL_ENQUEUE_TRANSFER, req),
+    transferAction: (req) => ipcRenderer.invoke(IPC_CHANNELS.SFTP_DUAL_TRANSFER_ACTION, req),
+    editOpen: (req) => ipcRenderer.invoke(IPC_CHANNELS.SFTP_DUAL_EDIT_OPEN, req),
+    editUpload: (req) => ipcRenderer.invoke(IPC_CHANNELS.SFTP_DUAL_EDIT_UPLOAD, req),
+    editReload: (editId) => ipcRenderer.invoke(IPC_CHANNELS.SFTP_DUAL_EDIT_RELOAD, { editId }),
+    editClose: (editId) => ipcRenderer.invoke(IPC_CHANNELS.SFTP_DUAL_EDIT_CLOSE, { editId }),
+    onStateChanged: (cb) => subscribe(IPC_CHANNELS.EVT_SFTP_DUAL_STATE, cb),
+  },
+  sessionLogs: {
+    getState: () => ipcRenderer.invoke(IPC_CHANNELS.LOG_GET_STATE),
+    updateConfig: (patch) => ipcRenderer.invoke(IPC_CHANNELS.LOG_UPDATE_CONFIG, patch),
+    setSessionLogging: (req) => ipcRenderer.invoke(IPC_CHANNELS.LOG_SET_SESSION_LOGGING, req),
+    read: (req) => ipcRenderer.invoke(IPC_CHANNELS.LOG_READ, req),
+    search: (req) => ipcRenderer.invoke(IPC_CHANNELS.LOG_SEARCH, req),
+    addBookmark: (req) => ipcRenderer.invoke(IPC_CHANNELS.LOG_ADD_BOOKMARK, req),
+    removeBookmark: (bookmarkId) => ipcRenderer.invoke(IPC_CHANNELS.LOG_REMOVE_BOOKMARK, { bookmarkId }),
+    clear: (hostId) => ipcRenderer.invoke(IPC_CHANNELS.LOG_CLEAR, { hostId }),
+    enforceRetention: () => ipcRenderer.invoke(IPC_CHANNELS.LOG_ENFORCE_RETENTION),
   },
 };
 

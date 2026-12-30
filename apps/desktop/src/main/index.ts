@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { app, BrowserWindow, nativeTheme } from 'electron';
+import { app, BrowserWindow, nativeTheme, shell } from 'electron';
 import {
   extractUserCliArgs,
   IPC_CHANNELS,
@@ -22,6 +22,7 @@ import { applyWindowThemeChrome, resolveActiveTheme } from './window.js';
 import { WindowManager } from './window-manager.js';
 import { registerIpcHandlers, type StartupTimings } from './ipc/handlers.js';
 import { registerEcosystemIpcHandlers } from './ipc/ecosystem-handlers.js';
+import { registerConnectionsIpcHandlers } from './ipc/connections-handlers.js';
 import { UpdateService } from './updater/update-service.js';
 import type { UpdateDistributionChannel } from '@termi/shared';
 import {
@@ -172,9 +173,13 @@ async function bootstrap(): Promise<void> {
   ecosystem.commands.mergeDynamicSpecs(intellisense.dynamicSpecProvider.getDynamicSpecs());
 
   const ptyCallbacks = {
-    onData: (evt: Parameters<ConstructorParameters<typeof PtyService>[2]['onData']>[0]) =>
-      windowManager?.sendToSessionOwner(evt.sessionId, IPC_CHANNELS.EVT_PTY_DATA, evt),
+    onData: (evt: Parameters<ConstructorParameters<typeof PtyService>[2]['onData']>[0]) => {
+      ecosystem?.sessionLogs.appendSessionOutput(evt.sessionId, evt.data);
+      windowManager?.sendToSessionOwner(evt.sessionId, IPC_CHANNELS.EVT_PTY_DATA, evt);
+    },
     onExit: (evt: Parameters<ConstructorParameters<typeof PtyService>[2]['onExit']>[0]) => {
+      ecosystem?.sessionLogs.stopSessionLog(evt.sessionId);
+      void ecosystem?.portForwards.stopTunnelsForSession(evt.sessionId);
       intellisense?.engine.cancelSession(evt.sessionId);
       windowManager?.sendToSessionOwner(evt.sessionId, IPC_CHANNELS.EVT_PTY_EXIT, evt);
       windowManager?.removeSessionOwner(evt.sessionId);
@@ -530,10 +535,28 @@ async function bootstrap(): Promise<void> {
     rendererHtmlPath,
   });
 
+  ecosystem.sessionLogs.enforceRetention();
+  ecosystem.portForwards.setOnStateChanged((snapshot) => {
+    windowManager?.broadcast(IPC_CHANNELS.EVT_PF_STATE, snapshot);
+  });
+  ecosystem.dualSftp.setOpenDefaultEditor((fp) => {
+    void shell.openPath(fp);
+  });
+  ecosystem.dualSftp.setOnStateChanged((snapshot) => {
+    windowManager?.broadcast(IPC_CHANNELS.EVT_SFTP_DUAL_STATE, snapshot);
+  });
+
   registerEcosystemIpcHandlers({
     isManagedWebContents: (wc) => Boolean(windowManager?.isManagedWebContents(wc)),
     ecosystem,
     defaultCwd: platform.getDefaultCwd(),
+    devServerUrl,
+    rendererHtmlPath,
+  });
+
+  registerConnectionsIpcHandlers({
+    isManagedWebContents: (wc) => Boolean(windowManager?.isManagedWebContents(wc)),
+    ecosystem,
     devServerUrl,
     rendererHtmlPath,
   });
@@ -613,6 +636,28 @@ async function performOrderedShutdown(keepSessionsInBackground?: boolean): Promi
     keepSessionsInBackground ?? windowManager?.shouldKeepSessionsInBackgroundOnQuit() ?? false;
   windowManager?.markQuitting();
   windowManager?.disposeAll();
+
+  if (ecosystem?.dualSftp) {
+    try {
+      await Promise.race([
+        ecosystem.dualSftp.disposeAll(),
+        new Promise<void>((r) => setTimeout(r, 3000)),
+      ]);
+    } catch {
+      // Ignore shutdown error
+    }
+  }
+
+  if (ecosystem?.portForwards) {
+    try {
+      await Promise.race([
+        ecosystem.portForwards.disposeAll(),
+        new Promise<void>((r) => setTimeout(r, 3000)),
+      ]);
+    } catch {
+      // Ignore shutdown error
+    }
+  }
 
   if (mcpGateway) {
     try {

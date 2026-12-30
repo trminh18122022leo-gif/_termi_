@@ -32,6 +32,7 @@ const TabSwitcherModal = lazy(() =>
 const CommandsView = lazy(() => import('./views/CommandsView.js'));
 const WorkflowsView = lazy(() => import('./views/WorkflowsView.js'));
 const DevToolsView = lazy(() => import('./views/DevToolsView.js'));
+const ConnectionsView = lazy(() => import('./views/ConnectionsView.js'));
 const AiHubView = lazy(() => import('./views/AiHubView.js'));
 
 export const App: React.FC = () => {
@@ -316,6 +317,7 @@ export const App: React.FC = () => {
                 {activeView === 'commands' && <CommandsView />}
                 {activeView === 'workflows' && <WorkflowsView />}
                 {activeView === 'devtools' && <DevToolsView />}
+                {activeView === 'connections' && <ConnectionsView />}
                 {activeView === 'ai-hub' && <AiHubView />}
               </Suspense>
             </ErrorBoundary>

@@ -9,6 +9,7 @@ export interface UiMessages {
     workflows: string;
     devtools: string;
     aiHub: string;
+    connections: string;
     sessions: string;
     shellProfiles: string;
     oscReady: string;
@@ -684,6 +685,263 @@ export interface UiMessages {
     };
     settingsSectionTitle: string;
   };
+  connections: {
+    title: string;
+    subtitle: string;
+    tabHosts: string;
+    tabIdentities: string;
+    tabLogs: string;
+    groupsHeading: string;
+    allHosts: string;
+    newGroupBtn: string;
+    groupNamePlaceholder: string;
+    parentGroupRoot: string;
+    defaultTagLabel: string;
+    defaultIdentityLabel: string;
+    defaultProxyPlaceholder: string;
+    defaultSnippetPlaceholder: string;
+    saveGroupBtn: string;
+    deleteGroupBtn: string;
+    searchPlaceholder: string;
+    filterAllTags: string;
+    filterAllAuth: string;
+    bulkToggle: string;
+    bulkExit: string;
+    bulkSelectedCount: string;
+    bulkMoveGroup: string;
+    bulkAssignIdentity: string;
+    bulkDeleteBtn: string;
+    bulkConfirmDelete: string;
+    addHostBtn: string;
+    importBtn: string;
+    hostAliasPlaceholder: string;
+    hostNamePlaceholder: string;
+    portPlaceholder: string;
+    userPlaceholder: string;
+    keyPathPlaceholder: string;
+    certPathPlaceholder: string;
+    proxyJumpPlaceholder: string;
+    saveHostBtn: string;
+    connectBtn: string;
+    editBtn: string;
+    deleteBtn: string;
+    cancelBtn: string;
+    inheritedBadge: string;
+    overriddenBadge: string;
+    noHostsYet: string;
+    importTitle: string;
+    importFormatLabel: string;
+    importFormats: {
+      'ssh-config': string;
+      'known-hosts': string;
+      'putty-reg': string;
+      'putty-registry': string;
+      mobaxterm: string;
+      csv: string;
+    };
+    importContentPlaceholder: string;
+    importPickFileBtn: string;
+    importPreviewBtn: string;
+    importApplyBtn: string;
+    importOverwriteLabel: string;
+    importValidHeading: string;
+    importDuplicatesHeading: string;
+    importSkippedHeading: string;
+    importKnownHostsHeading: string;
+    importAppliedNotice: string;
+    safeStorageOk: string;
+    safeStorageUnavailable: string;
+    safeStorageFailClosedHint: string;
+    newIdentityBtn: string;
+    identityNamePlaceholder: string;
+    identityUserPlaceholder: string;
+    identityAuthLabel: string;
+    authTypes: {
+      password: string;
+      'private-key': string;
+      'fido2-sk': string;
+      'ssh-certificate': string;
+      agent: string;
+    };
+    identityPasswordPlaceholder: string;
+    identityPassphrasePlaceholder: string;
+    identityFido2AlgoLabel: string;
+    identityResidentLabel: string;
+    identityVerifyLabel: string;
+    saveIdentityBtn: string;
+    hasSecretBadge: string;
+    noIdentitiesYet: string;
+    certInspectorTitle: string;
+    certPathInputPlaceholder: string;
+    inspectCertBtn: string;
+    certPrincipalsLabel: string;
+    certValidUntilLabel: string;
+    certKeyIdLabel: string;
+    certStatusLabels: {
+      valid: string;
+      'expiring-soon': string;
+      expired: string;
+      forever: string;
+      unknown: string;
+    };
+    fido2CardTitle: string;
+    fido2VersionLabel: string;
+    fido2SkSupported: string;
+    fido2SkUnsupported: string;
+    fido2WebAuthnPresent: string;
+    fido2HardwareNote: string;
+    recordLoggingToggle: string;
+  };
+  sessionLogs: {
+    title: string;
+    localOnlyBadge: string;
+    recordActiveBtn: string;
+    stopActiveBtn: string;
+    noActiveSession: string;
+    encryptLabel: string;
+    encryptFailClosedError: string;
+    retentionDaysLabel: string;
+    maxSizeMbLabel: string;
+    saveConfigBtn: string;
+    enforceRetentionBtn: string;
+    purgeAllBtn: string;
+    confirmPurgeLabel: string;
+    searchPlaceholder: string;
+    searchBtn: string;
+    searchMatchesHeading: string;
+    noLogsYet: string;
+    redactedBadge: string;
+    encryptedBadge: string;
+    selectLogPrompt: string;
+    bookmarkLineBtn: string;
+    bookmarkLabelPlaceholder: string;
+    bookmarksHeading: string;
+    noBookmarksYet: string;
+    linePrefix: string;
+  };
+  portForwarding: {
+    tabTunnels: string;
+    title: string;
+    subtitle: string;
+    newTunnelBtn: string;
+    namePlaceholder: string;
+    selectHostPlaceholder: string;
+    modeLabel: string;
+    modes: {
+      local: string;
+      remote: string;
+      dynamic: string;
+    };
+    bindAddressLabel: string;
+    bindWarning: string;
+    localPortLabel: string;
+    remoteHostLabel: string;
+    remotePortLabel: string;
+    autoReconnectLabel: string;
+    saveTunnelBtn: string;
+    startBtn: string;
+    stopBtn: string;
+    deleteBtn: string;
+    noTunnelsYet: string;
+    statuses: {
+      stopped: string;
+      starting: string;
+      active: string;
+      reconnecting: string;
+      error: string;
+    };
+    errors: {
+      'port-in-use': string;
+      'auth-failed': string;
+      'connection-refused': string;
+      'network-dropped': string;
+      'host-key-failed': string;
+      'config-invalid': string;
+      'proxy-failed': string;
+      unknown: string;
+    };
+    jumpWizardLabel: string;
+    jumpAddPlaceholder: string;
+    jumpAddBtn: string;
+    jumpChainPrefix: string;
+    forwardAgentLabel: string;
+    forwardAgentWarning: string;
+    proxyLabel: string;
+    proxyTypes: {
+      none: string;
+      http: string;
+      socks5: string;
+    };
+    proxyHostPlaceholder: string;
+    proxyPortPlaceholder: string;
+    proxyUserPlaceholder: string;
+    proxyPassPlaceholder: string;
+    retryCounterLabel: string;
+  };
+  dualSftp: {
+    tabSftp: string;
+    title: string;
+    subtitle: string;
+    modeLocalRemote: string;
+    modeRemoteRemote: string;
+    editorLabel: string;
+    editors: {
+      default: string;
+      vscode: string;
+      notepadpp: string;
+    };
+    localPaneTitle: string;
+    remotePaneTitle: string;
+    selectHostPlaceholder: string;
+    goUpBtn: string;
+    refreshBtn: string;
+    newFolderPlaceholder: string;
+    newFolderBtn: string;
+    renamePlaceholder: string;
+    renameBtn: string;
+    deleteBtn: string;
+    confirmDeleteBtn: string;
+    cancelBtn: string;
+    transferBtn: string;
+    editRemoteBtn: string;
+    symlinkBadge: string;
+    emptyDirLabel: string;
+    dropHint: string;
+    queueHeading: string;
+    clearFinishedBtn: string;
+    noTransfersYet: string;
+    pauseBtn: string;
+    resumeBtn: string;
+    retryBtn: string;
+    verifiedBadge: string;
+    transferStatuses: {
+      queued: string;
+      running: string;
+      paused: string;
+      resuming: string;
+      completed: string;
+      failed: string;
+      cancelled: string;
+    };
+    editSessionsHeading: string;
+    dirtyPromptTitle: string;
+    dirtyPromptDesc: string;
+    uploadNowBtn: string;
+    reloadRemoteBtn: string;
+    closeEditBtn: string;
+    conflictModalTitle: string;
+    conflictModalDesc: string;
+    conflictBaselineLabel: string;
+    conflictCurrentLabel: string;
+    overwriteBtn: string;
+    saveAsBtn: string;
+    saveAsPlaceholder: string;
+    sudoModalTitle: string;
+    sudoModalDesc: string;
+    sudoPasswordPlaceholder: string;
+    sudoSaveBtn: string;
+    openDualSftpBtn: string;
+  };
 }
 
 export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
@@ -695,6 +953,7 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       workflows: 'Workflows',
       devtools: 'Developer Tools',
       aiHub: 'AI Hub',
+      connections: 'Connections',
       sessions: 'Sessions',
       shellProfiles: 'Shell Profiles',
       oscReady: 'OSC ready',
@@ -1436,6 +1695,263 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       },
       settingsSectionTitle: 'Agent Status (OSC 7501) & Notification Privacy',
     },
+    connections: {
+      title: 'Connections Vault & Modern SSH',
+      subtitle: 'Nested groups, centralized Keychain identities, multi-format import, FIDO2/certificates, and redacted local logs.',
+      tabHosts: 'Hosts & Groups',
+      tabIdentities: 'Keychain & Auth',
+      tabLogs: 'Session Logs',
+      groupsHeading: 'Group Tree',
+      allHosts: 'All Hosts',
+      newGroupBtn: 'New Group',
+      groupNamePlaceholder: 'Group name (e.g. Cloud)',
+      parentGroupRoot: 'Top-level (no parent)',
+      defaultTagLabel: 'Default Tag',
+      defaultIdentityLabel: 'Default Identity',
+      defaultProxyPlaceholder: 'Default ProxyJump (optional)',
+      defaultSnippetPlaceholder: 'Default startup snippet (optional)',
+      saveGroupBtn: 'Save Group',
+      deleteGroupBtn: 'Delete Group',
+      searchPlaceholder: 'Search hosts, addresses, users...',
+      filterAllTags: 'All environment tags',
+      filterAllAuth: 'All auth methods',
+      bulkToggle: 'Bulk Select',
+      bulkExit: 'Exit Bulk Mode',
+      bulkSelectedCount: '{count} selected',
+      bulkMoveGroup: 'Move to Group',
+      bulkAssignIdentity: 'Assign Identity',
+      bulkDeleteBtn: 'Delete Selected',
+      bulkConfirmDelete: 'Confirm Delete',
+      addHostBtn: 'Add Host',
+      importBtn: 'Import Hosts',
+      hostAliasPlaceholder: 'Alias (e.g. api-prod)',
+      hostNamePlaceholder: 'Hostname or IP',
+      portPlaceholder: 'Port',
+      userPlaceholder: 'Username override (optional)',
+      keyPathPlaceholder: 'Private key path (optional)',
+      certPathPlaceholder: 'SSH certificate path (optional)',
+      proxyJumpPlaceholder: 'ProxyJump (optional)',
+      saveHostBtn: 'Save Host',
+      connectBtn: 'Connect',
+      editBtn: 'Edit',
+      deleteBtn: 'Delete',
+      cancelBtn: 'Cancel',
+      inheritedBadge: 'Inherited',
+      overriddenBadge: 'Host Override',
+      noHostsYet: 'No hosts configured yet. Add a host or import from SSH config, PuTTY, MobaXterm, or CSV.',
+      importTitle: 'Multi-Format Host Importer',
+      importFormatLabel: 'Source Format',
+      importFormats: {
+        'ssh-config': 'OpenSSH Config (~/.ssh/config)',
+        'known-hosts': 'OpenSSH known_hosts',
+        'putty-reg': 'PuTTY Registry File (.reg)',
+        'putty-registry': 'PuTTY Windows Registry (Read-only)',
+        mobaxterm: 'MobaXterm (.mobaconf / .mxtsession)',
+        csv: 'CSV Spreadsheet (.csv)',
+      },
+      importContentPlaceholder: 'Paste file contents here or choose a local file...',
+      importPickFileBtn: 'Choose File',
+      importPreviewBtn: 'Preview Import',
+      importApplyBtn: 'Apply Import',
+      importOverwriteLabel: 'Update duplicate hosts',
+      importValidHeading: 'Valid entries',
+      importDuplicatesHeading: 'Duplicates',
+      importSkippedHeading: 'Skipped entries',
+      importKnownHostsHeading: 'Known hosts entries',
+      importAppliedNotice: 'Imported {imported} host(s), updated {updated}, created {groups} group(s).',
+      safeStorageOk: 'OS credential encryption (safeStorage) is active.',
+      safeStorageUnavailable: 'OS credential encryption (safeStorage) is unavailable — secret storage is disabled (fail-closed).',
+      safeStorageFailClosedHint: 'Secrets are never stored in plaintext or localStorage.',
+      newIdentityBtn: 'New Identity',
+      identityNamePlaceholder: 'Identity name (e.g. ops-ed25519)',
+      identityUserPlaceholder: 'Default username',
+      identityAuthLabel: 'Authentication Method',
+      authTypes: {
+        password: 'Password (encrypted)',
+        'private-key': 'Private Key File',
+        'fido2-sk': 'FIDO2 Security Key (sk-ssh-ed25519)',
+        'ssh-certificate': 'SSH Certificate',
+        agent: 'SSH Agent',
+      },
+      identityPasswordPlaceholder: 'Password (write-only, encrypted via OS safeStorage)',
+      identityPassphrasePlaceholder: 'Key passphrase (write-only, encrypted)',
+      identityFido2AlgoLabel: 'FIDO2 Algorithm',
+      identityResidentLabel: 'Resident key (-O resident)',
+      identityVerifyLabel: 'Require user verification (-O verify-required)',
+      saveIdentityBtn: 'Save Identity',
+      hasSecretBadge: 'Encrypted Secret Stored',
+      noIdentitiesYet: 'No Keychain identities yet. Create one to share credentials across multiple hosts.',
+      certInspectorTitle: 'SSH Certificate Inspector',
+      certPathInputPlaceholder: 'Path to *-cert.pub certificate file',
+      inspectCertBtn: 'Inspect Certificate',
+      certPrincipalsLabel: 'Principals',
+      certValidUntilLabel: 'Valid until',
+      certKeyIdLabel: 'Key ID',
+      certStatusLabels: {
+        valid: 'Valid',
+        'expiring-soon': 'Expiring Soon',
+        expired: 'Expired',
+        forever: 'No Expiry',
+        unknown: 'Unknown',
+      },
+      fido2CardTitle: 'Windows OpenSSH & FIDO2 Capability',
+      fido2VersionLabel: 'OpenSSH Version',
+      fido2SkSupported: 'Supported (sk-ssh-ed25519)',
+      fido2SkUnsupported: 'Not supported on this binary',
+      fido2WebAuthnPresent: 'Windows WebAuthn API detected',
+      fido2HardwareNote: 'Physical FIDO2 token testing status: UNVERIFIED (no hardware key attached).',
+      recordLoggingToggle: 'Log session output locally',
+    },
+    sessionLogs: {
+      title: 'Local Session Logs',
+      localOnlyBadge: 'Local-Only · Zero Cloud Sync',
+      recordActiveBtn: 'Record Active Session',
+      stopActiveBtn: 'Stop Recording Active Session',
+      noActiveSession: 'No active terminal session found.',
+      encryptLabel: 'Encrypt at rest (AES-256-GCM + safeStorage)',
+      encryptFailClosedError: 'Cannot enable encryption: OS safeStorage is unavailable.',
+      retentionDaysLabel: 'Retention (days)',
+      maxSizeMbLabel: 'Max total size (MB)',
+      saveConfigBtn: 'Save Policy',
+      enforceRetentionBtn: 'Clean Up Now',
+      purgeAllBtn: 'Purge All Logs',
+      confirmPurgeLabel: 'Confirm Purge',
+      searchPlaceholder: 'Full-text search across redacted logs...',
+      searchBtn: 'Search Logs',
+      searchMatchesHeading: 'Search Matches',
+      noLogsYet: 'No local session logs yet. Start recording an active session or enable logging on a host.',
+      redactedBadge: '{count} redacted',
+      encryptedBadge: 'AES-256-GCM',
+      selectLogPrompt: 'Select a log file to inspect its redacted lines and bookmarks.',
+      bookmarkLineBtn: 'Bookmark',
+      bookmarkLabelPlaceholder: 'Bookmark label',
+      bookmarksHeading: 'Bookmarks',
+      noBookmarksYet: 'No bookmarks yet.',
+      linePrefix: 'Line',
+    },
+    portForwarding: {
+      tabTunnels: 'Port Forwarding',
+      title: 'SSH Port Forwarding & Tunnels',
+      subtitle: 'Managed Local (-L), Remote (-R), and Dynamic SOCKS5 (-D) tunnels powered by native Windows OpenSSH.',
+      newTunnelBtn: 'New Tunnel',
+      namePlaceholder: 'Tunnel name (e.g. db-tunnel)',
+      selectHostPlaceholder: 'Select target host...',
+      modeLabel: 'Forwarding Mode',
+      modes: {
+        local: 'Local Forward (-L)',
+        remote: 'Remote Forward (-R)',
+        dynamic: 'Dynamic SOCKS5 (-D)',
+      },
+      bindAddressLabel: 'Bind Address',
+      bindWarning: 'Security warning: binding outside 127.0.0.1 exposes this tunnel port to your LAN or network.',
+      localPortLabel: 'Local Port',
+      remoteHostLabel: 'Target Host',
+      remotePortLabel: 'Target Port',
+      autoReconnectLabel: 'Bounded auto-reconnect on network drop (max 5 attempts)',
+      saveTunnelBtn: 'Save Tunnel',
+      startBtn: 'Start',
+      stopBtn: 'Stop',
+      deleteBtn: 'Delete',
+      noTunnelsYet: 'No port forwarding rules yet. Create a Local, Remote, or Dynamic SOCKS5 tunnel above.',
+      statuses: {
+        stopped: 'Stopped',
+        starting: 'Starting...',
+        active: 'Active',
+        reconnecting: 'Reconnecting',
+        error: 'Error',
+      },
+      errors: {
+        'port-in-use': 'Port is already in use (EADDRINUSE).',
+        'auth-failed': 'SSH authentication failed (auto-retry stopped).',
+        'connection-refused': 'Connection refused or host unreachable.',
+        'network-dropped': 'Network connection dropped unexpectedly.',
+        'host-key-failed': 'SSH host key verification failed (auto-retry stopped).',
+        'config-invalid': 'Invalid tunnel or jump host configuration.',
+        'proxy-failed': 'HTTP/SOCKS5 proxy handshake failed.',
+        unknown: 'SSH tunnel exited unexpectedly.',
+      },
+      jumpWizardLabel: 'Jump Host Chain (ProxyJump)',
+      jumpAddPlaceholder: 'Choose bastion host hop...',
+      jumpAddBtn: 'Add Hop',
+      jumpChainPrefix: 'Route',
+      forwardAgentLabel: 'Enable SSH Agent Forwarding (ForwardAgent)',
+      forwardAgentWarning: 'Security warning: a compromised remote server can misuse your local ssh-agent keys while connected.',
+      proxyLabel: 'Upstream Proxy (Loopback Bridge)',
+      proxyTypes: {
+        none: 'Direct connection (no proxy)',
+        http: 'HTTP CONNECT Proxy',
+        socks5: 'SOCKS5 Proxy',
+      },
+      proxyHostPlaceholder: 'Proxy hostname or IP',
+      proxyPortPlaceholder: 'Proxy port',
+      proxyUserPlaceholder: 'Proxy username (optional)',
+      proxyPassPlaceholder: 'Proxy password (write-only, safeStorage)',
+      retryCounterLabel: 'Retry {attempts}/{max}',
+    },
+    dualSftp: {
+      tabSftp: 'SFTP Files',
+      title: 'Dual-Pane SFTP & Remote Editor',
+      subtitle: 'Local ↔ Remote and Remote ↔ Remote transfers with resume, conflict detection, and safe memory-only sudo.',
+      modeLocalRemote: 'Local ↔ Remote',
+      modeRemoteRemote: 'Remote ↔ Remote',
+      editorLabel: 'Remote Editor',
+      editors: {
+        default: 'System Default App',
+        vscode: 'VS Code Editor',
+        notepadpp: 'Notepad++ Editor',
+      },
+      localPaneTitle: 'Local Files',
+      remotePaneTitle: 'Remote Host',
+      selectHostPlaceholder: 'Select SSH host...',
+      goUpBtn: 'Parent',
+      refreshBtn: 'Refresh',
+      newFolderPlaceholder: 'New folder name',
+      newFolderBtn: 'Create Folder',
+      renamePlaceholder: 'New name',
+      renameBtn: 'Rename',
+      deleteBtn: 'Delete',
+      confirmDeleteBtn: 'Confirm Delete',
+      cancelBtn: 'Cancel',
+      transferBtn: 'Transfer',
+      editRemoteBtn: 'Edit',
+      symlinkBadge: 'symlink',
+      emptyDirLabel: 'Directory is empty.',
+      dropHint: 'Drag files between panes or drop local files here to queue.',
+      queueHeading: 'Transfer Queue',
+      clearFinishedBtn: 'Clear Finished',
+      noTransfersYet: 'No active or queued transfers.',
+      pauseBtn: 'Pause',
+      resumeBtn: 'Resume',
+      retryBtn: 'Retry',
+      verifiedBadge: 'SHA-256 Verified',
+      transferStatuses: {
+        queued: 'Queued',
+        running: 'Transferring',
+        paused: 'Paused',
+        resuming: 'Resuming',
+        completed: 'Completed',
+        failed: 'Failed',
+        cancelled: 'Cancelled',
+      },
+      editSessionsHeading: 'Remote Edit Watchers',
+      dirtyPromptTitle: 'Remote file changed locally',
+      dirtyPromptDesc: 'Detected a saved change to "{file}". Upload back to the remote server?',
+      uploadNowBtn: 'Check & Upload',
+      reloadRemoteBtn: 'Reload Remote',
+      closeEditBtn: 'Close & Clean Temp',
+      conflictModalTitle: 'Remote File Conflict Detected',
+      conflictModalDesc: 'The remote file changed on the server after you downloaded it. Silent overwrite was blocked.',
+      conflictBaselineLabel: 'Original snapshot',
+      conflictCurrentLabel: 'Current on server',
+      overwriteBtn: 'Overwrite Server File',
+      saveAsBtn: 'Save As New Path',
+      saveAsPlaceholder: '/path/to/new-file.conf',
+      sudoModalTitle: 'Save With Root Privileges (sudo)',
+      sudoModalDesc: 'Permission denied. Enter your sudo password once (held strictly in memory, never logged or saved).',
+      sudoPasswordPlaceholder: 'Sudo password (memory-only)',
+      sudoSaveBtn: 'Save with sudo',
+      openDualSftpBtn: 'Open Dual-Pane SFTP',
+    },
   },
   vi: {
     nav: {
@@ -1445,6 +1961,7 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       workflows: 'Tự động hóa',
       devtools: 'Công cụ lập trình',
       aiHub: 'Trung tâm AI',
+      connections: 'Kết nối',
       sessions: 'Phiên đang chạy',
       shellProfiles: 'Cấu hình Shell',
       oscReady: 'Hỗ trợ OSC',
@@ -2187,6 +2704,263 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
         auth: 'Xác thực',
       },
       settingsSectionTitle: 'Trạng thái Agent (OSC 7501) & Riêng tư thông báo',
+    },
+    connections: {
+      title: 'Kho kết nối & Xác thực SSH hiện đại',
+      subtitle: 'Nhóm lồng nhau, định danh Keychain tập trung, trình nhập đa định dạng, FIDO2/chứng chỉ và nhật ký phiên cục bộ đã lọc bí mật.',
+      tabHosts: 'Máy chủ & Nhóm',
+      tabIdentities: 'Keychain & Xác thực',
+      tabLogs: 'Nhật ký phiên',
+      groupsHeading: 'Cây nhóm',
+      allHosts: 'Tất cả máy chủ',
+      newGroupBtn: 'Nhóm mới',
+      groupNamePlaceholder: 'Tên nhóm (ví dụ: Đám mây)',
+      parentGroupRoot: 'Cấp cao nhất (không có nhóm cha)',
+      defaultTagLabel: 'Thẻ mặc định',
+      defaultIdentityLabel: 'Định danh mặc định',
+      defaultProxyPlaceholder: 'ProxyJump mặc định (tùy chọn)',
+      defaultSnippetPlaceholder: 'Lệnh khởi động mặc định (tùy chọn)',
+      saveGroupBtn: 'Lưu nhóm',
+      deleteGroupBtn: 'Xóa nhóm',
+      searchPlaceholder: 'Tìm máy chủ, địa chỉ, tài khoản...',
+      filterAllTags: 'Mọi thẻ môi trường',
+      filterAllAuth: 'Mọi kiểu xác thực',
+      bulkToggle: 'Chọn hàng loạt',
+      bulkExit: 'Thoát chọn hàng loạt',
+      bulkSelectedCount: 'Đã chọn {count}',
+      bulkMoveGroup: 'Chuyển nhóm',
+      bulkAssignIdentity: 'Gán định danh',
+      bulkDeleteBtn: 'Xóa mục đã chọn',
+      bulkConfirmDelete: 'Xác nhận xóa',
+      addHostBtn: 'Thêm máy chủ',
+      importBtn: 'Nhập máy chủ',
+      hostAliasPlaceholder: 'Bí danh (ví dụ: api-prod)',
+      hostNamePlaceholder: 'Tên miền hoặc địa chỉ IP',
+      portPlaceholder: 'Cổng',
+      userPlaceholder: 'Ghi đè người dùng (tùy chọn)',
+      keyPathPlaceholder: 'Đường dẫn khóa riêng (tùy chọn)',
+      certPathPlaceholder: 'Đường dẫn chứng chỉ SSH (tùy chọn)',
+      proxyJumpPlaceholder: 'ProxyJump (tùy chọn)',
+      saveHostBtn: 'Lưu máy chủ',
+      connectBtn: 'Kết nối',
+      editBtn: 'Sửa',
+      deleteBtn: 'Xóa',
+      cancelBtn: 'Hủy',
+      inheritedBadge: 'Kế thừa',
+      overriddenBadge: 'Ghi đè tại máy chủ',
+      noHostsYet: 'Chưa có máy chủ nào. Hãy thêm mới hoặc nhập từ cấu hình SSH, PuTTY, MobaXterm hoặc CSV.',
+      importTitle: 'Trình nhập máy chủ đa định dạng',
+      importFormatLabel: 'Định dạng nguồn',
+      importFormats: {
+        'ssh-config': 'Cấu hình OpenSSH (~/.ssh/config)',
+        'known-hosts': 'Tệp OpenSSH known_hosts',
+        'putty-reg': 'Tệp sổ đăng ký PuTTY (.reg)',
+        'putty-registry': 'Sổ đăng ký Windows PuTTY (chỉ đọc)',
+        mobaxterm: 'Tệp phiên MobaXterm (.mobaconf / .mxtsession)',
+        csv: 'Bảng tính CSV (.csv)',
+      },
+      importContentPlaceholder: 'Dán nội dung tệp vào đây hoặc chọn tệp cục bộ...',
+      importPickFileBtn: 'Chọn tệp',
+      importPreviewBtn: 'Xem trước dữ liệu',
+      importApplyBtn: 'Áp dụng nhập',
+      importOverwriteLabel: 'Cập nhật máy chủ trùng lặp',
+      importValidHeading: 'Mục hợp lệ',
+      importDuplicatesHeading: 'Mục trùng lặp',
+      importSkippedHeading: 'Mục bị bỏ qua',
+      importKnownHostsHeading: 'Bản ghi known_hosts',
+      importAppliedNotice: 'Đã nhập {imported} máy chủ, cập nhật {updated}, tạo {groups} nhóm.',
+      safeStorageOk: 'Mã hóa thông tin xác thực hệ điều hành (safeStorage) đang hoạt động.',
+      safeStorageUnavailable: 'Mã hóa hệ điều hành (safeStorage) không khả dụng — lưu bí mật bị từ chối (fail-closed).',
+      safeStorageFailClosedHint: 'Bí mật tuyệt đối không được lưu thô hoặc trong localStorage.',
+      newIdentityBtn: 'Định danh mới',
+      identityNamePlaceholder: 'Tên định danh (ví dụ: ops-ed25519)',
+      identityUserPlaceholder: 'Tên người dùng mặc định',
+      identityAuthLabel: 'Phương thức xác thực',
+      authTypes: {
+        password: 'Mật khẩu (đã mã hóa)',
+        'private-key': 'Tệp khóa riêng',
+        'fido2-sk': 'Khóa bảo mật FIDO2 (sk-ssh-ed25519)',
+        'ssh-certificate': 'Chứng chỉ SSH',
+        agent: 'SSH Agent hệ thống',
+      },
+      identityPasswordPlaceholder: 'Mật khẩu (chỉ ghi, mã hóa qua safeStorage)',
+      identityPassphrasePlaceholder: 'Cụm mật khẩu khóa (chỉ ghi, đã mã hóa)',
+      identityFido2AlgoLabel: 'Thuật toán FIDO2',
+      identityResidentLabel: 'Khóa lưu trên thiết bị (-O resident)',
+      identityVerifyLabel: 'Yêu cầu xác minh người dùng (-O verify-required)',
+      saveIdentityBtn: 'Lưu định danh',
+      hasSecretBadge: 'Đã lưu bí mật mã hóa',
+      noIdentitiesYet: 'Chưa có định danh Keychain nào. Hãy tạo một mục để dùng chung cho nhiều máy chủ.',
+      certInspectorTitle: 'Trình kiểm tra chứng chỉ SSH',
+      certPathInputPlaceholder: 'Đường dẫn tới tệp chứng chỉ *-cert.pub',
+      inspectCertBtn: 'Kiểm tra chứng chỉ',
+      certPrincipalsLabel: 'Chủ thể (Principals)',
+      certValidUntilLabel: 'Hiệu lực tới',
+      certKeyIdLabel: 'Mã khóa (Key ID)',
+      certStatusLabels: {
+        valid: 'Còn hiệu lực',
+        'expiring-soon': 'Sắp hết hạn',
+        expired: 'Đã hết hạn',
+        forever: 'Không thời hạn',
+        unknown: 'Không xác định',
+      },
+      fido2CardTitle: 'Khả năng Windows OpenSSH & FIDO2',
+      fido2VersionLabel: 'Phiên bản OpenSSH',
+      fido2SkSupported: 'Hỗ trợ gốc (sk-ssh-ed25519)',
+      fido2SkUnsupported: 'Không hỗ trợ trên bản thực thi này',
+      fido2WebAuthnPresent: 'Đã phát hiện Windows WebAuthn API',
+      fido2HardwareNote: 'Kiểm thử khóa phần cứng FIDO2 thật: CHƯA XÁC MINH (chưa cắm khóa phần cứng).',
+      recordLoggingToggle: 'Ghi nhật ký phiên cục bộ',
+    },
+    sessionLogs: {
+      title: 'Nhật ký phiên cục bộ',
+      localOnlyBadge: 'Chỉ cục bộ · Không đồng bộ đám mây',
+      recordActiveBtn: 'Ghi phiên đang mở',
+      stopActiveBtn: 'Dừng ghi phiên đang mở',
+      noActiveSession: 'Không tìm thấy phiên terminal đang hoạt động.',
+      encryptLabel: 'Mã hóa khi lưu trữ (AES-256-GCM + safeStorage)',
+      encryptFailClosedError: 'Không thể bật mã hóa: safeStorage hệ điều hành không khả dụng.',
+      retentionDaysLabel: 'Lưu giữ (ngày)',
+      maxSizeMbLabel: 'Dung lượng tối đa (MB)',
+      saveConfigBtn: 'Lưu chính sách',
+      enforceRetentionBtn: 'Dọn dẹp ngay',
+      purgeAllBtn: 'Xóa sạch nhật ký',
+      confirmPurgeLabel: 'Xác nhận xóa',
+      searchPlaceholder: 'Tìm kiếm toàn văn trong nhật ký đã lọc...',
+      searchBtn: 'Tìm nhật ký',
+      searchMatchesHeading: 'Kết quả khớp',
+      noLogsYet: 'Chưa có nhật ký phiên nào. Hãy bật ghi phiên đang mở hoặc bật trên từng máy chủ.',
+      redactedBadge: 'Đã che {count} bí mật',
+      encryptedBadge: 'Đã mã hóa AES-256-GCM',
+      selectLogPrompt: 'Chọn một tệp nhật ký để xem nội dung đã che bí mật và dấu trang.',
+      bookmarkLineBtn: 'Đánh dấu',
+      bookmarkLabelPlaceholder: 'Nhãn dấu trang',
+      bookmarksHeading: 'Dấu trang',
+      noBookmarksYet: 'Chưa có dấu trang nào.',
+      linePrefix: 'Dòng',
+    },
+    portForwarding: {
+      tabTunnels: 'Chuyển tiếp cổng',
+      title: 'Chuyển tiếp cổng SSH & Đường hầm',
+      subtitle: 'Quản lý đường hầm cục bộ (-L), từ xa (-R) và SOCKS5 động (-D) chạy trên OpenSSH gốc của Windows.',
+      newTunnelBtn: 'Đường hầm mới',
+      namePlaceholder: 'Tên đường hầm (ví dụ: db-tunnel)',
+      selectHostPlaceholder: 'Chọn máy chủ đích...',
+      modeLabel: 'Chế độ chuyển tiếp',
+      modes: {
+        local: 'Chuyển tiếp cục bộ (-L)',
+        remote: 'Chuyển tiếp từ xa (-R)',
+        dynamic: 'SOCKS5 động (-D)',
+      },
+      bindAddressLabel: 'Địa chỉ lắng nghe',
+      bindWarning: 'Cảnh báo an ninh: lắng nghe ngoài 127.0.0.1 sẽ mở cổng đường hầm này ra mạng LAN hoặc bên ngoài.',
+      localPortLabel: 'Cổng cục bộ',
+      remoteHostLabel: 'Máy chủ đích',
+      remotePortLabel: 'Cổng đích',
+      autoReconnectLabel: 'Tự kết nối lại có giới hạn khi rớt mạng (tối đa 5 lần)',
+      saveTunnelBtn: 'Lưu đường hầm',
+      startBtn: 'Bật',
+      stopBtn: 'Dừng',
+      deleteBtn: 'Xóa',
+      noTunnelsYet: 'Chưa có quy tắc chuyển tiếp cổng nào. Hãy tạo đường hầm cục bộ, từ xa hoặc SOCKS5 động.',
+      statuses: {
+        stopped: 'Đã dừng',
+        starting: 'Đang khởi động...',
+        active: 'Đang hoạt động',
+        reconnecting: 'Đang nối lại',
+        error: 'Lỗi',
+      },
+      errors: {
+        'port-in-use': 'Cổng đã được sử dụng (EADDRINUSE).',
+        'auth-failed': 'Xác thực SSH thất bại (đã dừng thử lại).',
+        'connection-refused': 'Từ chối kết nối hoặc không chạm được máy chủ.',
+        'network-dropped': 'Kết nối mạng bị ngắt đột ngột.',
+        'host-key-failed': 'Xác minh khóa máy chủ SSH thất bại (đã dừng thử lại).',
+        'config-invalid': 'Cấu hình đường hầm hoặc Jump Host không hợp lệ.',
+        'proxy-failed': 'Bắt tay proxy HTTP/SOCKS5 thất bại.',
+        unknown: 'Đường hầm SSH đã thoát bất thường.',
+      },
+      jumpWizardLabel: 'Chuỗi máy chủ nhảy (ProxyJump)',
+      jumpAddPlaceholder: 'Chọn máy chủ trung gian...',
+      jumpAddBtn: 'Thêm chặng',
+      jumpChainPrefix: 'Lộ trình',
+      forwardAgentLabel: 'Bật chuyển tiếp SSH Agent (ForwardAgent)',
+      forwardAgentWarning: 'Cảnh báo bảo mật: máy chủ từ xa bị chiếm quyền có thể lạm dụng khóa trong ssh-agent cục bộ.',
+      proxyLabel: 'Proxy trung gian (Cầu nối loopback)',
+      proxyTypes: {
+        none: 'Kết nối trực tiếp (không dùng proxy)',
+        http: 'Proxy HTTP CONNECT',
+        socks5: 'Proxy SOCKS5',
+      },
+      proxyHostPlaceholder: 'Tên miền hoặc IP proxy',
+      proxyPortPlaceholder: 'Cổng proxy',
+      proxyUserPlaceholder: 'Tài khoản proxy (tùy chọn)',
+      proxyPassPlaceholder: 'Mật khẩu proxy (chỉ ghi, safeStorage)',
+      retryCounterLabel: 'Thử lại {attempts}/{max}',
+    },
+    dualSftp: {
+      tabSftp: 'Tệp SFTP',
+      title: 'SFTP Hai khung & Sửa tệp từ xa',
+      subtitle: 'Truyền Cục bộ ↔ Từ xa và Từ xa ↔ Từ xa hỗ trợ nối tiếp, phát hiện xung đột và nâng quyền sudo an toàn.',
+      modeLocalRemote: 'Cục bộ ↔ Từ xa',
+      modeRemoteRemote: 'Từ xa ↔ Từ xa',
+      editorLabel: 'Trình soạn thảo',
+      editors: {
+        default: 'Ứng dụng mặc định hệ thống',
+        vscode: 'Trình soạn thảo VS Code',
+        notepadpp: 'Trình soạn thảo Notepad++',
+      },
+      localPaneTitle: 'Tệp cục bộ',
+      remotePaneTitle: 'Máy chủ từ xa',
+      selectHostPlaceholder: 'Chọn máy chủ SSH...',
+      goUpBtn: 'Lên cấp',
+      refreshBtn: 'Làm mới',
+      newFolderPlaceholder: 'Tên thư mục mới',
+      newFolderBtn: 'Tạo thư mục',
+      renamePlaceholder: 'Tên mới',
+      renameBtn: 'Đổi tên',
+      deleteBtn: 'Xóa',
+      confirmDeleteBtn: 'Xác nhận xóa',
+      cancelBtn: 'Hủy',
+      transferBtn: 'Truyền',
+      editRemoteBtn: 'Sửa',
+      symlinkBadge: 'liên kết',
+      emptyDirLabel: 'Thư mục trống.',
+      dropHint: 'Kéo tệp giữa hai khung hoặc thả tệp từ máy tính để xếp hàng truyền.',
+      queueHeading: 'Hàng đợi truyền tệp',
+      clearFinishedBtn: 'Xóa mục xong',
+      noTransfersYet: 'Chưa có tác vụ truyền tệp nào.',
+      pauseBtn: 'Tạm dừng',
+      resumeBtn: 'Tiếp tục',
+      retryBtn: 'Thử lại',
+      verifiedBadge: 'Khớp SHA-256',
+      transferStatuses: {
+        queued: 'Đang chờ',
+        running: 'Đang truyền',
+        paused: 'Tạm dừng',
+        resuming: 'Đang nối tiếp',
+        completed: 'Hoàn tất',
+        failed: 'Thất bại',
+        cancelled: 'Đã hủy',
+      },
+      editSessionsHeading: 'Tệp từ xa đang theo dõi',
+      dirtyPromptTitle: 'Tệp từ xa vừa được lưu cục bộ',
+      dirtyPromptDesc: 'Phát hiện thay đổi mới trên "{file}". Bạn có muốn tải ngược lên máy chủ?',
+      uploadNowBtn: 'Kiểm tra & Tải lên',
+      reloadRemoteBtn: 'Tải lại từ máy chủ',
+      closeEditBtn: 'Đóng & Xóa tệp tạm',
+      conflictModalTitle: 'Phát hiện xung đột tệp từ xa',
+      conflictModalDesc: 'Tệp trên máy chủ đã thay đổi sau khi bạn tải về. Đã chặn ghi đè im lặng.',
+      conflictBaselineLabel: 'Trạng thái gốc',
+      conflictCurrentLabel: 'Hiện tại trên máy chủ',
+      overwriteBtn: 'Ghi đè bản mới',
+      saveAsBtn: 'Lưu sang tên khác',
+      saveAsPlaceholder: '/duong/dan/tep-moi.conf',
+      sudoModalTitle: 'Lưu với quyền quản trị (sudo)',
+      sudoModalDesc: 'Bị từ chối quyền ghi. Nhập mật khẩu sudo một lần (chỉ giữ tạm trong bộ nhớ, không lưu hay ghi log).',
+      sudoPasswordPlaceholder: 'Mật khẩu sudo (chỉ trong bộ nhớ)',
+      sudoSaveBtn: 'Lưu bằng sudo',
+      openDualSftpBtn: 'Mở SFTP hai khung',
     },
   },
 };

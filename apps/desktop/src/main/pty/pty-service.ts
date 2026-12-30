@@ -5,6 +5,10 @@ import { execFile } from 'node:child_process';
 import * as pty from 'node-pty';
 import {
   OscIntegrationParser,
+  TerminalOutputShield,
+  type Osc52ReadPolicy,
+  type PtyHostMode,
+  type PtyHostStatus,
   type ShellIntegrationCapability,
   type ShellProfile,
   type SshSessionContext,
@@ -12,6 +16,7 @@ import {
   type TerminalSessionInfo,
 } from '@termi/shared';
 import type { PlatformAdapter } from '@termi/platform';
+import type { PtyBackend, PtyHostPolicyConfig, ReattachSnapshot } from './pty-backend.js';
 
 const HIGH_WATERMARK_BYTES = 512 * 1024;
 const LOW_WATERMARK_BYTES = 128 * 1024;
@@ -69,6 +74,7 @@ interface ManagedSession {
   info: TerminalSessionInfo;
   process: pty.IPty;
   parser: OscIntegrationParser;
+  liveShield: TerminalOutputShield;
   queue: Buffer[];
   queuedBytes: number;
   inFlightBytes: number;
@@ -177,9 +183,15 @@ export interface PtyDiagnostics {
   conptyBinaryPath: string | null;
   conptyVersion: string | null;
   conptyFallbackReason: string | null;
+  ptyHostMode?: PtyHostMode;
+  hostPid?: number | null;
+  pipeConnected?: boolean;
+  breakawaySupported?: boolean;
+  ptyHostFallbackReason?: string | null;
+  recoveredSessionCount?: number;
 }
 
-export class PtyService {
+export class PtyService implements PtyBackend {
   private readonly sessions = new Map<string, ManagedSession>();
   private totalSessionsSpawned = 0;
   private totalBytesStreamed = 0;
@@ -190,6 +202,9 @@ export class PtyService {
   private conptyBinaryPath: string | null = null;
   private conptyVersion: string | null = null;
   private conptyFallbackReason: string | null = null;
+  private osc52ReadPolicy: Osc52ReadPolicy = 'deny';
+  private blockDangerousQueries = true;
+  private ptyHostFallbackReason: string | null = null;
 
   constructor(
     private readonly platform: PlatformAdapter,
@@ -197,6 +212,40 @@ export class PtyService {
     private readonly callbacks: PtyServiceCallbacks,
     private readonly ptySpawnFn: typeof pty.spawn = pty.spawn
   ) {}
+
+  public async init(): Promise<void> {}
+
+  public setPolicy(policy: PtyHostPolicyConfig): void {
+    this.osc52ReadPolicy = policy.osc52ReadPolicy;
+    this.blockDangerousQueries = policy.blockDangerousQueries;
+  }
+
+  public setFallbackReason(reason: string | null): void {
+    this.ptyHostFallbackReason = reason;
+  }
+
+  public setEcoPaused(_paused: boolean): void {}
+
+  public detachAll(): void {}
+
+  public async shutdownHost(mode: 'kill-all' | 'detach-idle'): Promise<void> {
+    if (mode === 'kill-all') {
+      this.disposeAll();
+    }
+  }
+
+  public getHostStatus(): PtyHostStatus {
+    return {
+      mode: 'in-process-fallback',
+      hostPid: null,
+      pipeConnected: false,
+      breakawaySupported: false,
+      persistentRestartEnabled: false,
+      recoveredSessionCount: 0,
+      fallbackReason: this.ptyHostFallbackReason,
+      state: 'fallback',
+    };
+  }
 
   public createSession(options: {
     profile: ShellProfile;
@@ -294,6 +343,7 @@ export class PtyService {
       info,
       process: ptyProc,
       parser: new OscIntegrationParser(),
+      liveShield: new TerminalOutputShield(),
       queue: [],
       queuedBytes: 0,
       inFlightBytes: 0,
@@ -331,11 +381,28 @@ export class PtyService {
   }
 
   private handleIncomingPtyData(managed: ManagedSession, chunk: string): void {
-    const chunkBytes = Buffer.byteLength(chunk, 'utf8');
+    const rawChunkBuf = Buffer.from(chunk, 'utf8');
+    const filteredUint8 = managed.liveShield.filterBytes(
+      new Uint8Array(rawChunkBuf.buffer, rawChunkBuf.byteOffset, rawChunkBuf.byteLength),
+      {
+        isReplay: false,
+        osc52ReadPolicy: this.osc52ReadPolicy,
+        blockDangerousQueries: this.blockDangerousQueries,
+      }
+    );
+    const chunkBuf = Buffer.from(
+      filteredUint8.buffer,
+      filteredUint8.byteOffset,
+      filteredUint8.byteLength
+    );
+    if (chunkBuf.byteLength === 0) return;
+
+    const chunkBytes = chunkBuf.byteLength;
     this.totalBytesStreamed += chunkBytes;
 
     // Parse OSC 133/633/7/title/alt-screen metadata without mutating stream
-    const metaEvent = managed.parser.feed(chunk);
+    const filteredStr = chunkBuf.toString('utf8');
+    const metaEvent = managed.parser.feed(filteredStr);
     if (metaEvent) {
       let dirty = false;
       const update: PtyMetaEvent = { sessionId: managed.info.sessionId };
@@ -438,8 +505,6 @@ export class PtyService {
         this.callbacks.onMeta(update);
       }
     }
-
-    const chunkBuf = Buffer.from(chunk, 'utf8');
 
     // Maintain bounded 64 KB replay ring buffer for durable renderer-reload reattachment
     managed.reattachChunks.push(chunkBuf);
@@ -603,17 +668,32 @@ export class PtyService {
   }
 
   public getReattachSnapshot(
-    sessionId: string
-  ): { session: TerminalSessionInfo; replayBase64: string } | null {
+    sessionId: string,
+    _opts?: { fromSeq?: number; maxLines?: number }
+  ): ReattachSnapshot | null {
     const managed = this.sessions.get(sessionId);
     if (!managed || managed.disposed) return null;
-    const replay =
-      managed.reattachChunks.length > 0
-        ? Buffer.concat(managed.reattachChunks, managed.reattachBytes).toString('base64')
-        : '';
+    let replayBase64 = '';
+    if (managed.reattachChunks.length > 0) {
+      const rawReplay = Buffer.concat(managed.reattachChunks, managed.reattachBytes);
+      const replayShield = new TerminalOutputShield();
+      const filtered = replayShield.filterBytes(
+        new Uint8Array(rawReplay.buffer, rawReplay.byteOffset, rawReplay.byteLength),
+        {
+          isReplay: true,
+          osc52ReadPolicy: 'deny',
+          blockDangerousQueries: true,
+        }
+      );
+      replayBase64 = Buffer.from(
+        filtered.buffer,
+        filtered.byteOffset,
+        filtered.byteLength
+      ).toString('base64');
+    }
     return {
       session: { ...managed.info },
-      replayBase64: replay,
+      replayBase64,
     };
   }
 
@@ -648,6 +728,12 @@ export class PtyService {
       conptyBinaryPath: this.conptyBinaryPath,
       conptyVersion: this.conptyVersion,
       conptyFallbackReason: this.conptyFallbackReason,
+      ptyHostMode: 'in-process-fallback',
+      hostPid: null,
+      pipeConnected: false,
+      breakawaySupported: false,
+      ptyHostFallbackReason: this.ptyHostFallbackReason,
+      recoveredSessionCount: 0,
     };
   }
 

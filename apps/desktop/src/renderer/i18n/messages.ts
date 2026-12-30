@@ -81,6 +81,11 @@ export interface UiMessages {
     formatJson: string;
     saveJson: string;
     savedJson: string;
+    quitPromptTitle: string;
+    quitPromptDesc: string;
+    quitPromptRemember: string;
+    quitCloseAll: string;
+    quitKeepBackground: string;
   };
   statusbar: {
     noSession: string;
@@ -288,6 +293,11 @@ export interface UiMessages {
     copyOnSelectDesc: string;
     preWarmTray: string;
     preWarmTrayDesc: string;
+    keepSessionsBg: string;
+    keepSessionsBgDesc: string;
+    bgIdleTtl: string;
+    bgIdleTtlDesc: string;
+    minutesUnit: string;
     sixelImages: string;
     sixelImagesDesc: string;
     deepPsReadLine: string;
@@ -506,6 +516,11 @@ export interface UiMessages {
     backpressurePausesLabel: string;
     ownedPidsLabel: string;
     conptyRuntimeLabel: string;
+    ptyHostModeLabel: string;
+    ptyHostExternal: string;
+    ptyHostFallback: string;
+    ptyHostPidLabel: string;
+    ptyHostBreakawayLabel: string;
     refresh: string;
   };
   extensions: {
@@ -555,6 +570,10 @@ export interface UiMessages {
     settingsRecoveredInvalidSchema: string;
     wasmFallbackBanner: string;
     conptyFallbackBanner: string;
+    ptyHostReattachedBanner: string;
+    ptyHostCrashedBanner: string;
+    ptyHostFallbackBanner: string;
+    ptyHostRestartDisabledBanner: string;
   };
 }
 
@@ -642,6 +661,12 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       formatJson: 'Format JSON',
       saveJson: 'Validate & Save',
       savedJson: 'Settings saved and synchronized across all windows.',
+      quitPromptTitle: 'Active terminal sessions are still running',
+      quitPromptDesc:
+        '{count} session(s) are currently active. Do you want to close all sessions and exit completely, or keep them running in the background until idle timeout?',
+      quitPromptRemember: 'Remember my choice (changeable anytime in Settings)',
+      quitCloseAll: 'Quit & close all sessions',
+      quitKeepBackground: 'Keep sessions running',
     },
     statusbar: {
       noSession: 'No session',
@@ -857,6 +882,13 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       preWarmTray: 'Keep Pre-Warmed in System Tray',
       preWarmTrayDesc:
         'Opt-in instant launch: closing the last window hides Termi to the tray instead of exiting (use Tray → Quit to exit completely).',
+      keepSessionsBg: 'Keep sessions running in background on close',
+      keepSessionsBgDesc:
+        'Off by default. When enabled, closing Termi detaches the independent PTY Host so shells and AI agents keep running until idle timeout.',
+      bgIdleTtl: 'Background Host idle timeout',
+      bgIdleTtlDesc:
+        'Automatically terminates the detached PTY Host and all remaining shells after no window is attached for this duration.',
+      minutesUnit: 'min',
       sixelImages: 'Sixel & Inline Images (Memory-Bounded)',
       sixelImagesDesc:
         'Enables Sixel / iTerm2 inline graphics live with strict 4 MP / 32 MB anti-DoS caps (disabled in Performance Mode).',
@@ -1101,6 +1133,11 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       backpressurePausesLabel: 'Backpressure pauses:',
       ownedPidsLabel: 'Owned PIDs:',
       conptyRuntimeLabel: 'ConPTY Runtime:',
+      ptyHostModeLabel: 'PTY Host:',
+      ptyHostExternal: 'Independent Host (termi-pty-host.exe)',
+      ptyHostFallback: 'In-process Fallback (node-pty)',
+      ptyHostPidLabel: 'Host PID:',
+      ptyHostBreakawayLabel: 'Job Breakaway:',
       refresh: 'Refresh',
     },
     extensions: {
@@ -1162,6 +1199,14 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
         'WASM VT engine (ghostty-vt.wasm) could not be loaded; fell back safely to WebGL2.',
       conptyFallbackBanner:
         'Bundled ConPTY could not be initialized ({reason}); fell back safely to Windows system ConPTY.',
+      ptyHostReattachedBanner:
+        'Reattached {count} live terminal session(s) from the independent PTY Host.',
+      ptyHostCrashedBanner:
+        'The PTY Host exited unexpectedly. Existing screen text is preserved; open a new tab to start a fresh host.',
+      ptyHostFallbackBanner:
+        'PTY Host unavailable ({reason}); running in-process fallback.',
+      ptyHostRestartDisabledBanner:
+        'OS credential encryption unavailable; cross-restart PTY reattachment is disabled (in-app reload still works).',
     },
   },
   vi: {
@@ -1247,6 +1292,12 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       formatJson: 'Định dạng JSON',
       saveJson: 'Kiểm tra & Lưu',
       savedJson: 'Đã lưu cấu hình và đồng bộ tất cả cửa sổ.',
+      quitPromptTitle: 'Vẫn còn phiên terminal đang chạy',
+      quitPromptDesc:
+        'Hiện có {count} phiên đang hoạt động. Bạn muốn đóng toàn bộ phiên và thoát hẳn, hay giữ các phiên tiếp tục chạy nền cho tới khi hết thời gian chờ rảnh?',
+      quitPromptRemember: 'Ghi nhớ lựa chọn của tôi (đổi lại bất cứ lúc nào trong Cài đặt)',
+      quitCloseAll: 'Thoát & đóng toàn bộ phiên',
+      quitKeepBackground: 'Giữ phiên chạy nền',
     },
     statusbar: {
       noSession: 'Chưa có phiên',
@@ -1462,6 +1513,13 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       preWarmTray: 'Giữ sẵn nền ở khay hệ thống (System Tray)',
       preWarmTrayDesc:
         'Tùy chọn mở tức thì: đóng cửa sổ cuối sẽ ẩn Termi vào khay thay vì thoát (chọn khay hệ thống → Thoát để đóng hẳn).',
+      keepSessionsBg: 'Giữ phiên chạy nền khi đóng ứng dụng',
+      keepSessionsBgDesc:
+        'Mặc định tắt. Khi bật, đóng Termi sẽ tách tiến trình PTY Host độc lập để shell và AI agent tiếp tục chạy cho tới khi hết thời gian chờ rảnh.',
+      bgIdleTtl: 'Thời gian tự thoát PTY Host khi rảnh',
+      bgIdleTtlDesc:
+        'Tự động đóng PTY Host đang tách nền cùng toàn bộ shell còn lại sau khoảng thời gian này không có cửa sổ nào kết nối.',
+      minutesUnit: 'phút',
       sixelImages: 'Ảnh nội tuyến Sixel / iTerm2 (Giới hạn RAM)',
       sixelImagesDesc:
         'Bật/tắt trực tiếp hiển thị đồ họa Sixel / iTerm2 với giới hạn chống DoS 4 MP / 32 MB (tự tắt ở Chế độ hiệu năng).',
@@ -1708,6 +1766,11 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       backpressurePausesLabel: 'Lần tạm dừng điều tiết:',
       ownedPidsLabel: 'PID quản lý:',
       conptyRuntimeLabel: 'Môi trường ConPTY:',
+      ptyHostModeLabel: 'Tiến trình PTY Host:',
+      ptyHostExternal: 'Tiến trình độc lập (termi-pty-host.exe)',
+      ptyHostFallback: 'Dự phòng nội tiến trình (node-pty)',
+      ptyHostPidLabel: 'PID của Host:',
+      ptyHostBreakawayLabel: 'Tách Job OS:',
       refresh: 'Làm mới',
     },
     extensions: {
@@ -1769,6 +1832,14 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
         'Không thể tải lõi WASM VT (ghostty-vt.wasm); đã tự động chuyển về WebGL2 an toàn.',
       conptyFallbackBanner:
         'Không thể khởi tạo ConPTY đi kèm ({reason}); đã tự động chuyển về ConPTY hệ thống Windows an toàn.',
+      ptyHostReattachedBanner:
+        'Đã nối lại {count} phiên terminal đang chạy từ tiến trình PTY Host độc lập.',
+      ptyHostCrashedBanner:
+        'Tiến trình PTY Host đã thoát bất ngờ. Nội dung hiển thị cũ vẫn được giữ nguyên; mở tab mới để khởi chạy lại Host.',
+      ptyHostFallbackBanner:
+        'Không thể dùng PTY Host độc lập ({reason}); đang chạy chế độ dự phòng nội tiến trình.',
+      ptyHostRestartDisabledBanner:
+        'Không có mã hóa bảo mật OS; khôi phục phiên xuyên lần khởi động lại đã bị tắt (tải lại giao diện vẫn hoạt động).',
     },
   },
 };

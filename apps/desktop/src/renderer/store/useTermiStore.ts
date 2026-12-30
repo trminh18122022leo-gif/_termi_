@@ -138,6 +138,18 @@ export interface TermiStoreState {
   markMode: MarkModeState;
   pendingMultiLinePaste: { sessionId: string; text: string; strippedMarkers?: number } | null;
   pendingOsc52Read: { sessionId: string; selection: string; requestedAt: number } | null;
+  pendingQuitPrompt: { activeSessionCount: number } | null;
+  ptyHostStatus: {
+    mode: 'external-host' | 'in-process-fallback';
+    hostPid: number | null;
+    pipeConnected: boolean;
+    breakawaySupported: boolean;
+    persistentRestartEnabled: boolean;
+    recoveredSessionCount: number;
+    fallbackReason: string | null;
+    state: 'ready' | 'reconnecting' | 'crashed' | 'fallback';
+  } | null;
+  resolveQuitPrompt: (action: 'quit-all' | 'keep-background' | 'cancel', rememberChoice: boolean) => Promise<void>;
 
   commandPaletteOpen: boolean;
   tabSwitcherOpen: boolean;
@@ -644,6 +656,8 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
   markMode: INITIAL_MARK_MODE,
   pendingMultiLinePaste: null,
   pendingOsc52Read: null,
+  pendingQuitPrompt: null,
+  ptyHostStatus: null,
 
   commandPaletteOpen: false,
   tabSwitcherOpen: false,
@@ -1316,6 +1330,35 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
         void get().executeCliActions(actions);
       });
 
+      window.termi.app.onQuitPrompt(({ activeSessionCount }) => {
+        set({ pendingQuitPrompt: { activeSessionCount } });
+      });
+
+      window.termi.pty.onHostState((hostStatus) => {
+        set({ ptyHostStatus: hostStatus });
+        const curLocale = get().settings.locale ?? 'en';
+        if (hostStatus.state === 'crashed') {
+          set({
+            statusBanner:
+              curLocale === 'vi'
+                ? 'Tiến trình PTY Host đã thoát bất ngờ. Nội dung hiển thị cũ vẫn được giữ nguyên; mở tab mới để khởi chạy lại Host.'
+                : 'The PTY Host exited unexpectedly. Existing screen text is preserved; open a new tab to start a fresh host.',
+          });
+        } else if (hostStatus.state === 'fallback' && hostStatus.fallbackReason && !hostStatus.fallbackReason.includes('not found')) {
+          set({
+            statusBanner:
+              curLocale === 'vi'
+                ? `Không thể dùng PTY Host độc lập (${hostStatus.fallbackReason}); đang chạy chế độ dự phòng nội tiến trình.`
+                : `PTY Host unavailable (${hostStatus.fallbackReason}); running in-process fallback.`,
+          });
+        }
+      });
+
+      void window.termi.pty
+        .getHostStatus()
+        .then((s) => set({ ptyHostStatus: s }))
+        .catch(() => {});
+
       window.termi.window.onMaximizedChanged(({ isMaximized }) => {
         set({ isMaximized });
       });
@@ -1384,12 +1427,17 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
             });
           }
           if (reattachedTabs.length > 0) {
+            const loc = get().settings.locale ?? 'en';
             set({
               tabs: reattachedTabs,
               tabMruOrder: reattachedTabs.map((t) => t.id),
               activeTabId: reattachedTabs[0].id,
               sessions: reattachedSessions,
               initialized: true,
+              statusBanner:
+                loc === 'vi'
+                  ? `Đã nối lại ${reattachedTabs.length} phiên terminal đang chạy từ tiến trình PTY Host độc lập.`
+                  : `Reattached ${reattachedTabs.length} live terminal session(s) from the independent PTY Host.`,
             });
             return;
           }
@@ -2217,6 +2265,11 @@ export const useTermiStore = create<TermiStoreState>((set, get) => ({
     if (pending) {
       terminalManager.focus(pending.sessionId);
     }
+  },
+
+  resolveQuitPrompt: async (action, rememberChoice) => {
+    set({ pendingQuitPrompt: null });
+    await window.termi.app.resolveQuitPolicy({ action, rememberChoice });
   },
 
   approveOsc52Read: async () => {

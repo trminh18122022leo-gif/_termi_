@@ -34,6 +34,10 @@ extraResources:
       - "conpty.dll"
       - "OpenConsole.exe"
       - "VERSION.json"
+  - from: resources/pty-host
+    to: pty-host
+    filter:
+      - "termi-pty-host.exe"
 extraMetadata:
   main: dist/main/index.cjs
 win:

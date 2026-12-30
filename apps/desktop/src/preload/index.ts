@@ -5,6 +5,8 @@ import {
   type PartialUserSettings,
   type PersistedWorkspaceLayout,
   type ProjectWorkspacePreset,
+  type PtyHostStatus,
+  type QuitPolicyChoice,
   type ShellProfile,
   type SshEnvTag,
   type SshSessionContext,
@@ -179,6 +181,12 @@ export interface DiagnosticsMetricsResponse {
     conptyBinaryPath?: string | null;
     conptyVersion?: string | null;
     conptyFallbackReason?: string | null;
+    ptyHostMode?: 'external-host' | 'in-process-fallback';
+    hostPid?: number | null;
+    pipeConnected?: boolean;
+    breakawaySupported?: boolean;
+    ptyHostFallbackReason?: string | null;
+    recoveredSessionCount?: number;
   };
   sftp: {
     activeHandles: number;
@@ -263,6 +271,9 @@ export interface TermiPreloadApi {
       shown: boolean;
       suppressedReason?: string;
     }>;
+    resolveQuitPolicy(choice: QuitPolicyChoice): Promise<{ ok: boolean }>;
+    quitCompletely(): Promise<{ ok: boolean }>;
+    onQuitPrompt(cb: (payload: { activeSessionCount: number }) => void): () => void;
     onSystemResume(cb: (payload: { timestamp: number }) => void): () => void;
     onSystemThemeChanged(cb: (payload: { appearance: 'dark' | 'light' }) => void): () => void;
     onCliAction(cb: (payload: { actions: TermiCliAction[] }) => void): () => void;
@@ -315,7 +326,18 @@ export interface TermiPreloadApi {
     kill(sessionId: string): Promise<{ ok: boolean }>;
     ack(sessionId: string, bytes: number): Promise<{ ok: boolean }>;
     list(): Promise<{ sessions: TerminalSessionInfo[] }>;
-    reattach(sessionId: string): Promise<{ ok: boolean; session?: TerminalSessionInfo; replayBase64?: string }>;
+    reattach(
+      sessionId: string,
+      opts?: { fromSeq?: number; maxLines?: number }
+    ): Promise<{
+      ok: boolean;
+      session?: TerminalSessionInfo;
+      replayBase64?: string;
+      currentSeq?: number;
+      inAltScreen?: boolean;
+    }>;
+    getHostStatus(): Promise<PtyHostStatus>;
+    onHostState(cb: (status: PtyHostStatus) => void): () => void;
     onData(cb: (payload: PtyDataPayload) => void): () => void;
     onExit(cb: (payload: PtyExitPayload) => void): () => void;
     onMeta(cb: (payload: PtyMetaPayload) => void): () => void;
@@ -707,6 +729,9 @@ const api: TermiPreloadApi = {
       ipcRenderer.invoke(IPC_CHANNELS.APP_GET_AMBIENT_MEDIA_DATA, { mediaPath }),
     onPowerStateChanged: (cb) => subscribe(IPC_CHANNELS.EVT_POWER_STATE, cb),
     notify: (req) => ipcRenderer.invoke(IPC_CHANNELS.APP_NOTIFY, req),
+    resolveQuitPolicy: (choice) => ipcRenderer.invoke(IPC_CHANNELS.APP_RESOLVE_QUIT_POLICY, choice),
+    quitCompletely: () => ipcRenderer.invoke(IPC_CHANNELS.APP_QUIT_COMPLETELY),
+    onQuitPrompt: (cb) => subscribe(IPC_CHANNELS.EVT_QUIT_PROMPT, cb),
     onSystemResume: (cb) => subscribe(IPC_CHANNELS.EVT_SYSTEM_RESUME, cb),
     onSystemThemeChanged: (cb) => subscribe(IPC_CHANNELS.EVT_SYSTEM_THEME, cb),
     onCliAction: (cb) => subscribe(IPC_CHANNELS.EVT_CLI_ACTION, cb),
@@ -747,7 +772,14 @@ const api: TermiPreloadApi = {
     kill: (sessionId) => ipcRenderer.invoke(IPC_CHANNELS.PTY_KILL, { sessionId }),
     ack: (sessionId, bytes) => ipcRenderer.invoke(IPC_CHANNELS.PTY_ACK, { sessionId, bytes }),
     list: () => ipcRenderer.invoke(IPC_CHANNELS.PTY_LIST),
-    reattach: (sessionId) => ipcRenderer.invoke(IPC_CHANNELS.PTY_REATTACH, { sessionId }),
+    reattach: (sessionId, opts) =>
+      ipcRenderer.invoke(IPC_CHANNELS.PTY_REATTACH, {
+        sessionId,
+        ...(opts?.fromSeq !== undefined ? { fromSeq: opts.fromSeq } : {}),
+        ...(opts?.maxLines !== undefined ? { maxLines: opts.maxLines } : {}),
+      }),
+    getHostStatus: () => ipcRenderer.invoke(IPC_CHANNELS.PTY_HOST_GET_STATUS),
+    onHostState: (cb) => subscribe(IPC_CHANNELS.EVT_PTY_HOST_STATE, cb),
     onData: (cb) => subscribe(IPC_CHANNELS.EVT_PTY_DATA, cb),
     onExit: (cb) => subscribe(IPC_CHANNELS.EVT_PTY_EXIT, cb),
     onMeta: (cb) => subscribe(IPC_CHANNELS.EVT_PTY_META, cb),

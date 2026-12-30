@@ -144,6 +144,11 @@ export const TerminalSettingsSchema = z.object({
   blockDangerousQueries: z.boolean().default(true),
   deepPsReadLineSync: z.boolean().default(false),
   keepPreWarmedInTray: z.boolean().default(false),
+  keepSessionsAliveOnQuit: z.boolean().default(false),
+  keepSessionsPrompted: z.boolean().default(false),
+  backgroundHostIdleTtlMinutes: z.number().int().min(1).max(1440).default(30),
+  backgroundHostIdleTtlMs: z.number().int().min(1000).max(86_400_000).optional(),
+  crashRecoveryTtlMs: z.number().int().min(1000).max(3_600_000).default(300_000),
   defaultTerminalMode: z.enum(['stream', 'blocks']).default('stream'),
   durableSessions: z.boolean().default(true),
   aiAgentNotifications: z.boolean().default(false),
@@ -223,6 +228,10 @@ export const UserSettingsSchema = z.object({
     blockDangerousQueries: true,
     deepPsReadLineSync: false,
     keepPreWarmedInTray: false,
+    keepSessionsAliveOnQuit: false,
+    keepSessionsPrompted: false,
+    backgroundHostIdleTtlMinutes: 30,
+    crashRecoveryTtlMs: 300_000,
     defaultTerminalMode: 'stream',
     durableSessions: true,
     aiAgentNotifications: false,
@@ -520,6 +529,13 @@ export const AppNotifyRequestSchema = z.object({
 
 export const PtyReattachRequestSchema = z.object({
   sessionId: z.string().min(1).max(128),
+  fromSeq: z.number().int().min(0).optional(),
+  maxLines: z.number().int().min(10).max(5000).optional(),
+});
+
+export const QuitPolicyChoiceSchema = z.object({
+  action: z.enum(['quit-all', 'keep-background', 'cancel']),
+  rememberChoice: z.boolean().default(false),
 });
 
 export const IntelliSenseQueryHistorySchema = z.object({
@@ -571,6 +587,8 @@ export const IPC_CHANNELS = {
   APP_PICK_AMBIENT_MEDIA: 'termi:app:pickAmbientMedia',
   APP_GET_AMBIENT_MEDIA_DATA: 'termi:app:getAmbientMediaData',
   APP_NOTIFY: 'termi:app:notify',
+  APP_RESOLVE_QUIT_POLICY: 'termi:app:resolveQuitPolicy',
+  APP_QUIT_COMPLETELY: 'termi:app:quitCompletely',
   WINDOW_MINIMIZE: 'termi:window:minimize',
   WINDOW_MAXIMIZE_TOGGLE: 'termi:window:maximizeToggle',
   WINDOW_CLOSE: 'termi:window:close',
@@ -594,6 +612,7 @@ export const IPC_CHANNELS = {
   PTY_ACK: 'termi:pty:ack',
   PTY_LIST: 'termi:pty:list',
   PTY_REATTACH: 'termi:pty:reattach',
+  PTY_HOST_GET_STATUS: 'termi:pty:hostGetStatus',
   SETTINGS_GET: 'termi:settings:get',
   SETTINGS_UPDATE: 'termi:settings:update',
   SETTINGS_RESET: 'termi:settings:reset',
@@ -636,6 +655,8 @@ export const IPC_CHANNELS = {
   EVT_POWER_STATE: 'termi:evt:app:powerState',
   EVT_SYSTEM_RESUME: 'termi:evt:app:systemResume',
   EVT_UPDATER_STATE: 'termi:evt:updater:state',
+  EVT_QUIT_PROMPT: 'termi:evt:app:quitPrompt',
+  EVT_PTY_HOST_STATE: 'termi:evt:pty:hostState',
 } as const;
 
 export const ImportedThemeOutputSchema = TermiThemeSchema;

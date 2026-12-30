@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const REQUIRED_VENDORED_COMPONENTS = [
+  'termi-pty-host',
   'Microsoft.Windows.Console.ConPTY',
   'ghostty-vt.wasm',
   'node-pty-native-win32-x64',
@@ -32,6 +33,7 @@ export const REQUIRED_NOTICE_STRINGS = [
   'multi-license',
   'LICENSES.chromium.html',
   'Microsoft.Windows.Console.ConPTY',
+  'termi-pty-host',
   '1.25.261221001',
   'ghostty-web',
   'ghostty-vt.wasm',

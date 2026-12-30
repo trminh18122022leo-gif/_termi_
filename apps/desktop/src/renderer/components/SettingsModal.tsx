@@ -1703,6 +1703,56 @@ export const SettingsModal: React.FC = () => {
                     <div className="termi-setting-row">
                       <div className="termi-setting-row-text">
                         <span className="termi-setting-label">
+                          {t.settings.keepSessionsBg}
+                        </span>
+                        <span className="termi-setting-desc">
+                          {t.settings.keepSessionsBgDesc}
+                        </span>
+                      </div>
+                      <Switch.Root
+                        className="termi-switch"
+                        data-testid="switch-keep-sessions-bg"
+                        checked={Boolean(settings.terminal.keepSessionsAliveOnQuit)}
+                        onCheckedChange={(checked) =>
+                          void updateSettings({
+                            terminal: {
+                              keepSessionsAliveOnQuit: checked,
+                              keepSessionsPrompted: true,
+                            },
+                          })
+                        }
+                      >
+                        <Switch.Thumb className="termi-switch-thumb" />
+                      </Switch.Root>
+                    </div>
+
+                    <div className="termi-setting-row">
+                      <div className="termi-setting-row-text">
+                        <span className="termi-setting-label">
+                          {t.settings.bgIdleTtl} ({settings.terminal.backgroundHostIdleTtlMinutes ?? 30} {t.settings.minutesUnit})
+                        </span>
+                        <span className="termi-setting-desc">
+                          {t.settings.bgIdleTtlDesc}
+                        </span>
+                      </div>
+                      <input
+                        type="number"
+                        className="termi-input"
+                        data-testid="input-bg-idle-ttl"
+                        min={1}
+                        max={1440}
+                        style={{ width: 88 }}
+                        value={settings.terminal.backgroundHostIdleTtlMinutes ?? 30}
+                        onChange={(e) => {
+                          const val = Math.max(1, Math.min(1440, Number(e.target.value) || 30));
+                          void updateSettings({ terminal: { backgroundHostIdleTtlMinutes: val } });
+                        }}
+                      />
+                    </div>
+
+                    <div className="termi-setting-row">
+                      <div className="termi-setting-row-text">
+                        <span className="termi-setting-label">
                           {t.settings.sixelImages}
                         </span>
                         <span className="termi-setting-desc">
@@ -2804,6 +2854,16 @@ export const SettingsModal: React.FC = () => {
                             {t.settings.conptyRuntimeLabel} {metrics.pty.conptyRuntime ?? t.settings.updateUnknown}
                             {metrics.pty.conptyVersion ? ` v${metrics.pty.conptyVersion}` : ''}
                             {metrics.pty.conptyBinaryPath ? ` (${metrics.pty.conptyBinaryPath})` : ''}
+                          </div>
+                          <div>
+                            {t.settings.ptyHostModeLabel}{' '}
+                            {metrics.pty.ptyHostMode === 'external-host'
+                              ? t.settings.ptyHostExternal
+                              : t.settings.ptyHostFallback}
+                            {metrics.pty.hostPid ? ` · ${t.settings.ptyHostPidLabel} ${metrics.pty.hostPid}` : ''}
+                            {metrics.pty.ptyHostMode === 'external-host'
+                              ? ` · ${t.settings.ptyHostBreakawayLabel} ${metrics.pty.breakawaySupported ? t.extensions.yes : t.extensions.no}`
+                              : ''}
                           </div>
                           {metrics.pty.conptyFallbackReason && (
                             <div

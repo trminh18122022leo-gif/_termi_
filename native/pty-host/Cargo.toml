@@ -1,0 +1,20 @@
+[package]
+name = "termi-pty-host"
+version = "0.2.0"
+edition = "2021"
+license = "MIT"
+description = "Termi Out-of-Process Windows ConPTY Host (zero external crates)"
+publish = false
+
+[[bin]]
+name = "termi-pty-host"
+path = "src/main.rs"
+
+[dependencies]
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

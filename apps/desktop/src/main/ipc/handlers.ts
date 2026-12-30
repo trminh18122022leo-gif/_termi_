@@ -25,6 +25,7 @@ import {
   PtyReattachRequestSchema,
   PtyResizeRequestSchema,
   PtyWriteRequestSchema,
+  QuitPolicyChoiceSchema,
   RawSettingsJsonSaveSchema,
   SignedSpecBundleSyncSchema,
   ThemeIdRequestSchema,
@@ -45,7 +46,7 @@ import {
 import type { DefaultIntelliSenseBundle } from '@termi/intellisense';
 import type { TermiEcosystemServices } from '@termi/ecosystem';
 import type { PlatformAdapter } from '@termi/platform';
-import type { PtyService } from '../pty/pty-service.js';
+import type { PtyBackend } from '../pty/pty-backend.js';
 import type { SettingsStore } from '../storage/settings-store.js';
 import type { CredentialVaultService } from '../security/credentials.js';
 import type { UpdateService } from '../updater/update-service.js';
@@ -90,7 +91,7 @@ const MAX_AMBIENT_VIDEO_BYTES = 12 * 1024 * 1024;
 export function registerIpcHandlers(deps: {
   windowManager: WindowManager;
   platform: PlatformAdapter;
-  ptyService: PtyService;
+  ptyService: PtyBackend;
   intellisense: DefaultIntelliSenseBundle;
   ecosystem: TermiEcosystemServices;
   settingsStore: SettingsStore;
@@ -266,6 +267,32 @@ export function registerIpcHandlers(deps: {
 
   handle(IPC_CHANNELS.APP_GET_POWER_STATE, (event) => {
     return deps.windowManager.getPowerStateForWebContents(event.sender);
+  });
+
+  const syncPtyPolicy = () => {
+    const s = deps.settingsStore.getSettings().terminal;
+    deps.ptyService.setPolicy({
+      keepSessionsAliveOnQuit: Boolean(s.keepSessionsAliveOnQuit),
+      idleTtlMs: s.backgroundHostIdleTtlMs ?? (s.backgroundHostIdleTtlMinutes ?? 30) * 60_000,
+      crashRecoveryTtlMs: s.crashRecoveryTtlMs ?? 300_000,
+      osc52ReadPolicy: s.osc52ReadPolicy ?? 'deny',
+      blockDangerousQueries: s.blockDangerousQueries ?? true,
+    });
+  };
+
+  handle(IPC_CHANNELS.APP_RESOLVE_QUIT_POLICY, (_event, rawArg) => {
+    const choice = QuitPolicyChoiceSchema.parse(rawArg);
+    return deps.windowManager.resolveQuitPolicy(choice);
+  });
+
+  handle(IPC_CHANNELS.APP_QUIT_COMPLETELY, () => {
+    deps.windowManager.quitCompletely(false);
+    return { ok: true };
+  });
+
+  handle(IPC_CHANNELS.PTY_HOST_GET_STATUS, async () => {
+    await deps.ptyService.init();
+    return deps.ptyService.getHostStatus();
   });
 
   handle(IPC_CHANNELS.APP_NOTIFY, (_event, rawArg) => {
@@ -507,7 +534,7 @@ export function registerIpcHandlers(deps: {
         }
       : baseProfile;
 
-    const session = deps.ptyService.createSession({
+    const session = await deps.ptyService.createSession({
       profile: effectiveProfile,
       cwd: req.cwd || effectiveProfile.cwd || settings.terminal.defaultCwd || undefined,
       cols: req.cols,
@@ -536,11 +563,11 @@ export function registerIpcHandlers(deps: {
     return { ok: deps.ptyService.resize(sessionId, cols, rows) };
   });
 
-  handle(IPC_CHANNELS.PTY_KILL, (_event, rawArg) => {
+  handle(IPC_CHANNELS.PTY_KILL, async (_event, rawArg) => {
     const { sessionId } = PtyKillRequestSchema.parse(rawArg);
     deps.intellisense.engine.cancelSession(sessionId);
     deps.windowManager.removeSessionOwner(sessionId);
-    return { ok: deps.ptyService.killSession(sessionId) };
+    return { ok: await deps.ptyService.killSession(sessionId) };
   });
 
   handle(IPC_CHANNELS.PTY_ACK, (_event, rawArg) => {
@@ -549,19 +576,25 @@ export function registerIpcHandlers(deps: {
     return { ok: true };
   });
 
-  handle(IPC_CHANNELS.PTY_LIST, () => ({
-    sessions: deps.ptyService.listSessions(),
+  handle(IPC_CHANNELS.PTY_LIST, async () => ({
+    sessions: await deps.ptyService.listSessions(),
   }));
 
-  handle(IPC_CHANNELS.PTY_REATTACH, (event, rawArg) => {
-    const { sessionId } = PtyReattachRequestSchema.parse(rawArg);
-    const snap = deps.ptyService.getReattachSnapshot(sessionId);
+  handle(IPC_CHANNELS.PTY_REATTACH, async (event, rawArg) => {
+    const { sessionId, fromSeq, maxLines } = PtyReattachRequestSchema.parse(rawArg);
+    const snap = await deps.ptyService.getReattachSnapshot(sessionId, { fromSeq, maxLines });
     if (!snap) return { ok: false };
     const entry = deps.windowManager.getEntryByWebContents(event.sender);
     if (entry) {
       deps.windowManager.assignSessionOwner(sessionId, entry.id);
     }
-    return { ok: true, session: snap.session, replayBase64: snap.replayBase64 };
+    return {
+      ok: true,
+      session: snap.session,
+      replayBase64: snap.replayBase64,
+      ...(snap.currentSeq !== undefined ? { currentSeq: snap.currentSeq } : {}),
+      ...(snap.inAltScreen !== undefined ? { inAltScreen: snap.inAltScreen } : {}),
+    };
   });
 
   // --- Settings & Raw JSON Editor ---
@@ -573,12 +606,14 @@ export function registerIpcHandlers(deps: {
   handle(IPC_CHANNELS.SETTINGS_UPDATE, (event, rawArg) => {
     const patch = PartialUserSettingsSchema.parse(rawArg);
     const settings = deps.settingsStore.updateSettings(patch);
+    syncPtyPolicy();
     deps.windowManager.applySettingsToAllWindows(settings, event.sender);
     return { settings };
   });
 
   handle(IPC_CHANNELS.SETTINGS_RESET, (event) => {
     const settings = deps.settingsStore.resetSettings();
+    syncPtyPolicy();
     deps.windowManager.applySettingsToAllWindows(settings, event.sender);
     return { settings };
   });
@@ -591,6 +626,7 @@ export function registerIpcHandlers(deps: {
     const { rawJson } = RawSettingsJsonSaveSchema.parse(rawArg);
     const res = deps.settingsStore.saveRawSettingsJson(rawJson);
     if (res.ok && res.settings) {
+      syncPtyPolicy();
       deps.windowManager.applySettingsToAllWindows(res.settings);
     }
     return res;

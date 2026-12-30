@@ -12,6 +12,7 @@ import { Sidebar } from './components/Sidebar.js';
 import { SplitPaneContainer } from './components/SplitPaneContainer.js';
 import { StatusBar } from './components/StatusBar.js';
 import { MultiLinePasteModal, Osc52ReadModal } from './components/MultiLinePasteModal.js';
+import { QuitConfirmModal } from './components/QuitConfirmModal.js';
 import { AmbientBackdrop } from './components/AmbientBackdrop.js';
 import { ErrorBoundary } from './components/ErrorBoundary.js';
 
@@ -324,6 +325,7 @@ export const App: React.FC = () => {
       <StatusBar />
       <MultiLinePasteModal />
       <Osc52ReadModal />
+      <QuitConfirmModal />
       {commandPaletteOpen && (
         <ErrorBoundary
           scopeLabel="Command Palette"

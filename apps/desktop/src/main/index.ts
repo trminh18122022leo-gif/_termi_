@@ -10,6 +10,8 @@ import { createPlatformAdapter } from '@termi/platform';
 import { createDefaultIntelliSenseEngine, type DefaultIntelliSenseBundle } from '@termi/intellisense';
 import { createTermiEcosystemServices, type TermiEcosystemServices } from '@termi/ecosystem';
 import { PtyService } from './pty/pty-service.js';
+import { PtyHostClient } from './pty/pty-host-client.js';
+import type { PtyBackend } from './pty/pty-backend.js';
 import { SettingsStore } from './storage/settings-store.js';
 import { CredentialVaultService } from './security/credentials.js';
 import { applyWindowThemeChrome, resolveActiveTheme } from './window.js';
@@ -64,7 +66,9 @@ const platform = createPlatformAdapter();
 const credentialVault = new CredentialVaultService();
 
 let windowManager: WindowManager | null = null;
-let ptyService: PtyService | null = null;
+let ptyService: PtyBackend | null = null;
+let shutdownStarted = false;
+let shutdownComplete = false;
 let intellisense: DefaultIntelliSenseBundle | null = null;
 let ecosystem: TermiEcosystemServices | null = null;
 let settingsStore: SettingsStore | null = null;
@@ -162,32 +166,76 @@ async function bootstrap(): Promise<void> {
   });
   ecosystem.commands.mergeDynamicSpecs(intellisense.dynamicSpecProvider.getDynamicSpecs());
 
-  ptyService = new PtyService(platform, getShellScriptsDir(), {
-    onData: (evt) => windowManager?.sendToSessionOwner(evt.sessionId, IPC_CHANNELS.EVT_PTY_DATA, evt),
-    onExit: (evt) => {
+  const ptyCallbacks = {
+    onData: (evt: Parameters<ConstructorParameters<typeof PtyService>[2]['onData']>[0]) =>
+      windowManager?.sendToSessionOwner(evt.sessionId, IPC_CHANNELS.EVT_PTY_DATA, evt),
+    onExit: (evt: Parameters<ConstructorParameters<typeof PtyService>[2]['onExit']>[0]) => {
       intellisense?.engine.cancelSession(evt.sessionId);
       windowManager?.sendToSessionOwner(evt.sessionId, IPC_CHANNELS.EVT_PTY_EXIT, evt);
       windowManager?.removeSessionOwner(evt.sessionId);
     },
-    onMeta: (evt) => {
+    onMeta: (evt: Parameters<ConstructorParameters<typeof PtyService>[2]['onMeta']>[0]) => {
       if (evt.progress) {
         windowManager?.applyProgressForSession(evt.sessionId, evt.progress);
       }
       windowManager?.sendToSessionOwner(evt.sessionId, IPC_CHANNELS.EVT_PTY_META, evt);
     },
-    onCommandExecuted: ({ commandLine, cwd }) => {
+    onCommandExecuted: ({ commandLine, cwd }: { sessionId: string; commandLine: string; cwd: string }) => {
       intellisense?.historyProvider.recordCommand(commandLine, cwd);
       ecosystem?.workflows.onTerminalCommandExecuted(commandLine, cwd);
     },
-    onCommandCompleted: ({ commandLine, cwd, exitCode, durationMs }) => {
+    onCommandCompleted: ({
+      commandLine,
+      cwd,
+      exitCode,
+      durationMs,
+    }: {
+      sessionId: string;
+      commandLine: string;
+      cwd: string;
+      exitCode: number | null;
+      durationMs: number;
+    }) => {
       intellisense?.historyProvider.recordCommand(commandLine, cwd, { exitCode, durationMs });
     },
-    onContextInvalidated: (cwd) => {
+    onContextInvalidated: (cwd: string) => {
       intellisense?.gitProvider.invalidateCache(cwd);
       intellisense?.projectProvider.invalidateCache(cwd);
       intellisense?.engine.invalidateCache(cwd);
     },
-  });
+  };
+
+  const fallbackPtyService = new PtyService(platform, getShellScriptsDir(), ptyCallbacks);
+  const initialPolicy = {
+    keepSessionsAliveOnQuit: Boolean(settings.terminal.keepSessionsAliveOnQuit),
+    idleTtlMs:
+      settings.terminal.backgroundHostIdleTtlMs ??
+      (settings.terminal.backgroundHostIdleTtlMinutes ?? 30) * 60_000,
+    crashRecoveryTtlMs: settings.terminal.crashRecoveryTtlMs ?? 300_000,
+    osc52ReadPolicy: settings.terminal.osc52ReadPolicy ?? 'deny',
+    blockDangerousQueries: settings.terminal.blockDangerousQueries ?? true,
+  };
+  fallbackPtyService.setPolicy(initialPolicy);
+
+  if (process.platform === 'win32') {
+    ptyService = new PtyHostClient(
+      platform,
+      getShellScriptsDir(),
+      app.getPath('userData'),
+      isElevatedInstance,
+      credentialVault,
+      ptyCallbacks,
+      fallbackPtyService,
+      (status) => {
+        windowManager?.broadcast(IPC_CHANNELS.EVT_PTY_HOST_STATE, status);
+      }
+    );
+  } else {
+    ptyService = fallbackPtyService;
+  }
+  ptyService.setPolicy(initialPolicy);
+  // Start reconnection attempt in parallel with window creation (never blocks ready-to-show)
+  void ptyService.init();
 
   const devServerUrl = process.env.TERMI_DEV_SERVER_URL;
   const preloadPath = path.resolve(__dirname, '..', 'preload', 'index.cjs');
@@ -202,6 +250,9 @@ async function bootstrap(): Promise<void> {
     ptyService,
     isElevated: isElevatedInstance,
     lowMemoryMode: isLowMemoryMode,
+    onRequestQuit: (keepBg) => {
+      void performOrderedShutdown(keepBg);
+    },
     onFirstWindowReadyToShow: () => {
       startupTimings.windowReadyToShowMs = Date.now() - processStartMs;
 
@@ -272,7 +323,7 @@ async function bootstrap(): Promise<void> {
                 JSON.stringify({ mode, policy: updateService!.getPolicy(), staleCleaned, finalState }, null, 2),
                 'utf8'
               );
-              ptyService?.disposeAll();
+              await ptyService?.shutdownHost('kill-all');
               app.exit(0);
               return;
             }
@@ -296,7 +347,7 @@ async function bootstrap(): Promise<void> {
               ),
               'utf8'
             );
-            ptyService?.disposeAll();
+            await ptyService?.shutdownHost('kill-all');
             app.exit(0);
           } catch (err) {
             fsMod.writeFileSync(
@@ -304,7 +355,7 @@ async function bootstrap(): Promise<void> {
               JSON.stringify({ mode, error: (err as Error).message }, null, 2),
               'utf8'
             );
-            ptyService?.disposeAll();
+            await ptyService?.shutdownHost('kill-all');
             app.exit(1);
           }
         })();
@@ -318,7 +369,7 @@ async function bootstrap(): Promise<void> {
             const fsMod = await import('node:fs');
             const profiles = await getDiscoveredShells();
             const defProfile = profiles.find((p) => p.isDefault) ?? profiles[0];
-            const session = ptyService!.createSession({
+            const session = await ptyService!.createSession({
               profile: defProfile,
               cols: 80,
               rows: 24,
@@ -341,10 +392,10 @@ async function bootstrap(): Promise<void> {
               JSON.stringify(report, null, 2),
               'utf8'
             );
-            ptyService!.disposeAll();
+            await ptyService!.shutdownHost('kill-all');
             app.exit(0);
           } catch {
-            ptyService?.disposeAll();
+            await ptyService?.shutdownHost('kill-all');
             app.exit(1);
           }
         })();
@@ -442,17 +493,41 @@ app.on('second-instance', (_event, commandLine, workingDirectory) => {
   windowManager.dispatchCliInvocation(parsed.targetWindow, resolvedActions);
 });
 
-app.on('before-quit', () => {
+async function performOrderedShutdown(keepSessionsInBackground?: boolean): Promise<void> {
+  if (shutdownComplete) return;
+  if (shutdownStarted) return;
+  shutdownStarted = true;
+
+  const keepBg =
+    keepSessionsInBackground ?? windowManager?.shouldKeepSessionsInBackgroundOnQuit() ?? false;
   windowManager?.markQuitting();
   windowManager?.disposeAll();
-  ptyService?.disposeAll();
+
+  if (ptyService) {
+    try {
+      await Promise.race([
+        ptyService.shutdownHost(keepBg ? 'detach-idle' : 'kill-all'),
+        new Promise<void>((r) => setTimeout(r, 3200)),
+      ]);
+    } catch {
+      if (!keepBg) {
+        ptyService.disposeAll();
+      }
+    }
+  }
+  shutdownComplete = true;
+  app.exit(0);
+}
+
+app.on('before-quit', (event) => {
+  if (shutdownComplete) return;
+  event.preventDefault();
+  void performOrderedShutdown();
 });
 
 app.on('window-all-closed', () => {
-  windowManager?.disposeAll();
-  ptyService?.disposeAll();
   if (process.platform !== 'darwin') {
-    app.quit();
+    void performOrderedShutdown();
   }
 });
 
@@ -469,9 +544,7 @@ app.on('activate', () => {
 // Clean up Termi-owned PTYs on process signals
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {
   process.on(sig, () => {
-    windowManager?.disposeAll();
-    ptyService?.disposeAll();
-    app.quit();
+    void performOrderedShutdown(false);
   });
 }
 

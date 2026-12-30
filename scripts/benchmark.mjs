@@ -95,9 +95,45 @@ async function waitForPidsToExit(pids, maxWaitMs = 3000) {
   return alive;
 }
 
-function sampleProcessTreeWin32(rootPid) {
+function readPtyHostMetaPid(userDataDir) {
+  try {
+    const ptyHostDir = path.join(userDataDir, 'pty-host');
+    if (!fs.existsSync(ptyHostDir)) return [];
+    const pids = [];
+    for (const file of fs.readdirSync(ptyHostDir)) {
+      if (!file.endsWith('.meta.json')) continue;
+      const meta = JSON.parse(fs.readFileSync(path.join(ptyHostDir, file), 'utf8'));
+      const hp = Number.isInteger(meta?.hostPid) ? meta.hostPid : meta?.pid;
+      if (Number.isInteger(hp) && hp > 0) pids.push(hp);
+    }
+    return [...new Set(pids)];
+  } catch {
+    return [];
+  }
+}
+
+function collectExtraPtyPids(diag, userDataDir) {
+  const pids = [];
+  if (Number.isInteger(diag?.pty?.hostPid) && diag.pty.hostPid > 0) {
+    pids.push(diag.pty.hostPid);
+  }
+  if (Array.isArray(diag?.pty?.ownedPids)) {
+    for (const pid of diag.pty.ownedPids) {
+      if (Number.isInteger(pid) && pid > 0) pids.push(pid);
+    }
+  }
+  if (userDataDir) {
+    pids.push(...readPtyHostMetaPid(userDataDir));
+  }
+  return [...new Set(pids)];
+}
+
+function sampleProcessTreeWin32(rootPid, extraPids = []) {
+  const seeds = [...new Set([rootPid, ...extraPids].filter((p) => Number.isInteger(p) && p > 0))];
+  if (seeds.length === 0) return [];
+  const seedLiteral = seeds.join(',');
   const ps = `
-$root = ${rootPid}
+$seeds = @(${seedLiteral})
 $all = Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,WorkingSetSize
 $byParent = @{}
 foreach ($p in $all) {
@@ -107,8 +143,12 @@ foreach ($p in $all) {
 }
 $queue = New-Object System.Collections.Queue
 $seen = @{}
-$queue.Enqueue($root)
-$seen[$root] = $true
+foreach ($s in $seeds) {
+  if (-not $seen.ContainsKey($s)) {
+    $queue.Enqueue($s)
+    $seen[$s] = $true
+  }
+}
 $treeIds = @()
 while ($queue.Count -gt 0) {
   $id = [int]$queue.Dequeue()
@@ -175,7 +215,7 @@ $rows | ConvertTo-Json -Compress
 
 function classifyProcessRole(procName) {
   const n = String(procName ?? '').toLowerCase();
-  if (n === 'termi' || n === 'electron') return 'termi';
+  if (n === 'termi' || n === 'electron' || n === 'termi-pty-host') return 'termi';
   if (n === 'openconsole' || n === 'conhost') return 'conpty';
   return 'shell';
 }
@@ -240,11 +280,11 @@ function summarizeMemoryBreakdown(rows) {
   };
 }
 
-function sampleProcessTreeSnapshotWin32(rootPid) {
-  if (process.platform !== 'win32' || !Number.isInteger(rootPid) || rootPid <= 0) {
+function sampleProcessTreeSnapshotWin32(rootPid, extraPids = []) {
+  if (process.platform !== 'win32' || (!Number.isInteger(rootPid) || rootPid <= 0) && extraPids.length === 0) {
     return summarizeMemoryBreakdown([]);
   }
-  return summarizeMemoryBreakdown(sampleProcessTreeWin32(rootPid));
+  return summarizeMemoryBreakdown(sampleProcessTreeWin32(rootPid, extraPids));
 }
 
 function applyWindowStateWin32(rootPid, action) {
@@ -348,10 +388,12 @@ async function runStandaloneEcoScenario(scenarioName, exePath) {
     // >= 8.5s quiet settle window outside Playwright/CDP
     await sleep(8500);
 
+    const hostPids = readPtyHostMetaPid(userDataDir);
     const t0 = performance.now();
-    const s0 = sampleProcessTreeWin32(child.pid);
+    const s0 = sampleProcessTreeWin32(child.pid, hostPids);
     await sleep(15_000);
-    const s1 = sampleProcessTreeWin32(child.pid);
+    const hostPids1 = [...new Set([...hostPids, ...readPtyHostMetaPid(userDataDir)])];
+    const s1 = sampleProcessTreeWin32(child.pid, hostPids1);
     const elapsedSec = (performance.now() - t0) / 1000;
 
     trackedPids = [...new Set([...s0.map((p) => p.pid), ...s1.map((p) => p.pid)])];
@@ -409,6 +451,7 @@ async function runStandaloneEcoScenario(scenarioName, exePath) {
       leakedPidsAfterExit: [],
     };
   } finally {
+    const remainingHostPids = readPtyHostMetaPid(userDataDir);
     try {
       if (child.pid) {
         execFileSync('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], {
@@ -418,8 +461,17 @@ async function runStandaloneEcoScenario(scenarioName, exePath) {
         });
       }
     } catch {}
+    for (const hpid of remainingHostPids) {
+      try {
+        execFileSync('taskkill.exe', ['/PID', String(hpid), '/T', '/F'], {
+          windowsHide: true,
+          stdio: 'ignore',
+          timeout: 5000,
+        });
+      } catch {}
+    }
     await sleep(1000);
-    leakedPidsAfterExit = getAlivePids(trackedPids);
+    leakedPidsAfterExit = getAlivePids([...new Set([...trackedPids, ...remainingHostPids])]);
     try {
       fs.rmSync(userDataDir, { recursive: true, force: true });
     } catch {}
@@ -488,7 +540,7 @@ async function measureLaunch(label, userDataDir, opts = {}) {
       : null;
     return { diag, sessions, renderer, rendererJsHeapMb: jsHeap };
   });
-  const initialMemory = sampleProcessTreeSnapshotWin32(rootPid);
+  const initialMemory = sampleProcessTreeSnapshotWin32(rootPid, collectExtraPtyPids(metrics.diag, userDataDir));
 
   let latencies = [];
   let throughput = undefined;
@@ -602,7 +654,7 @@ async function measureLaunch(label, userDataDir, opts = {}) {
       }
       await page.waitForTimeout(1000);
       const peakDiag = await page.evaluate(async () => window.termi.diagnostics.getMetrics());
-      const peakMem = sampleProcessTreeSnapshotWin32(rootPid);
+      const peakMem = sampleProcessTreeSnapshotWin32(rootPid, collectExtraPtyPids(peakDiag, userDataDir));
       const spawnedPids = peakDiag.pty.ownedPids.filter((pid) => !knownInitialPids.has(pid));
 
       for (let i = 0; i < 4; i++) {
@@ -622,14 +674,14 @@ async function measureLaunch(label, userDataDir, opts = {}) {
       // Wait for OS handle teardown & GC settle after closing all 4 extra tabs
       await page.waitForTimeout(4000);
       const afterDiag = await page.evaluate(async () => window.termi.diagnostics.getMetrics());
-      const afterMem = sampleProcessTreeSnapshotWin32(rootPid);
+      const afterMem = sampleProcessTreeSnapshotWin32(rootPid, collectExtraPtyPids(afterDiag, userDataDir));
       const leakedPids = await waitForPidsToExit(spawnedPids, 3000);
       return { peakDiag, peakMem, spawnedPids, afterDiag, afterMem, leakedPids };
     };
 
     const round1 = (v) => Number(v.toFixed(1));
     const before = await page.evaluate(async () => window.termi.diagnostics.getMetrics());
-    const osMemBefore = sampleProcessTreeSnapshotWin32(rootPid);
+    const osMemBefore = sampleProcessTreeSnapshotWin32(rootPid, collectExtraPtyPids(before, userDataDir));
     const initialPids = new Set(before.pty.ownedPids);
 
     // Cycle 1: warmup
@@ -712,7 +764,7 @@ async function measureLaunch(label, userDataDir, opts = {}) {
 
   await page.waitForTimeout(1000);
   const postBurstDiag = await page.evaluate(async () => window.termi.diagnostics.getMetrics());
-  const postBurstMemory = sampleProcessTreeSnapshotWin32(rootPid);
+  const postBurstMemory = sampleProcessTreeSnapshotWin32(rootPid, collectExtraPtyPids(postBurstDiag, userDataDir));
   let idleDiag = postBurstDiag;
   let settledIdleMemory = undefined;
   let settledIdleCpuPercent = undefined;
@@ -720,11 +772,11 @@ async function measureLaunch(label, userDataDir, opts = {}) {
   if (opts.measureSettledIdle) {
     await page.waitForTimeout(8000);
     idleDiag = await page.evaluate(async () => window.termi.diagnostics.getMetrics());
-    settledIdleMemory = sampleProcessTreeSnapshotWin32(rootPid);
+    settledIdleMemory = sampleProcessTreeSnapshotWin32(rootPid, collectExtraPtyPids(idleDiag, userDataDir));
     settledIdleCpuPercent = idleDiag.totalCpuPercent;
     settledIdleWorkingSetMb = idleDiag.totalWorkingSetMb;
   }
-  const ownedPidsBeforeClose = idleDiag.pty.ownedPids;
+  const ownedPidsBeforeClose = collectExtraPtyPids(idleDiag, userDataDir);
   const mainHeapMb = await app.evaluate(() => Number((process.memoryUsage().heapUsed / (1024 * 1024)).toFixed(1)));
   await app.close();
   await sleep(600);

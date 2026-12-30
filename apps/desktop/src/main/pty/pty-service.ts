@@ -94,6 +94,51 @@ interface ManagedSession {
   disposed: boolean;
 }
 
+let macOsSpawnHelperChecked = false;
+
+/**
+ * Ensures macOS `node-pty` `spawn-helper` binaries retain execute permission (`0o755`).
+ * `node-pty@1.1.0` macOS prebuilds can ship without `+x`, triggering `posix_spawnp failed.`.
+ */
+export function ensureMacOsSpawnHelperExecutable(): void {
+  if (process.platform !== 'darwin' || macOsSpawnHelperChecked) return;
+  macOsSpawnHelperChecked = true;
+
+  const nodePtyRoots = new Set<string>();
+  try {
+    const nodePtyEntry = require.resolve('node-pty');
+    nodePtyRoots.add(path.dirname(path.dirname(nodePtyEntry)));
+  } catch {
+    // Ignore resolution failure
+  }
+  if (process.resourcesPath) {
+    nodePtyRoots.add(
+      path.join(process.resourcesPath, 'app.asar.unpacked', 'node_modules', 'node-pty')
+    );
+  }
+
+  const relCandidates = [
+    path.join('prebuilds', 'darwin-arm64', 'spawn-helper'),
+    path.join('prebuilds', 'darwin-x64', 'spawn-helper'),
+    path.join('build', 'Release', 'spawn-helper'),
+  ];
+
+  for (const root of nodePtyRoots) {
+    for (const rel of relCandidates) {
+      const helperPath = path.join(root, rel);
+      try {
+        if (!fs.existsSync(helperPath)) continue;
+        const st = fs.statSync(helperPath);
+        if ((st.mode & 0o111) !== 0o111) {
+          fs.chmodSync(helperPath, 0o755);
+        }
+      } catch {
+        // Ignore read-only bundle or missing helper errors
+      }
+    }
+  }
+}
+
 export interface ResolvedBundledConpty {
   dllPath: string;
   openConsolePath: string;
@@ -322,6 +367,7 @@ export class PtyService implements PtyBackend {
         this.conptyVersion = null;
       }
     } else {
+      ensureMacOsSpawnHelperExecutable();
       ptyProc = this.ptySpawnFn(executable, spawnArgs, basePtyOpts);
       this.conptyRuntime = 'unix-pty';
       this.conptyBinaryPath = null;

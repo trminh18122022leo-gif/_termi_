@@ -23,6 +23,11 @@ import { LinuxPlatformAdapter, MacOsPlatformAdapter } from '../../packages/platf
 import { InfraDiscoveryService, ZeroSecretService } from '../../packages/ecosystem/src/index.js';
 import { resolvePackagedBinaryPath } from '../../scripts/verify-fuses.mjs';
 import {
+  ensurePosixSpawnHelperPermissions,
+  resolveElectronRebuildCli,
+  resolveNodePtyRoot,
+} from '../../scripts/rebuild-node-pty.mjs';
+import {
   scanEntriesForWindowsBinaries,
   verifyPackagedAsar,
 } from '../../scripts/verify-packaged-asar.mjs';
@@ -245,12 +250,27 @@ describe('Prompt 21 — Cross-Platform POSIX Support, Fail-Closed Keychain & Pac
     expect(ciXp.jobs['ubuntu-ci']['runs-on']).toBe('ubuntu-latest');
     expect(ciXpRaw).toContain('verify-fuses.mjs');
     expect(ciXpRaw).toContain('--reject-windows-binaries');
-    expect(ciXpRaw).toContain('electron-rebuild -f -w node-pty');
+    expect(ciXpRaw).toContain('scripts/rebuild-node-pty.mjs');
+    expect(ciXpRaw).toContain('scripts/rebuild-node-pty.mjs --chmod-only');
+    expect(ciXpRaw).toContain('kernel.apparmor_restrict_unprivileged_userns=0');
     expect(ciXpRaw).toContain('gnome-keyring-daemon');
     expect(ciXpRaw).toContain('xvfb-run');
+    expect(ciXpRaw).not.toContain('exec electron-rebuild');
     expect(ciXpRaw).not.toMatch(/BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY/);
     expect(ciXpRaw).not.toMatch(/APPLE_APP_SPECIFIC_PASSWORD:\s*['"][^'"]+['"]/);
     expect(ciXpRaw).not.toMatch(/CSC_KEY_PASSWORD:\s*['"][^'"]+['"]/);
+
+    // 2b. node-pty rebuild helper locates @electron/rebuild CLI & macOS spawn-helper prebuilds
+    const rebuildCli = resolveElectronRebuildCli(rootDir);
+    expect(rebuildCli).toBeTruthy();
+    expect(fs.existsSync(rebuildCli!)).toBe(true);
+    expect(rebuildCli!.replace(/\\/g, '/')).toContain('@electron/rebuild/lib/cli.js');
+
+    const nodePtyRoot = resolveNodePtyRoot(rootDir);
+    const helperRes = ensurePosixSpawnHelperPermissions(nodePtyRoot, 'win32');
+    const normalizedHelpers = helperRes.found.map((p: string) => p.replace(/\\/g, '/'));
+    expect(normalizedHelpers.some((p: string) => p.endsWith('prebuilds/darwin-arm64/spawn-helper'))).toBe(true);
+    expect(normalizedHelpers.some((p: string) => p.endsWith('prebuilds/darwin-x64/spawn-helper'))).toBe(true);
 
     // 3. electron-builder.yml: conpty & pty-host MUST live strictly under win.extraResources, never top-level
     const ebRaw = fs.readFileSync(path.join(rootDir, 'apps', 'desktop', 'electron-builder.yml'), 'utf8');

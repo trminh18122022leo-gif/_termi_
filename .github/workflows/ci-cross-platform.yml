@@ -44,9 +44,15 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          node scripts/rebuild-node-pty.mjs --chmod-only
           ELECTRON_EXE="$(node -e "const p=require('node:path');const {createRequire}=require('node:module');console.log(createRequire(p.resolve('apps/desktop/package.json'))('electron'));")"
           NODE_PTY_PATH="$(node -e "const p=require('node:path');const {createRequire}=require('node:module');console.log(createRequire(p.resolve('apps/desktop/package.json')).resolve('node-pty'));")"
-          ELECTRON_RUN_AS_NODE=1 TERMI_NODE_PTY_PATH="$NODE_PTY_PATH" "$ELECTRON_EXE" -e "const pty=require(process.env.TERMI_NODE_PTY_PATH);const p=pty.spawn('/bin/sh',['-c','echo __TERMI_POSIX_PTY_OK__'],{cols:80,rows:24});let out='';p.onData(d=>out+=d);p.onExit(({exitCode})=>{if(exitCode!==0||!out.includes('__TERMI_POSIX_PTY_OK__')){console.error('node-pty macOS smoke failed',exitCode,out);process.exit(1);}console.log('node-pty macOS smoke OK on Electron',process.versions.electron);});"
+          SMOKE_CMD="const pty=require(process.env.TERMI_NODE_PTY_PATH);const p=pty.spawn('/bin/sh',['-c','echo __TERMI_POSIX_PTY_OK__'],{cols:80,rows:24});let out='';p.onData(d=>out+=d);p.onExit(({exitCode})=>{if(exitCode!==0||!out.includes('__TERMI_POSIX_PTY_OK__')){console.error('node-pty macOS smoke failed',exitCode,out);process.exit(1);}console.log('node-pty macOS smoke OK on Electron',process.versions.electron);});"
+          if ! ELECTRON_RUN_AS_NODE=1 TERMI_NODE_PTY_PATH="$NODE_PTY_PATH" "$ELECTRON_EXE" -e "$SMOKE_CMD"; then
+            echo "macOS prebuilt node-pty failed smoke test; rebuilding from source via scripts/rebuild-node-pty.mjs..."
+            node scripts/rebuild-node-pty.mjs
+            ELECTRON_RUN_AS_NODE=1 TERMI_NODE_PTY_PATH="$NODE_PTY_PATH" "$ELECTRON_EXE" -e "$SMOKE_CMD"
+          fi
 
       - name: Security audit — production dependencies
         run: corepack pnpm audit --prod
@@ -122,6 +128,7 @@ jobs:
             build-essential \
             python3
           sudo apt-get install -y --no-install-recommends libasound2t64 || sudo apt-get install -y --no-install-recommends libasound2
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
       - name: Setup Node.js 24
         uses: actions/setup-node@v7
@@ -140,10 +147,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Rebuild node-pty native module for Electron ABI (no linux-x64 prebuild)
-        run: |
-          ELECTRON_VERSION="$(node -p "require('./apps/desktop/package.json').devDependencies.electron")"
-          echo "Rebuilding node-pty for Electron $ELECTRON_VERSION"
-          corepack pnpm --filter @termi/desktop exec electron-rebuild -f -w node-pty -v "$ELECTRON_VERSION"
+        run: node scripts/rebuild-node-pty.mjs
 
       - name: Verify node-pty Unix PTY loads in Electron runtime
         env:

@@ -23,6 +23,20 @@ function findWindowsBinariesRecursive(rootDir, baseDir = rootDir) {
   return hits;
 }
 
+function findFilesNamedRecursive(rootDir, targetFileName) {
+  if (!fs.existsSync(rootDir)) return [];
+  const hits = [];
+  for (const dirent of fs.readdirSync(rootDir, { withFileTypes: true })) {
+    const full = path.join(rootDir, dirent.name);
+    if (dirent.isDirectory()) {
+      hits.push(...findFilesNamedRecursive(full, targetFileName));
+    } else if (dirent.name === targetFileName) {
+      hits.push(full);
+    }
+  }
+  return hits;
+}
+
 function resolveLinuxExecutable(appOutDir, packager, productFilename) {
   const candidates = [
     packager.executableName,
@@ -45,6 +59,20 @@ export default async function afterPack(context) {
   const productFilename = packager.appInfo.productFilename;
 
   let executablePath;
+  if (electronPlatformName === 'darwin') {
+    const helpers = findFilesNamedRecursive(appOutDir, 'spawn-helper');
+    for (const helper of helpers) {
+      try {
+        fs.chmodSync(helper, 0o755);
+        console.log(`[termi:cross-platform] Ensured executable mode 0755 on ${helper}`);
+      } catch (err) {
+        throw new Error(
+          `[termi:cross-platform] Failed to chmod spawn-helper ${helper}: ${err instanceof Error ? err.message : String(err)}`
+        );
+      }
+    }
+  }
+
   if (electronPlatformName === 'win32') {
     executablePath = path.join(appOutDir, `${productFilename}.exe`);
   } else if (electronPlatformName === 'darwin') {
@@ -63,6 +91,20 @@ export default async function afterPack(context) {
           .slice(0, 12)
           .join(', ')}`
       );
+    }
+  }
+
+  if (electronPlatformName === 'darwin') {
+    const helpers = findFilesNamedRecursive(appOutDir, 'spawn-helper');
+    for (const helper of helpers) {
+      try {
+        fs.chmodSync(helper, 0o755);
+        console.log(`[termi:cross-platform] Ensured executable mode 0755 on ${helper}`);
+      } catch (err) {
+        throw new Error(
+          `[termi:cross-platform] Failed to chmod spawn-helper ${helper}: ${err instanceof Error ? err.message : String(err)}`
+        );
+      }
     }
   }
 

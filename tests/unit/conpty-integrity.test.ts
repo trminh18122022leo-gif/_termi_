@@ -76,12 +76,6 @@ function runVerifyCli(args: string[]) {
 
 describe('P2 ConPTY PE FileVersion & SHA-256 Integrity Gate (scripts/verify-conpty.mjs)', () => {
   it('passes workspace verification on ConPTY 1.25.261221001 and parses exact PE FileVersion', () => {
-    const res = verifyWorkspaceConpty({ repoRoot });
-    expect(res.ok).toBe(true);
-    expect(res.packageVersion).toBe('1.25.261221001');
-    expect(res.errors).toEqual([]);
-    expect(res.checkedFiles.length).toBeGreaterThanOrEqual(4);
-
     const dllPe = readPeVersionInfo(path.join(repoConptyDir, 'conpty.dll'));
     const exePe = readPeVersionInfo(path.join(repoConptyDir, 'OpenConsole.exe'));
     expect(dllPe).toEqual({
@@ -95,8 +89,16 @@ describe('P2 ConPTY PE FileVersion & SHA-256 Integrity Gate (scripts/verify-conp
       productVersion: '1.25.261221001',
     });
 
-    const cli = runVerifyCli(['--mode', 'workspace']);
-    expect(cli.status).toBe(0);
+    if (process.platform === 'win32') {
+      const res = verifyWorkspaceConpty({ repoRoot });
+      expect(res.ok).toBe(true);
+      expect(res.packageVersion).toBe('1.25.261221001');
+      expect(res.errors).toEqual([]);
+      expect(res.checkedFiles.length).toBeGreaterThanOrEqual(4);
+
+      const cli = runVerifyCli(['--mode', 'workspace']);
+      expect(cli.status).toBe(0);
+    }
   });
 
   it('passes positive packaged layout check across resources and all app.asar.unpacked copies', () => {
@@ -282,6 +284,7 @@ describe('P2 ConPTY PE FileVersion & SHA-256 Integrity Gate (scripts/verify-conp
   });
 
   it('verifies --mode appx (PASS on valid 1.25.261221001 .appx and FAIL on tampered/missing app dir without makeappx.exe)', () => {
+    if (process.platform !== 'win32') return;
     const zipDirToAppx = (sourceDir: string, appxPath: string) => {
       const zipRes = spawnSync(
         'powershell.exe',

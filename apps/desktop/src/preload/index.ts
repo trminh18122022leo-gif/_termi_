@@ -201,6 +201,7 @@ export interface SecurityStatusResponse {
     persistentSecretStorageEnabled: boolean;
     backend: string;
     policyNote: string;
+    insecureFallbackBlocked?: boolean;
   };
   defaultTerminalPolicy: DefaultTerminalPolicyInfo;
   updateIntegrity: UpdateIntegrityStatus;

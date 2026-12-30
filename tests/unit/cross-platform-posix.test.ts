@@ -1,0 +1,294 @@
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+
+const mockSafeStorage = {
+  isEncryptionAvailable: vi.fn(() => true),
+  getSelectedStorageBackend: vi.fn(() => 'gnome_libsecret'),
+  encryptString: vi.fn((s: string) => Buffer.from(s, 'utf8')),
+  decryptString: vi.fn((b: Buffer) => b.toString('utf8')),
+};
+
+vi.mock('electron', () => ({
+  safeStorage: mockSafeStorage,
+}));
+
+import {
+  evaluateOsSafeStorageSecurity,
+  isOsSafeStorageSecure,
+} from '../../apps/desktop/src/main/security/credentials';
+import { resolveEffectiveKeybindings } from '../../packages/shared/src/index.js';
+import { LinuxPlatformAdapter, MacOsPlatformAdapter } from '../../packages/platform/src/index.js';
+import { InfraDiscoveryService, ZeroSecretService } from '../../packages/ecosystem/src/index.js';
+import { resolvePackagedBinaryPath } from '../../scripts/verify-fuses.mjs';
+import {
+  scanEntriesForWindowsBinaries,
+  verifyPackagedAsar,
+} from '../../scripts/verify-packaged-asar.mjs';
+
+const rootDir = path.resolve(import.meta.dirname, '..', '..');
+
+function loadJsYaml() {
+  const require = createRequire(import.meta.url);
+  const pnpmDir = path.join(rootDir, 'node_modules', '.pnpm');
+  const candidates = [rootDir];
+  for (const name of fs.readdirSync(pnpmDir)) {
+    if (name.startsWith('js-yaml@')) {
+      candidates.push(path.join(pnpmDir, name, 'node_modules'));
+    }
+  }
+  return require(require.resolve('js-yaml', { paths: candidates }));
+}
+
+describe('Prompt 21 — Cross-Platform POSIX Support, Fail-Closed Keychain & Packaging Guards', () => {
+  it('enforces fail-closed OS safeStorage policy across win32, darwin, and linux backends', () => {
+    // Windows DPAPI
+    const winOk = evaluateOsSafeStorageSecurity({
+      platform: 'win32',
+      isEncryptionAvailable: true,
+    });
+    expect(winOk.osEncryptionAvailable).toBe(true);
+    expect(winOk.persistentSecretStorageEnabled).toBe(true);
+    expect(winOk.insecureFallbackBlocked).toBe(false);
+
+    // macOS Keychain
+    const macOk = evaluateOsSafeStorageSecurity({
+      platform: 'darwin',
+      isEncryptionAvailable: true,
+    });
+    expect(macOk.osEncryptionAvailable).toBe(true);
+    expect(macOk.persistentSecretStorageEnabled).toBe(true);
+    expect(macOk.backend).toContain('macOS Keychain');
+    expect(macOk.insecureFallbackBlocked).toBe(false);
+
+    // Linux with real Secret Service backends
+    for (const backend of ['gnome_libsecret', 'kwallet', 'kwallet5', 'kwallet6', 'libsecret']) {
+      const linuxOk = evaluateOsSafeStorageSecurity({
+        platform: 'linux',
+        isEncryptionAvailable: true,
+        selectedBackend: backend,
+      });
+      expect(linuxOk.osEncryptionAvailable).toBe(true);
+      expect(linuxOk.persistentSecretStorageEnabled).toBe(true);
+      expect(linuxOk.insecureFallbackBlocked).toBe(false);
+    }
+
+    // Linux insecure fallback traps MUST fail-closed
+    for (const badBackend of ['basic_text', 'unknown', '', '   ', null, undefined]) {
+      const linuxBad = evaluateOsSafeStorageSecurity({
+        platform: 'linux',
+        isEncryptionAvailable: true,
+        selectedBackend: badBackend,
+      });
+      expect(linuxBad.osEncryptionAvailable).toBe(false);
+      expect(linuxBad.persistentSecretStorageEnabled).toBe(false);
+      expect(linuxBad.insecureFallbackBlocked).toBe(true);
+      expect(linuxBad.backend).toContain('blocked');
+    }
+
+    // Unavailable on any platform MUST fail-closed
+    for (const platform of ['win32', 'darwin', 'linux'] as const) {
+      const unavailable = evaluateOsSafeStorageSecurity({
+        platform,
+        isEncryptionAvailable: false,
+        selectedBackend: 'gnome_libsecret',
+      });
+      expect(unavailable.osEncryptionAvailable).toBe(false);
+      expect(unavailable.persistentSecretStorageEnabled).toBe(false);
+      expect(unavailable.insecureFallbackBlocked).toBe(false);
+    }
+
+    // Live helper respects backend check
+    mockSafeStorage.isEncryptionAvailable.mockReturnValue(true);
+    mockSafeStorage.getSelectedStorageBackend.mockReturnValue('basic_text');
+    expect(
+      isOsSafeStorageSecure({
+        platform: 'linux',
+        isEncryptionAvailable: true,
+        selectedBackend: 'basic_text',
+      })
+    ).toBe(false);
+    expect(
+      isOsSafeStorageSecure({
+        platform: 'linux',
+        isEncryptionAvailable: true,
+        selectedBackend: 'gnome_libsecret',
+      })
+    ).toBe(true);
+  });
+
+  it('resolves Cmd (Meta) shortcuts on macOS vs Ctrl shortcuts on Windows and Linux', () => {
+    const macKeys = resolveEffectiveKeybindings(undefined, 'darwin');
+    const winKeys = resolveEffectiveKeybindings(undefined, 'win32');
+    const linuxKeys = resolveEffectiveKeybindings(undefined, 'linux');
+
+    expect(macKeys.newTab).toBe('Meta+T');
+    expect(macKeys.closePane).toBe('Meta+W');
+    expect(macKeys.closeTab).toBe('Shift+Meta+W');
+    expect(macKeys.splitVertical).toBe('Meta+D');
+    expect(macKeys.splitHorizontal).toBe('Shift+Meta+D');
+
+    expect(winKeys.newTab).toBe('Ctrl+Shift+T');
+    expect(winKeys.closePane).toBe('Ctrl+Shift+W');
+    expect(linuxKeys.newTab).toBe(winKeys.newTab);
+    expect(linuxKeys.closePane).toBe(winKeys.closePane);
+    expect(linuxKeys.splitVertical).toBe(winKeys.splitVertical);
+  });
+
+  it('exposes valid POSIX directories and rejects Windows-only providers on darwin/linux', async () => {
+    const mac = new MacOsPlatformAdapter();
+    const macDirs = mac.getDirectories('Termi');
+    expect(mac.platform).toBe('darwin');
+    expect(macDirs.configDir).toContain(path.join('Library', 'Application Support', 'Termi'));
+    expect(macDirs.logsDir).toContain(path.join('Library', 'Logs', 'Termi'));
+
+    const linux = new LinuxPlatformAdapter();
+    const linuxDirs = linux.getDirectories('Termi');
+    expect(linux.platform).toBe('linux');
+    expect(linuxDirs.configDir.toLowerCase()).toContain('termi');
+    expect(linuxDirs.dataDir.toLowerCase()).toContain('termi');
+
+    for (const posixPlatform of ['darwin', 'linux'] as const) {
+      const zs = new ZeroSecretService({ platform: posixPlatform });
+      const res = await zs.resolveReference('wincred://Termi/TestToken');
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.code).toBe('PLATFORM_UNSUPPORTED');
+      }
+
+      const infra = new InfraDiscoveryService({ platform: posixPlatform });
+      const snap = await infra.discover();
+      const wsl = snap.providers.find((p) => p.provider === 'wsl');
+      const hyperv = snap.providers.find((p) => p.provider === 'hyperv');
+      expect(wsl?.available).toBe(false);
+      expect(wsl?.status).toBe('not-installed');
+      expect(hyperv?.available).toBe(false);
+      expect(hyperv?.status).toBe('not-installed');
+    }
+  });
+
+  it('resolves verify-fuses packaged binary paths across all 3 platforms and detects leaked Windows binaries', () => {
+    const releaseDir = path.join(rootDir, 'release');
+
+    expect(
+      resolvePackagedBinaryPath({
+        platform: 'win32',
+        releaseDir,
+        existsSync: () => false,
+      })
+    ).toBe(path.join(releaseDir, 'win-unpacked', 'Termi.exe'));
+
+    expect(
+      resolvePackagedBinaryPath({
+        platform: 'darwin',
+        releaseDir,
+        existsSync: (p) => p.includes('mac-arm64'),
+      })
+    ).toBe(path.join(releaseDir, 'mac-arm64', 'Termi.app', 'Contents', 'MacOS', 'Termi'));
+
+    expect(
+      resolvePackagedBinaryPath({
+        platform: 'darwin',
+        releaseDir,
+        existsSync: (p) => p.endsWith(path.join('mac', 'Termi.app', 'Contents', 'MacOS', 'Termi')),
+      })
+    ).toBe(path.join(releaseDir, 'mac', 'Termi.app', 'Contents', 'MacOS', 'Termi'));
+
+    expect(
+      resolvePackagedBinaryPath({
+        platform: 'linux',
+        releaseDir,
+        existsSync: (p) => p.endsWith(path.join('linux-unpacked', 'termi')),
+      })
+    ).toBe(path.join(releaseDir, 'linux-unpacked', 'termi'));
+
+    expect(
+      scanEntriesForWindowsBinaries([
+        '/Contents/Resources/app.asar',
+        '/Contents/Resources/pty-host/termi-pty-host.exe',
+        '/resources/conpty/conpty.dll',
+      ])
+    ).toEqual([
+      '/Contents/Resources/pty-host/termi-pty-host.exe',
+      '/resources/conpty/conpty.dll',
+    ]);
+
+    // macOS/Linux verifyPackagedAsar handles missing archive cleanly
+    const res = verifyPackagedAsar({
+      appOutDir: path.join(rootDir, 'does-not-exist-Termi.app'),
+      rejectWindowsBinaries: true,
+    });
+    expect(res.ok).toBe(false);
+    expect(res.errors[0]).toContain(path.join('Contents', 'Resources', 'app.asar'));
+  });
+
+  it('preserves ci-windows.yml protected check names and enforces clean electron-builder.yml + ci-cross-platform.yml', () => {
+    const yaml = loadJsYaml();
+
+    // 1. Protect main branch protection contract: ci-windows.yml job/workflow names MUST NOT change
+    const ciWinRaw = fs.readFileSync(path.join(rootDir, '.github', 'workflows', 'ci-windows.yml'), 'utf8');
+    const ciWin = yaml.load(ciWinRaw) as Record<string, any>;
+    expect(ciWin.name).toBe('Termi Windows Merge-Blocking CI');
+    expect(ciWin.jobs['windows-merge-gate']).toBeTruthy();
+    expect(ciWin.jobs['windows-merge-gate'].name).toBe(
+      'Windows x64 — Security, Lifecycle, Build, E2E, Fuses, ConPTY, SBOM & RAM Gate'
+    );
+
+    // 2. Cross-platform CI workflow: valid YAML, macos-latest & ubuntu-latest, zero hardcoded secrets
+    const ciXpRaw = fs.readFileSync(
+      path.join(rootDir, '.github', 'workflows', 'ci-cross-platform.yml'),
+      'utf8'
+    );
+    const ciXp = yaml.load(ciXpRaw) as Record<string, any>;
+    expect(ciXp.jobs['macos-ci']['runs-on']).toBe('macos-latest');
+    expect(ciXp.jobs['ubuntu-ci']['runs-on']).toBe('ubuntu-latest');
+    expect(ciXpRaw).toContain('verify-fuses.mjs');
+    expect(ciXpRaw).toContain('--reject-windows-binaries');
+    expect(ciXpRaw).toContain('electron-rebuild -f -w node-pty');
+    expect(ciXpRaw).toContain('gnome-keyring-daemon');
+    expect(ciXpRaw).toContain('xvfb-run');
+    expect(ciXpRaw).not.toMatch(/BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY/);
+    expect(ciXpRaw).not.toMatch(/APPLE_APP_SPECIFIC_PASSWORD:\s*['"][^'"]+['"]/);
+    expect(ciXpRaw).not.toMatch(/CSC_KEY_PASSWORD:\s*['"][^'"]+['"]/);
+
+    // 3. electron-builder.yml: conpty & pty-host MUST live strictly under win.extraResources, never top-level
+    const ebRaw = fs.readFileSync(path.join(rootDir, 'apps', 'desktop', 'electron-builder.yml'), 'utf8');
+    const eb = yaml.load(ebRaw) as Record<string, any>;
+    const topExtra = (eb.extraResources ?? []).map((e: any) => String(e.to ?? ''));
+    expect(topExtra).not.toContain('conpty');
+    expect(topExtra).not.toContain('pty-host');
+    expect(topExtra).not.toContain('icon.ico');
+
+    const winExtra = (eb.win?.extraResources ?? []).map((e: any) => String(e.to ?? ''));
+    expect(winExtra).toContain('conpty');
+    expect(winExtra).toContain('pty-host');
+    expect(winExtra).toContain('icon.ico');
+
+    expect(eb.mac?.hardenedRuntime).toBe(true);
+    expect(eb.mac?.target?.[0]?.target).toBe('dmg');
+    expect(eb.mac?.files).toContain('!**/node_modules/node-pty/prebuilds/win32-*{,/**/*}');
+    expect(eb.mac?.files).toContain('!**/node_modules/node-pty/**/*.dll');
+    expect(eb.mac?.files).toContain('!**/node_modules/node-pty/**/*.exe');
+
+    const linuxTargets = (eb.linux?.target ?? []).map((t: any) => t.target);
+    expect(linuxTargets).toContain('deb');
+    expect(linuxTargets).toContain('AppImage');
+    expect(eb.linux?.files).toContain('!**/node_modules/node-pty/prebuilds/win32-*{,/**/*}');
+    expect(eb.linux?.files).toContain('!**/node_modules/node-pty/**/*.dll');
+    expect(eb.linux?.files).toContain('!**/node_modules/node-pty/**/*.exe');
+
+    // 4. Signing doc exists with blank secret names
+    const signDoc = fs.readFileSync(path.join(rootDir, 'CROSS_PLATFORM_SIGNING.md'), 'utf8');
+    for (const secretName of [
+      'CSC_LINK',
+      'CSC_KEY_PASSWORD',
+      'APPLE_ID',
+      'APPLE_APP_SPECIFIC_PASSWORD',
+      'APPLE_TEAM_ID',
+    ]) {
+      expect(signDoc).toContain(secretName);
+    }
+    expect(signDoc).toContain('PENDING_CI_RUNNER');
+  });
+});

@@ -95,14 +95,12 @@ export const App: React.FC = () => {
       if (inFormField && !isXtermTextarea) return;
 
       // Fallback paste shortcut when terminal is active but xterm textarea lost focus
+      const isFallbackPaste =
+        (isMac && e.metaKey && !e.shiftKey && !e.altKey && !e.ctrlKey && e.key.toLowerCase() === 'v') ||
+        (!isMac && e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'v');
       if (
         !e.defaultPrevented &&
-        !isMac &&
-        e.ctrlKey &&
-        e.shiftKey &&
-        !e.altKey &&
-        !e.metaKey &&
-        e.key.toLowerCase() === 'v' &&
+        isFallbackPaste &&
         !isXtermTextarea &&
         state.activeView === 'terminal' &&
         !state.settingsOpen &&

@@ -24,20 +24,8 @@ extraResources:
     to: cli
     filter:
       - "**/*"
-  - from: build-resources/icon.ico
-    to: icon.ico
   - from: build-resources/icon.png
     to: icon.png
-  - from: ../../resources/conpty
-    to: conpty
-    filter:
-      - "conpty.dll"
-      - "OpenConsole.exe"
-      - "VERSION.json"
-  - from: resources/pty-host
-    to: pty-host
-    filter:
-      - "termi-pty-host.exe"
 extraMetadata:
   main: dist/main/index.cjs
 win:
@@ -46,6 +34,19 @@ win:
   signExts:
     - "!OpenConsole.exe"
     - "!conpty.dll"
+  extraResources:
+    - from: build-resources/icon.ico
+      to: icon.ico
+    - from: ../../resources/conpty
+      to: conpty
+      filter:
+        - "conpty.dll"
+        - "OpenConsole.exe"
+        - "VERSION.json"
+    - from: resources/pty-host
+      to: pty-host
+      filter:
+        - "termi-pty-host.exe"
   files:
     - "!**/node_modules/node-pty/prebuilds/darwin-*{,/**/*}"
     - "!**/node_modules/node-pty/prebuilds/win32-arm64{,/**/*}"
@@ -80,7 +81,6 @@ appx:
     - en-US
     - vi-VN
   artifactName: "${productName}-${version}-win-${arch}-store.${ext}"
-# macOS & Linux configs retained in config-only / deferred state for v0.1.0 Windows GA
 mac:
   icon: build-resources/icon.png
   category: public.app-category.developer-tools
@@ -88,21 +88,25 @@ mac:
   gatekeeperAssess: false
   entitlements: build-resources/entitlements.mac.plist
   entitlementsInherit: build-resources/entitlements.mac.plist
-  artifactName: "${productName}-${version}-mac-${arch}-unsigned-rc.${ext}"
+  artifactName: "${productName}-${version}-mac-${arch}.${ext}"
+  files:
+    - "!**/node_modules/node-pty/prebuilds/win32-*{,/**/*}"
+    - "!**/node_modules/node-pty/**/*.dll"
+    - "!**/node_modules/node-pty/**/*.exe"
   target:
     - target: dmg
       arch:
         - arm64
         - x64
-    - target: zip
-      arch:
-        - arm64
-        - x64
-  identity: null
 linux:
   icon: build-resources/icon.png
   category: Development;Utility;TerminalEmulator
-  artifactName: "${productName}-${version}-linux-${arch}-unsigned-rc.${ext}"
+  artifactName: "${productName}-${version}-linux-${arch}.${ext}"
+  files:
+    - "!**/node_modules/node-pty/prebuilds/win32-*{,/**/*}"
+    - "!**/node_modules/node-pty/prebuilds/darwin-*{,/**/*}"
+    - "!**/node_modules/node-pty/**/*.dll"
+    - "!**/node_modules/node-pty/**/*.exe"
   desktop:
     entry:
       Name: Termi
@@ -111,13 +115,10 @@ linux:
       Categories: Development;Utility;TerminalEmulator;
       StartupWMClass: Termi
   target:
-    - target: AppImage
-      arch:
-        - x64
     - target: deb
       arch:
         - x64
-    - target: rpm
+    - target: AppImage
       arch:
         - x64
   maintainer: Termi Contributors <security@termi.dev>

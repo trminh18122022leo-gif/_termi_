@@ -250,7 +250,9 @@ export class PtyService implements PtyBackend {
       breakawaySupported: false,
       persistentRestartEnabled: false,
       recoveredSessionCount: 0,
-      fallbackReason: this.ptyHostFallbackReason,
+      fallbackReason:
+        this.ptyHostFallbackReason ??
+        (process.platform === 'win32' ? null : 'posix-in-process-pty'),
       state: 'fallback',
     };
   }
@@ -698,9 +700,13 @@ export class PtyService implements PtyBackend {
     }
     this.sessions.delete(sessionId);
 
-    // Ensure child tree of ONLY this Termi-owned PID is cleaned up on Windows
-    if (process.platform === 'win32' && pid > 0) {
-      terminateOwnedWindowsTree(pid);
+    // Ensure child tree of ONLY this Termi-owned PID is cleaned up on all platforms
+    if (pid > 0) {
+      if (process.platform === 'win32') {
+        terminateOwnedWindowsTree(pid);
+      } else {
+        terminateOwnedPosixTree(pid);
+      }
     }
     return true;
   }
@@ -801,4 +807,34 @@ function terminateOwnedWindowsTree(pid: number): void {
   } catch {
     // Ignore
   }
+}
+
+function sendPosixSignalToTree(pid: number, signal: NodeJS.Signals): void {
+  try {
+    process.kill(-pid, signal);
+  } catch {
+    try {
+      process.kill(pid, signal);
+    } catch {
+      // Already exited
+    }
+  }
+}
+
+/**
+ * Cleanly terminates a POSIX PTY process group:
+ * sends SIGTERM first, then escalates to SIGKILL after 250 ms if still alive.
+ */
+function terminateOwnedPosixTree(pid: number): void {
+  if (!Number.isInteger(pid) || pid <= 0) return;
+  sendPosixSignalToTree(pid, 'SIGTERM');
+  const killTimer = setTimeout(() => {
+    try {
+      process.kill(pid, 0);
+      sendPosixSignalToTree(pid, 'SIGKILL');
+    } catch {
+      // Process already exited cleanly
+    }
+  }, 250);
+  killTimer.unref?.();
 }

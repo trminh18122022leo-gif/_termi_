@@ -2590,6 +2590,14 @@ export const SettingsModal: React.FC = () => {
                           ? t.settings.securityAvailable
                           : t.settings.securityDisabled})
                       </div>
+                      {securityStatus?.credentialProtection.insecureFallbackBlocked && (
+                        <div
+                          data-testid="linux-keyring-warning"
+                          style={{ color: 'var(--termi-warning)', fontSize: 11.5 }}
+                        >
+                          {t.settings.linuxKeyringRequiredHint}
+                        </div>
+                      )}
                       <div>
                         <strong>{t.settings.securityTelemetryLabel}</strong> {t.settings.securityTelemetryValue}
                       </div>
@@ -2848,24 +2856,24 @@ export const SettingsModal: React.FC = () => {
                     </section>
                   )}
 
-                  <section className="termi-setting-group">
-                    <h3 className="termi-setting-group-title">
-                      {t.settings.defaultTerminalPolicyTitle}
-                    </h3>
-                    <div className="termi-info-card" style={{ gap: 8 }}>
-                      <div>
-                        <strong>{t.settings.msixIdentityLabel}</strong>{' '}
-                        {winShellStatus?.isMsixPackaged
-                          ? t.settings.msixPackaged
-                          : t.settings.msixUnpackaged}
-                      </div>
-                      <div>
-                        {settings.locale === 'vi' && t.settings.defaultTerminalNoteVi
-                          ? t.settings.defaultTerminalNoteVi
-                          : winShellStatus?.defaultTerminalNote ??
-                            securityStatus?.defaultTerminalPolicy.policyStatement}
-                      </div>
-                      {appInfo?.platform === 'win32' && (
+                  {appInfo?.platform === 'win32' && (
+                    <section className="termi-setting-group">
+                      <h3 className="termi-setting-group-title">
+                        {t.settings.defaultTerminalPolicyTitle}
+                      </h3>
+                      <div className="termi-info-card" style={{ gap: 8 }}>
+                        <div>
+                          <strong>{t.settings.msixIdentityLabel}</strong>{' '}
+                          {winShellStatus?.isMsixPackaged
+                            ? t.settings.msixPackaged
+                            : t.settings.msixUnpackaged}
+                        </div>
+                        <div>
+                          {settings.locale === 'vi' && t.settings.defaultTerminalNoteVi
+                            ? t.settings.defaultTerminalNoteVi
+                            : winShellStatus?.defaultTerminalNote ??
+                              securityStatus?.defaultTerminalPolicy.policyStatement}
+                        </div>
                         <div>
                           <button
                             type="button"
@@ -2876,9 +2884,9 @@ export const SettingsModal: React.FC = () => {
                             <ExternalLink size={12} /> {t.settings.openWinDefaultTerminal}
                           </button>
                         </div>
-                      )}
-                    </div>
-                  </section>
+                      </div>
+                    </section>
+                  )}
                 </>
               )}
 

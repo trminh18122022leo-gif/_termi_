@@ -648,6 +648,16 @@ function getArgValue(flag) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  if (process.platform !== 'win32' && process.argv.includes('--allow-non-win32-skip')) {
+    console.log(
+      JSON.stringify(
+        { ok: true, skipped: true, platform: process.platform, reason: 'ConPTY is Windows-only' },
+        null,
+        2
+      )
+    );
+    process.exit(0);
+  }
   const mode = getArgValue('--mode') ?? 'workspace';
   const expectedJson = path.join(defaultRepoRoot, 'resources', 'conpty', 'VERSION.json');
 

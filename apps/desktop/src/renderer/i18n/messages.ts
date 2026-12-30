@@ -433,6 +433,7 @@ export interface UiMessages {
     securityChecking: string;
     securityAvailable: string;
     securityDisabled: string;
+    linuxKeyringRequiredHint: string;
     securityTelemetryLabel: string;
     securityTelemetryValue: string;
     securityShieldTitle: string;
@@ -1606,6 +1607,8 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       securityChecking: 'Checking...',
       securityAvailable: 'Available',
       securityDisabled: 'Disabled',
+      linuxKeyringRequiredHint:
+        'Linux Secret Service (gnome-keyring or KWallet) is unavailable. Termi blocked the insecure Electron basic_text fallback and refuses to store secrets in plaintext. Start gnome-keyring or KWallet to enable credential storage.',
       securityTelemetryLabel: 'Telemetry & History Upload:',
       securityTelemetryValue: 'Disabled (Strictly Local-First)',
       securityShieldTitle: '2026 Terminal Security Shield (CWE-150)',
@@ -2835,6 +2838,8 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       securityChecking: 'Đang kiểm tra...',
       securityAvailable: 'Khả dụng',
       securityDisabled: 'Đã tắt',
+      linuxKeyringRequiredHint:
+        'Dịch vụ khóa bảo mật Linux (gnome-keyring hoặc KWallet) chưa khả dụng. Termi đã chặn cơ chế dự phòng không an toàn basic_text của Electron và từ chối lưu bí mật dạng văn bản thô. Hãy bật gnome-keyring hoặc KWallet để dùng lưu trữ khóa xác thực.',
       securityTelemetryLabel: 'Telemetry & Tải lên lịch sử:',
       securityTelemetryValue: 'Đã tắt (Thuần cục bộ)',
       securityShieldTitle: 'Lá chắn bảo mật Terminal 2026 (CWE-150)',

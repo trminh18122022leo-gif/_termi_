@@ -695,7 +695,7 @@ export class ZeroSecretService {
     if (this.platform !== 'win32') {
       return {
         ok: false,
-        code: 'UNSUPPORTED_PLATFORM',
+        code: 'PLATFORM_UNSUPPORTED',
         error: 'Windows Credential Manager is only available on Windows.',
       };
     }

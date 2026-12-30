@@ -17,8 +17,8 @@
     "package:win:rc": "node ./scripts/package-win.mjs --mode rc",
     "package:win:prod": "node ./scripts/package-win.mjs --mode prod",
     "package:win:msix": "node ./scripts/package-win.mjs --mode msix",
-    "package:mac": "node ./scripts/build-electron.mjs && vite build && electron-builder --mac --config ./electron-builder.yml",
-    "package:linux": "node ./scripts/build-electron.mjs && vite build && electron-builder --linux --config ./electron-builder.yml"
+    "package:mac": "node ./scripts/package-posix.mjs --platform mac",
+    "package:linux": "node ./scripts/package-posix.mjs --platform linux"
   },
   "dependencies": {
     "@noble/hashes": "2.5.1",

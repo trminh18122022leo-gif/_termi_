@@ -58,7 +58,9 @@ async function build() {
   ]);
 
   // Sync verified bundled ConPTY v1.25+ into node-pty on Windows so runtime loads v1.25+
-  syncConptyToNodePty(path.resolve(rootDir, '..', '..'));
+  if (process.platform === 'win32') {
+    syncConptyToNodePty(path.resolve(rootDir, '..', '..'));
+  }
 
   // Build zero-crate Rust out-of-process PTY Host on Windows (no-op on macOS/Linux)
   if (process.platform === 'win32') {

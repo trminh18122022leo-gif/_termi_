@@ -90,9 +90,23 @@ export const InfraHubPanel: React.FC = () => {
     void loadPathConfig();
   }, [runDiscover, loadPathConfig]);
 
+  const platform = useTermiStore((s) => s.appInfo?.platform ?? 'win32');
+  const availableProviderIds = useMemo<InfraProviderId[]>(
+    () =>
+      platform === 'win32'
+        ? ['wsl', 'docker', 'podman', 'kubernetes', 'tailscale', 'hyperv']
+        : ['docker', 'podman', 'kubernetes', 'tailscale'],
+    [platform]
+  );
+
   const unavailableProviders = useMemo(
-    () => (snapshot?.providers ?? []).filter((p) => !p.available || p.status !== 'ready'),
-    [snapshot]
+    () =>
+      (snapshot?.providers ?? []).filter(
+        (p) =>
+          (platform === 'win32' || (p.provider !== 'wsl' && p.provider !== 'hyperv')) &&
+          (!p.available || p.status !== 'ready')
+      ),
+    [snapshot, platform]
   );
 
   const visibleProviders = useMemo(() => {
@@ -243,7 +257,7 @@ export const InfraHubPanel: React.FC = () => {
             onChange={(e) => setProviderFilter(e.target.value as 'all' | InfraProviderId)}
           >
             <option value="all">{t.infraHub.allProvidersOption}</option>
-            {(['wsl', 'docker', 'podman', 'kubernetes', 'tailscale', 'hyperv'] as InfraProviderId[]).map((pid) => (
+            {availableProviderIds.map((pid) => (
               <option key={pid} value={pid}>
                 {t.infraHub.providerNames[pid]}
               </option>

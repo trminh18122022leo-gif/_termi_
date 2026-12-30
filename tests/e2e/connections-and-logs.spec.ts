@@ -90,8 +90,9 @@ test.describe('Termi v0.4.0 — Connections Vault, Importers, Keychain & Redacte
     await page.waitForSelector('[data-testid="conn-id-row-ops-key"]');
 
     // Verify FIDO2 capability card is rendered honestly
-    const fido2Card = await page.textContent('[data-testid="conn-fido2-card"]');
-    expect(fido2Card).toContain('UNVERIFIED');
+    await expect(page.locator('[data-testid="conn-fido2-card"]')).toContainText('UNVERIFIED', {
+      timeout: 10_000,
+    });
 
     // 2. Back to Hosts & Groups: create nested Cloud -> Prod groups
     await page.click('[data-testid="connections-tab-hosts"]');
@@ -101,9 +102,11 @@ test.describe('Termi v0.4.0 — Connections Vault, Importers, Keychain & Redacte
 
     await page.click('[data-testid="conn-new-group-btn"]');
     await page.fill('[data-testid="conn-group-name-input"]', 'Prod');
-    const cloudVal = await page
-      .locator('[data-testid="conn-group-parent-select"] option', { hasText: 'Cloud' })
-      .getAttribute('value');
+    const cloudOption = page.locator('[data-testid="conn-group-parent-select"] option', {
+      hasText: 'Cloud',
+    });
+    await expect(cloudOption).toHaveCount(1, { timeout: 10_000 });
+    const cloudVal = await cloudOption.getAttribute('value');
     await page.selectOption('[data-testid="conn-group-parent-select"]', cloudVal!);
     const opsIdVal = await page
       .locator('[data-testid="conn-group-identity-select"] option', { hasText: 'ops-key' })
@@ -116,15 +119,17 @@ test.describe('Termi v0.4.0 — Connections Vault, Importers, Keychain & Redacte
     await page.click('[data-testid="conn-add-host-btn"]');
     await page.fill('[data-testid="conn-host-alias-input"]', 'api-prod');
     await page.fill('[data-testid="conn-host-hostname-input"]', '10.0.1.50');
-    const prodGroupVal = await page
-      .locator('[data-testid="conn-host-group-select"] option', { hasText: 'Prod' })
-      .getAttribute('value');
+    const prodGroupOption = page.locator('[data-testid="conn-host-group-select"] option', {
+      hasText: 'Prod',
+    });
+    await expect(prodGroupOption).toHaveCount(1, { timeout: 10_000 });
+    const prodGroupVal = await prodGroupOption.getAttribute('value');
     await page.selectOption('[data-testid="conn-host-group-select"]', prodGroupVal!);
     await page.click('[data-testid="conn-host-save-btn"]');
-    const apiRowText = await page.textContent('[data-testid="conn-host-row-api-prod"]');
-    expect(apiRowText).toContain('Inherited');
-    expect(apiRowText).toContain('ops-key');
-    expect(apiRowText).toContain('deploy@10.0.1.50:22');
+    const apiRow = page.locator('[data-testid="conn-host-row-api-prod"]');
+    await expect(apiRow).toContainText('Inherited', { timeout: 10_000 });
+    await expect(apiRow).toContainText('ops-key');
+    await expect(apiRow).toContainText('deploy@10.0.1.50:22');
 
     // 3. Import sample ~/.ssh/config (with wildcard skip)
     await page.click('[data-testid="conn-import-btn"]');
@@ -134,9 +139,9 @@ test.describe('Termi v0.4.0 — Connections Vault, Importers, Keychain & Redacte
       'Host *\n  ServerAliveInterval 30\nHost ssh-imported\n  HostName ssh-imp.internal\n  User alice\n  Port 2222\n'
     );
     await page.click('[data-testid="conn-import-preview-btn"]');
-    const sshPreviewText = await page.textContent('[data-testid="conn-import-preview-result"]');
-    expect(sshPreviewText).toContain('Valid entries: 1');
-    expect(sshPreviewText).toContain('wildcard_host_skipped');
+    const sshPreview = page.locator('[data-testid="conn-import-preview-result"]');
+    await expect(sshPreview).toContainText('Valid entries: 1', { timeout: 10_000 });
+    await expect(sshPreview).toContainText('wildcard_host_skipped');
     await page.click('[data-testid="conn-import-apply-btn"]');
     await page.waitForSelector('[data-testid="conn-host-row-ssh-imported"]');
 
@@ -148,9 +153,9 @@ test.describe('Termi v0.4.0 — Connections Vault, Importers, Keychain & Redacte
       'name,hostname,port,user,tag\r\ncsv-box,10.0.2.8,22,bob,staging\r\nevil,=CMD|calc,22,bob,dev\r\n'
     );
     await page.click('[data-testid="conn-import-preview-btn"]');
-    const csvPreviewText = await page.textContent('[data-testid="conn-import-preview-result"]');
-    expect(csvPreviewText).toContain('Valid entries: 1');
-    expect(csvPreviewText).toContain('formula_injection_blocked');
+    const csvPreview = page.locator('[data-testid="conn-import-preview-result"]');
+    await expect(csvPreview).toContainText('Valid entries: 1', { timeout: 10_000 });
+    await expect(csvPreview).toContainText('formula_injection_blocked');
     await page.click('[data-testid="conn-import-apply-btn"]');
     await page.waitForSelector('[data-testid="conn-host-row-csv-box"]');
 
@@ -195,15 +200,16 @@ test.describe('Termi v0.4.0 — Connections Vault, Importers, Keychain & Redacte
 
     await page.fill('[data-testid="log-search-input"]', marker);
     await page.click('[data-testid="log-search-btn"]');
-    await page.waitForSelector('[data-testid="log-search-results"]');
-    const searchText = await page.textContent('[data-testid="log-search-results"]');
-    expect(searchText).toContain(marker);
+    await expect(page.locator('[data-testid="log-search-results"]')).toContainText(marker, {
+      timeout: 10_000,
+    });
 
     // Bookmark the matching line
     await page.fill('[data-testid="log-bookmark-label-input"]', 'marker-hit');
     await page.click('[data-testid="log-bookmark-line-btn"]');
-    const bmText = await page.textContent('[data-testid="log-bookmarks-list"]');
-    expect(bmText).toContain('marker-hit');
+    await expect(page.locator('[data-testid="log-bookmarks-list"]')).toContainText('marker-hit', {
+      timeout: 10_000,
+    });
 
     // Scan real disk log files for 0 leaked secrets!
     const logsDir = path.join(userDataDir, 'session-logs');

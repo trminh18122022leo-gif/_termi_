@@ -3,6 +3,12 @@
   "desktopName": "termi.desktop",
   "version": "0.2.0",
   "private": true,
+  "license": "MIT",
+  "homepage": "https://github.com/trminh18122022leo-gif/_termi_",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/trminh18122022leo-gif/_termi_.git"
+  },
   "author": "Termi Contributors",
   "description": "Termi Desktop Application (Electron + React + xterm.js + node-pty)",
   "main": "./dist/main/index.cjs",

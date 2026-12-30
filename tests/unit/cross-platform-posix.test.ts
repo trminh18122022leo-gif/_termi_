@@ -308,6 +308,13 @@ describe('Prompt 21 — Cross-Platform POSIX Support, Fail-Closed Keychain & Pac
       fs.readFileSync(path.join(rootDir, 'apps', 'desktop', 'package.json'), 'utf8')
     ) as Record<string, any>;
     expect(desktopPkg.desktopName).toBe('termi.desktop');
+    expect(desktopPkg.homepage).toBe('https://github.com/trminh18122022leo-gif/_termi_');
+    expect(desktopPkg.license).toBe('MIT');
+
+    expect(eb.linux?.maintainer).toContain('<noreply@users.noreply.github.com>');
+    expect(eb.linux?.vendor).toBe('Termi Contributors');
+    expect(String(eb.linux?.synopsis ?? '').length).toBeGreaterThan(0);
+    expect(eb.deb?.packageName).toBe('termi');
 
     const pkgPosixScript = fs.readFileSync(
       path.join(rootDir, 'apps', 'desktop', 'scripts', 'package-posix.mjs'),

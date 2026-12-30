@@ -123,5 +123,9 @@ linux:
     - target: AppImage
       arch:
         - x64
-  maintainer: Termi Contributors <security@termi.dev>
+  maintainer: Termi Contributors <noreply@users.noreply.github.com>
+  vendor: Termi Contributors
+  synopsis: Intelligent Command-Line IDE
   description: Termi — Your command universe. Cross-platform Intelligent Command-Line IDE.
+deb:
+  packageName: termi

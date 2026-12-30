@@ -1,5 +1,6 @@
 {
   "name": "@termi/desktop",
+  "desktopName": "termi.desktop",
   "version": "0.2.0",
   "private": true,
   "author": "Termi Contributors",

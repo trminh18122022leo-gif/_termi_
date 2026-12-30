@@ -46,6 +46,8 @@ if (platform === 'mac') {
     '--mac',
     'dmg',
     `--${arch}`,
+    '--publish',
+    'never',
     '--config',
     './electron-builder.yml',
   ]);
@@ -58,6 +60,8 @@ if (platform === 'mac') {
     'deb',
     'AppImage',
     `--${arch}`,
+    '--publish',
+    'never',
     '--config',
     './electron-builder.yml',
   ]);

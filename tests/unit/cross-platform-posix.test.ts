@@ -250,6 +250,8 @@ describe('Prompt 21 — Cross-Platform POSIX Support, Fail-Closed Keychain & Pac
       'utf8'
     );
     const ciXp = yaml.load(ciXpRaw) as Record<string, any>;
+    expect(ciXp.on?.push?.branches).toEqual(['main']);
+    expect(ciXp.concurrency?.['cancel-in-progress']).toBe(true);
     expect(ciXp.jobs['macos-ci']['runs-on']).toBe('macos-latest');
     expect(ciXp.jobs['ubuntu-ci']['runs-on']).toBe('ubuntu-latest');
     expect(ciXpRaw).toContain('verify-fuses.mjs');
@@ -294,6 +296,25 @@ describe('Prompt 21 — Cross-Platform POSIX Support, Fail-Closed Keychain & Pac
     expect(eb.mac?.files).toContain('!**/node_modules/node-pty/prebuilds/win32-*{,/**/*}');
     expect(eb.mac?.files).toContain('!**/node_modules/node-pty/**/*.dll');
     expect(eb.mac?.files).toContain('!**/node_modules/node-pty/**/*.exe');
+
+    expect(eb.executableName).toBeUndefined();
+    expect(eb.win?.executableName).toBeUndefined();
+    expect(eb.mac?.executableName).toBeUndefined();
+    expect(eb.linux?.executableName).toBe('termi');
+    expect(eb.linux?.syncDesktopName).toBe(true);
+    expect(eb.linux?.desktop?.entry?.StartupWMClass).toBe('termi');
+
+    const desktopPkg = JSON.parse(
+      fs.readFileSync(path.join(rootDir, 'apps', 'desktop', 'package.json'), 'utf8')
+    ) as Record<string, any>;
+    expect(desktopPkg.desktopName).toBe('termi.desktop');
+
+    const pkgPosixScript = fs.readFileSync(
+      path.join(rootDir, 'apps', 'desktop', 'scripts', 'package-posix.mjs'),
+      'utf8'
+    );
+    expect(pkgPosixScript).toContain("'--publish'");
+    expect(pkgPosixScript).toContain("'never'");
 
     const linuxTargets = (eb.linux?.target ?? []).map((t: any) => t.target);
     expect(linuxTargets).toContain('deb');

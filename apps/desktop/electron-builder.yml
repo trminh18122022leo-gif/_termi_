@@ -99,6 +99,8 @@ mac:
         - arm64
         - x64
 linux:
+  executableName: termi
+  syncDesktopName: true
   icon: build-resources/icon.png
   category: Development;Utility;TerminalEmulator
   artifactName: "${productName}-${version}-linux-${arch}.${ext}"
@@ -113,7 +115,7 @@ linux:
       Comment: Your command universe — Intelligent Command-Line IDE
       Terminal: false
       Categories: Development;Utility;TerminalEmulator;
-      StartupWMClass: Termi
+      StartupWMClass: termi
   target:
     - target: deb
       arch:

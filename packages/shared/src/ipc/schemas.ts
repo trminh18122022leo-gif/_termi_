@@ -758,6 +758,21 @@ export const IPC_CHANNELS = {
   GIT_SYNC_RESOLVE_CONFLICT: 'termi:gitSync:resolveConflict',
   GIT_SYNC_LIST_HISTORY: 'termi:gitSync:listHistory',
   GIT_SYNC_RESTORE_COMMIT: 'termi:gitSync:restoreCommit',
+  INFRA_DISCOVER: 'termi:infra:discover',
+  INFRA_CONTAINER_BULK_ACTION: 'termi:infra:containerBulkAction',
+  INFRA_OPEN_VSCODE: 'termi:infra:openVsCode',
+  RAW_SHELL_LIST_DIR: 'termi:rawShell:listDir',
+  RAW_SHELL_MKDIR: 'termi:rawShell:mkdir',
+  RAW_SHELL_RENAME: 'termi:rawShell:rename',
+  RAW_SHELL_DELETE: 'termi:rawShell:delete',
+  RAW_SHELL_UPLOAD: 'termi:rawShell:upload',
+  RAW_SHELL_DOWNLOAD: 'termi:rawShell:download',
+  RAW_SHELL_PICK_UPLOAD_FILE: 'termi:rawShell:pickUploadFile',
+  RAW_SHELL_PICK_DOWNLOAD_DEST: 'termi:rawShell:pickDownloadDest',
+  PATH_SCRIPTS_GET_CONFIG: 'termi:pathScripts:getConfig',
+  PATH_SCRIPTS_UPDATE_CONFIG: 'termi:pathScripts:updateConfig',
+  PATH_SCRIPTS_UPSERT: 'termi:pathScripts:upsert',
+  PATH_SCRIPTS_DELETE: 'termi:pathScripts:delete',
   SETTINGS_GET: 'termi:settings:get',
   SETTINGS_UPDATE: 'termi:settings:update',
   SETTINGS_RESET: 'termi:settings:reset',
@@ -1127,4 +1142,94 @@ export const GitSyncListHistorySchema = z.object({
 export const GitSyncRestoreCommitSchema = z.object({
   commitHash: z.string().min(7).max(40),
   passphrase: z.string().min(1).max(1024),
+});
+
+// --- Infrastructure Connection Hub, Raw-Shell Files & Ephemeral PATH Scripts ---
+export const InfraContainerBulkActionSchema = z.object({
+  provider: z.enum(['docker', 'podman']),
+  action: z.enum(['start', 'stop']),
+  containerIds: z.array(z.string().min(1).max(128)).min(1).max(32),
+});
+
+export const InfraOpenVsCodeSchema = z.object({
+  node: z.object({
+    id: z.string().min(1).max(256),
+    provider: z.enum(['wsl', 'docker', 'podman', 'kubernetes', 'tailscale', 'hyperv']),
+    groupName: z.string().max(128),
+    name: z.string().min(1).max(160),
+    status: z.enum(['running', 'stopped', 'unknown']),
+    containerId: z.string().max(128).optional(),
+    kubeContext: z.string().max(128).optional(),
+    kubeNamespace: z.string().max(128).optional(),
+    kubePod: z.string().max(128).optional(),
+    kubeContainer: z.string().max(128).optional(),
+    tailscaleHost: z.string().max(260).optional(),
+    tailscaleIp: z.string().max(64).optional(),
+    tailscaleSsh: z.boolean().optional(),
+    vmName: z.string().max(160).optional(),
+    supportsRawFiles: z.boolean(),
+    supportsVsCode: z.boolean(),
+    supportsStartStop: z.boolean(),
+  }),
+  remotePath: z.string().max(512).optional(),
+});
+
+const RawShellTargetInputSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('docker'), containerId: z.string().min(1).max(128) }),
+  z.object({ kind: z.literal('podman'), containerId: z.string().min(1).max(128) }),
+  z.object({ kind: z.literal('wsl'), distro: z.string().min(1).max(128) }),
+]);
+
+export const RawShellListDirSchema = z.object({
+  target: RawShellTargetInputSchema,
+  dirPath: z.string().min(1).max(1024).default('/'),
+});
+
+export const RawShellMkdirSchema = z.object({
+  target: RawShellTargetInputSchema,
+  parentPath: z.string().min(1).max(1024),
+  name: z.string().min(1).max(200),
+});
+
+export const RawShellRenameSchema = z.object({
+  target: RawShellTargetInputSchema,
+  oldPath: z.string().min(1).max(1024),
+  newName: z.string().min(1).max(200),
+});
+
+export const RawShellDeleteSchema = z.object({
+  target: RawShellTargetInputSchema,
+  targetPath: z.string().min(1).max(1024),
+  isDir: z.boolean().optional(),
+});
+
+export const RawShellUploadSchema = z.object({
+  target: RawShellTargetInputSchema,
+  localPath: z.string().min(1).max(1024),
+  remotePath: z.string().min(1).max(1024),
+  // Strictly ephemeral write-only sudo password — never persisted or logged
+  sudoPassword: z.string().max(1024).optional(),
+});
+
+export const RawShellDownloadSchema = z.object({
+  target: RawShellTargetInputSchema,
+  remotePath: z.string().min(1).max(1024),
+  localPath: z.string().min(1).max(1024),
+});
+
+export const PathScriptsUpdateConfigSchema = z.object({
+  enabled: z.boolean().optional(),
+  position: z.enum(['prepend', 'append']).optional(),
+});
+
+export const PathScriptsUpsertSchema = z.object({
+  id: z.string().min(1).max(64).optional(),
+  name: z.string().min(1).max(48),
+  content: z.string().min(1).max(32_768),
+  enabled: z.boolean().optional(),
+  description: z.string().max(160).optional(),
+});
+
+export const PathScriptsDeleteSchema = z.object({
+  scriptId: z.string().min(1).max(64),
 });

@@ -8,6 +8,7 @@ import {
   GitBranch,
   HardDrive,
   KeyRound,
+  Layers,
   Lock,
   Network,
   Play,
@@ -53,8 +54,9 @@ import { useI18n } from '../i18n/messages.js';
 import { useTermiStore } from '../store/useTermiStore.js';
 import { DualPaneSftpPanel } from '../components/DualPaneSftpPanel.js';
 import { GitSyncPanel } from '../components/GitSyncPanel.js';
+import { InfraHubPanel } from '../components/InfraHubPanel.js';
 
-type SubTab = 'hosts' | 'identities' | 'tunnels' | 'sftp' | 'logs' | 'sync';
+type SubTab = 'hosts' | 'identities' | 'tunnels' | 'sftp' | 'logs' | 'sync' | 'infra';
 
 function buildGroupTreeOrder(groups: ConnectionGroup[]): Array<{ group: ConnectionGroup; depth: number }> {
   const byParent = new Map<string | null, ConnectionGroup[]>();
@@ -438,6 +440,17 @@ export const ConnectionsView: React.FC = () => {
             }}
           >
             <GitBranch size={13} /> {t.gitSync.tabSync}
+          </button>
+          <button
+            type="button"
+            data-testid="connections-tab-infra"
+            className={subTab === 'infra' ? 'termi-btn-primary' : 'termi-btn-secondary'}
+            onClick={() => {
+              setSubTab('infra');
+              void loadAll();
+            }}
+          >
+            <Layers size={13} /> {t.infraHub.tabInfra}
           </button>
         </div>
       </div>
@@ -2307,6 +2320,9 @@ export const ConnectionsView: React.FC = () => {
       )}
       {/* ==================== SUB-TAB 6: ENCRYPTED GIT SYNC ==================== */}
       {subTab === 'sync' && <GitSyncPanel onVaultUpdated={loadAll} />}
+
+      {/* ==================== SUB-TAB 7: INFRASTRUCTURE CONNECTION HUB ==================== */}
+      {subTab === 'infra' && <InfraHubPanel />}
     </div>
   );
 };

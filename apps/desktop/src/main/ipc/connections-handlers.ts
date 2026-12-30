@@ -24,6 +24,8 @@ import {
   GitSyncRestoreCommitSchema,
   GitSyncRunSchema,
   GitSyncUpdateConfigSchema,
+  InfraContainerBulkActionSchema,
+  InfraOpenVsCodeSchema,
   IPC_CHANNELS,
   LogAddBookmarkSchema,
   LogClearSchema,
@@ -32,10 +34,19 @@ import {
   LogSearchSchema,
   LogSetSessionLoggingSchema,
   LogUpdateConfigSchema,
+  PathScriptsDeleteSchema,
+  PathScriptsUpdateConfigSchema,
+  PathScriptsUpsertSchema,
   PfDeleteRuleSchema,
   PfStartRuleSchema,
   PfStopRuleSchema,
   PfUpsertRuleSchema,
+  RawShellDeleteSchema,
+  RawShellDownloadSchema,
+  RawShellListDirSchema,
+  RawShellMkdirSchema,
+  RawShellRenameSchema,
+  RawShellUploadSchema,
   SftpDualDeleteSchema,
   SftpDualEditIdSchema,
   SftpDualEditOpenSchema,
@@ -103,6 +114,9 @@ export function registerConnectionsIpcHandlers(deps: {
   const policy = deps.ecosystem.policy;
   const zeroSecret = deps.ecosystem.zeroSecret;
   const gitSync = deps.ecosystem.gitSync;
+  const infra = deps.ecosystem.infraDiscovery;
+  const rawShell = deps.ecosystem.rawShellFiles;
+  const pathScripts = deps.ecosystem.sessionPathScripts;
 
   // --- Connection Vault (Groups, Keychain Identities, Hosts, Bulk, Importers) ---
   handle(IPC_CHANNELS.CONN_GET_STATE, () => conn.getState());
@@ -463,5 +477,84 @@ export function registerConnectionsIpcHandlers(deps: {
     const req = GitSyncRestoreCommitSchema.parse(rawArg);
     const res = await gitSync.restoreCommit(req);
     return { ...res, vaultState: conn.getState(), pfState: pf.getState() };
+  });
+
+  // --- Infrastructure Connection Hub (Prompt 17) ---
+  handle(IPC_CHANNELS.INFRA_DISCOVER, () => infra.discover());
+
+  handle(IPC_CHANNELS.INFRA_CONTAINER_BULK_ACTION, (_e, rawArg) => {
+    const req = InfraContainerBulkActionSchema.parse(rawArg);
+    return infra.runContainerBulkAction(req);
+  });
+
+  handle(IPC_CHANNELS.INFRA_OPEN_VSCODE, (_e, rawArg) => {
+    const req = InfraOpenVsCodeSchema.parse(rawArg);
+    return infra.openInVsCode(req.node, req.remotePath);
+  });
+
+  // --- Raw-Shell File Browser (Docker/Podman/WSL, no SFTP) ---
+  handle(IPC_CHANNELS.RAW_SHELL_LIST_DIR, (_e, rawArg) => {
+    const req = RawShellListDirSchema.parse(rawArg);
+    return rawShell.listDir(req.target, req.dirPath);
+  });
+
+  handle(IPC_CHANNELS.RAW_SHELL_MKDIR, (_e, rawArg) => {
+    const req = RawShellMkdirSchema.parse(rawArg);
+    return rawShell.mkdir(req.target, req.parentPath, req.name);
+  });
+
+  handle(IPC_CHANNELS.RAW_SHELL_RENAME, (_e, rawArg) => {
+    const req = RawShellRenameSchema.parse(rawArg);
+    return rawShell.rename(req.target, req.oldPath, req.newName);
+  });
+
+  handle(IPC_CHANNELS.RAW_SHELL_DELETE, (_e, rawArg) => {
+    const req = RawShellDeleteSchema.parse(rawArg);
+    return rawShell.deleteEntry(req.target, req.targetPath, req.isDir);
+  });
+
+  handle(IPC_CHANNELS.RAW_SHELL_UPLOAD, (_e, rawArg) => {
+    const req = RawShellUploadSchema.parse(rawArg);
+    return rawShell.uploadFile(req.target, req.localPath, req.remotePath, req.sudoPassword);
+  });
+
+  handle(IPC_CHANNELS.RAW_SHELL_DOWNLOAD, (_e, rawArg) => {
+    const req = RawShellDownloadSchema.parse(rawArg);
+    return rawShell.downloadFile(req.target, req.remotePath, req.localPath);
+  });
+
+  handle(IPC_CHANNELS.RAW_SHELL_PICK_UPLOAD_FILE, async () => {
+    const picked = await dialog.showOpenDialog({ properties: ['openFile'] });
+    if (picked.canceled || picked.filePaths.length === 0) {
+      return { canceled: true as const, filePath: null };
+    }
+    return { canceled: false as const, filePath: picked.filePaths[0] };
+  });
+
+  handle(IPC_CHANNELS.RAW_SHELL_PICK_DOWNLOAD_DEST, async (_e, rawArg) => {
+    const defaultName = typeof rawArg === 'string' && rawArg.trim() ? rawArg.trim() : 'downloaded-file';
+    const picked = await dialog.showSaveDialog({ defaultPath: defaultName });
+    if (picked.canceled || !picked.filePath) {
+      return { canceled: true as const, filePath: null };
+    }
+    return { canceled: false as const, filePath: picked.filePath };
+  });
+
+  // --- Ephemeral Session PATH Scripts ---
+  handle(IPC_CHANNELS.PATH_SCRIPTS_GET_CONFIG, () => pathScripts.getConfig());
+
+  handle(IPC_CHANNELS.PATH_SCRIPTS_UPDATE_CONFIG, (_e, rawArg) => {
+    const req = PathScriptsUpdateConfigSchema.parse(rawArg);
+    return pathScripts.updateConfig(req);
+  });
+
+  handle(IPC_CHANNELS.PATH_SCRIPTS_UPSERT, (_e, rawArg) => {
+    const req = PathScriptsUpsertSchema.parse(rawArg);
+    return pathScripts.upsertScript(req);
+  });
+
+  handle(IPC_CHANNELS.PATH_SCRIPTS_DELETE, (_e, rawArg) => {
+    const req = PathScriptsDeleteSchema.parse(rawArg);
+    return pathScripts.deleteScript(req.scriptId);
   });
 }

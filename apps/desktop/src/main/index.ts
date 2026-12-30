@@ -179,6 +179,7 @@ async function bootstrap(): Promise<void> {
     },
     onExit: (evt: Parameters<ConstructorParameters<typeof PtyService>[2]['onExit']>[0]) => {
       ecosystem?.sessionLogs.stopSessionLog(evt.sessionId);
+      ecosystem?.sessionPathScripts.cleanupSession(evt.sessionId);
       void ecosystem?.portForwards.stopTunnelsForSession(evt.sessionId);
       intellisense?.engine.cancelSession(evt.sessionId);
       windowManager?.sendToSessionOwner(evt.sessionId, IPC_CHANNELS.EVT_PTY_EXIT, evt);
@@ -653,6 +654,14 @@ async function performOrderedShutdown(keepSessionsInBackground?: boolean): Promi
     keepSessionsInBackground ?? windowManager?.shouldKeepSessionsInBackgroundOnQuit() ?? false;
   windowManager?.markQuitting();
   windowManager?.disposeAll();
+
+  if (ecosystem?.sessionPathScripts) {
+    try {
+      ecosystem.sessionPathScripts.disposeAll();
+    } catch {
+      // Ignore shutdown error
+    }
+  }
 
   if (ecosystem?.dualSftp) {
     try {

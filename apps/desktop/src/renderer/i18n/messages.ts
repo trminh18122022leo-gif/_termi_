@@ -1018,6 +1018,69 @@ export interface UiMessages {
     confirmRestoreBtn: string;
     restoreOkMsg: string;
   };
+  infraHub: {
+    tabInfra: string;
+    title: string;
+    subtitle: string;
+    refreshBtn: string;
+    scanningLabel: string;
+    searchPlaceholder: string;
+    allProvidersOption: string;
+    runningOnlyLabel: string;
+    bulkToggleBtn: string;
+    bulkExitBtn: string;
+    bulkOpenShellsBtn: string;
+    bulkStartBtn: string;
+    bulkStopBtn: string;
+    bulkConfirmStopBtn: string;
+    unavailableToggleLabel: string;
+    noNodesFound: string;
+    providerNames: {
+      wsl: string;
+      docker: string;
+      podman: string;
+      kubernetes: string;
+      tailscale: string;
+      hyperv: string;
+    };
+    providerStates: {
+      ready: string;
+      'not-installed': string;
+      'permission-required': string;
+      timeout: string;
+      error: string;
+    };
+    openShellBtn: string;
+    openVsCodeBtn: string;
+    rawFilesBtn: string;
+    vsCodeOpenedMsg: string;
+    vsCodeMissingMsg: string;
+    rawFilesTitle: string;
+    rawFilesCloseBtn: string;
+    rawFilesPathPlaceholder: string;
+    rawFilesGoBtn: string;
+    rawFilesMkdirPlaceholder: string;
+    rawFilesMkdirBtn: string;
+    rawFilesUploadBtn: string;
+    rawFilesDownloadBtn: string;
+    rawFilesRenameBtn: string;
+    rawFilesDeleteBtn: string;
+    rawFilesConfirmDeleteBtn: string;
+    rawFilesSudoPromptTitle: string;
+    rawFilesSudoPasswordPlaceholder: string;
+    rawFilesSudoRetryBtn: string;
+    rawFilesEmptyDir: string;
+    pathScriptsTitle: string;
+    pathScriptsEnableLabel: string;
+    pathScriptsPositionPrepend: string;
+    pathScriptsPositionAppend: string;
+    pathScriptsNamePlaceholder: string;
+    pathScriptsContentPlaceholder: string;
+    pathScriptsSaveBtn: string;
+    pathScriptsDeleteBtn: string;
+    pathScriptsEmpty: string;
+    pathScriptsHint: string;
+  };
 }
 
 export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
@@ -2104,6 +2167,69 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       confirmRestoreBtn: 'Confirm Restore',
       restoreOkMsg: 'Restored configuration from {hash}.',
     },
+    infraHub: {
+      tabInfra: 'Infrastructure',
+      title: 'Infrastructure Connection Hub',
+      subtitle: 'Auto-discover WSL2, Docker/Compose, Podman, Kubernetes, Tailscale, and Hyper-V with isolated timeouts and raw-shell file browsing.',
+      refreshBtn: 'Refresh',
+      scanningLabel: 'Discovering infrastructure...',
+      searchPlaceholder: 'Filter by name, group, or image...',
+      allProvidersOption: 'All Sources',
+      runningOnlyLabel: 'Running only',
+      bulkToggleBtn: 'Bulk Select',
+      bulkExitBtn: 'Exit Bulk',
+      bulkOpenShellsBtn: 'Open Shells',
+      bulkStartBtn: 'Start Selected',
+      bulkStopBtn: 'Stop Selected',
+      bulkConfirmStopBtn: 'Confirm Stop',
+      unavailableToggleLabel: 'Unavailable sources',
+      noNodesFound: 'No matching infrastructure resources discovered yet.',
+      providerNames: {
+        wsl: 'WSL2 Distros',
+        docker: 'Docker & Compose',
+        podman: 'Podman',
+        kubernetes: 'Kubernetes',
+        tailscale: 'Tailscale Mesh',
+        hyperv: 'Hyper-V VMs',
+      },
+      providerStates: {
+        ready: 'Ready',
+        'not-installed': 'Not installed',
+        'permission-required': 'Permission required',
+        timeout: 'Timed out',
+        error: 'Unavailable',
+      },
+      openShellBtn: 'Open Shell',
+      openVsCodeBtn: 'VS Code',
+      rawFilesBtn: 'Files',
+      vsCodeOpenedMsg: 'Opened VS Code Remote: {uri}',
+      vsCodeMissingMsg: 'VS Code CLI was not found on this machine.',
+      rawFilesTitle: 'Raw-Shell File Browser (no SFTP)',
+      rawFilesCloseBtn: 'Close',
+      rawFilesPathPlaceholder: '/path/to/dir',
+      rawFilesGoBtn: 'Go',
+      rawFilesMkdirPlaceholder: 'New folder name',
+      rawFilesMkdirBtn: 'New Folder',
+      rawFilesUploadBtn: 'Upload File',
+      rawFilesDownloadBtn: 'Download',
+      rawFilesRenameBtn: 'Rename',
+      rawFilesDeleteBtn: 'Delete',
+      rawFilesConfirmDeleteBtn: 'Confirm',
+      rawFilesSudoPromptTitle: 'Permission denied — retry with memory-only sudo',
+      rawFilesSudoPasswordPlaceholder: 'Sudo password (never logged or saved)',
+      rawFilesSudoRetryBtn: 'Upload with sudo',
+      rawFilesEmptyDir: 'Directory is empty.',
+      pathScriptsTitle: 'Ephemeral Session PATH Scripts',
+      pathScriptsEnableLabel: 'Enable temporary PATH script injection for new sessions (default OFF)',
+      pathScriptsPositionPrepend: 'Prepend to PATH',
+      pathScriptsPositionAppend: 'Append to PATH',
+      pathScriptsNamePlaceholder: 'Script name (e.g. my-helper.cmd)',
+      pathScriptsContentPlaceholder: 'Script body...',
+      pathScriptsSaveBtn: 'Add Script',
+      pathScriptsDeleteBtn: 'Remove',
+      pathScriptsEmpty: 'No session helper scripts configured.',
+      pathScriptsHint: 'Scripts live strictly in a user-only temp directory and are deleted when the session closes or Termi exits.',
+    },
   },
   vi: {
     nav: {
@@ -3189,6 +3315,69 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       restoreBtn: 'Khôi phục',
       confirmRestoreBtn: 'Xác nhận khôi phục',
       restoreOkMsg: 'Đã khôi phục cấu hình từ {hash}.',
+    },
+    infraHub: {
+      tabInfra: 'Hạ tầng',
+      title: 'Trung tâm khám phá hạ tầng',
+      subtitle: 'Tự động phát hiện WSL2, Docker/Compose, Podman, Kubernetes, Tailscale và Hyper-V với cô lập lỗi, timeout ngắn và duyệt tệp qua shell.',
+      refreshBtn: 'Làm mới',
+      scanningLabel: 'Đang quét hạ tầng...',
+      searchPlaceholder: 'Lọc theo tên, nhóm hoặc image...',
+      allProvidersOption: 'Tất cả nguồn',
+      runningOnlyLabel: 'Chỉ đang chạy',
+      bulkToggleBtn: 'Chọn hàng loạt',
+      bulkExitBtn: 'Thoát chọn',
+      bulkOpenShellsBtn: 'Mở nhiều shell',
+      bulkStartBtn: 'Khởi động',
+      bulkStopBtn: 'Dừng đã chọn',
+      bulkConfirmStopBtn: 'Xác nhận dừng',
+      unavailableToggleLabel: 'Nguồn không khả dụng',
+      noNodesFound: 'Chưa phát hiện tài nguyên hạ tầng phù hợp.',
+      providerNames: {
+        wsl: 'Phân phối WSL2',
+        docker: 'Bộ chứa Docker & Compose',
+        podman: 'Podman (Bộ chứa)',
+        kubernetes: 'Cụm Kubernetes',
+        tailscale: 'Mạng Tailscale',
+        hyperv: 'Máy ảo Hyper-V',
+      },
+      providerStates: {
+        ready: 'Sẵn sàng',
+        'not-installed': 'Chưa cài đặt',
+        'permission-required': 'Thiếu quyền truy cập',
+        timeout: 'Hết thời gian chờ',
+        error: 'Không khả dụng',
+      },
+      openShellBtn: 'Mở shell',
+      openVsCodeBtn: 'Mở VS Code',
+      rawFilesBtn: 'Tệp',
+      vsCodeOpenedMsg: 'Đã mở VS Code Remote: {uri}',
+      vsCodeMissingMsg: 'Không tìm thấy VS Code trên máy này.',
+      rawFilesTitle: 'Duyệt tệp qua shell thô (không cần SFTP)',
+      rawFilesCloseBtn: 'Đóng',
+      rawFilesPathPlaceholder: '/duong/dan/thu-muc',
+      rawFilesGoBtn: 'Đi tới',
+      rawFilesMkdirPlaceholder: 'Tên thư mục mới',
+      rawFilesMkdirBtn: 'Tạo thư mục',
+      rawFilesUploadBtn: 'Tải tệp lên',
+      rawFilesDownloadBtn: 'Tải về',
+      rawFilesRenameBtn: 'Đổi tên',
+      rawFilesDeleteBtn: 'Xóa',
+      rawFilesConfirmDeleteBtn: 'Xác nhận',
+      rawFilesSudoPromptTitle: 'Từ chối quyền ghi — thử lại bằng sudo (chỉ trong bộ nhớ)',
+      rawFilesSudoPasswordPlaceholder: 'Mật khẩu sudo (không lưu hay ghi log)',
+      rawFilesSudoRetryBtn: 'Tải lên bằng sudo',
+      rawFilesEmptyDir: 'Thư mục trống.',
+      pathScriptsTitle: 'Script phiên chèn vào PATH tạm',
+      pathScriptsEnableLabel: 'Bật chèn script vào PATH tạm cho phiên mới (mặc định TẮT)',
+      pathScriptsPositionPrepend: 'Chèn đầu PATH',
+      pathScriptsPositionAppend: 'Chèn cuối PATH',
+      pathScriptsNamePlaceholder: 'Tên script (ví dụ: tro-giup.cmd)',
+      pathScriptsContentPlaceholder: 'Nội dung script...',
+      pathScriptsSaveBtn: 'Thêm script',
+      pathScriptsDeleteBtn: 'Gỡ bỏ',
+      pathScriptsEmpty: 'Chưa cấu hình script tiện ích phiên nào.',
+      pathScriptsHint: 'Script chỉ nằm trong thư mục tạm quyền riêng người dùng và tự xóa sạch khi đóng phiên hoặc thoát Termi.',
     },
   },
 };

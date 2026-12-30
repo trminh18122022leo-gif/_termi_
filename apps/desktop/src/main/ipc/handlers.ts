@@ -570,8 +570,32 @@ export function registerIpcHandlers(deps: {
         }
       : baseProfile;
 
+    // Optional ephemeral session PATH scripts (default OFF)
+    let ephemeralPathDir: string | null = null;
+    const tempScriptKey = `pre-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const isPosixLaunch =
+      effectiveProfile.shellKind === 'wsl' ||
+      req.command?.[0] === 'wsl.exe' ||
+      req.command?.[0] === 'wsl';
+    if (deps.ecosystem.sessionPathScripts.isEnabled()) {
+      ephemeralPathDir = deps.ecosystem.sessionPathScripts.prepareSessionDir(
+        tempScriptKey,
+        isPosixLaunch ? 'posix' : 'windows'
+      );
+    }
+    const finalProfile: ShellProfile =
+      ephemeralPathDir && !isPosixLaunch
+        ? {
+            ...effectiveProfile,
+            env: deps.ecosystem.sessionPathScripts.buildEnvWithPath(
+              effectiveProfile.env ?? {},
+              ephemeralPathDir
+            ),
+          }
+        : effectiveProfile;
+
     const session = await deps.ptyService.createSession({
-      profile: effectiveProfile,
+      profile: finalProfile,
       cwd: req.cwd || effectiveProfile.cwd || settings.terminal.defaultCwd || undefined,
       cols: req.cols,
       rows: req.rows,
@@ -580,6 +604,19 @@ export function registerIpcHandlers(deps: {
       command: req.command,
       sshContext: req.sshContext,
     });
+    if (ephemeralPathDir) {
+      // Re-key active dir under real sessionId so exit/kill/shutdown clean it up
+      deps.ecosystem.sessionPathScripts.cleanupSession(session.sessionId);
+      // Prepare under real sessionId if needed, and keep temp key bound until exit
+      const prevMap = deps.ecosystem.sessionPathScripts as unknown as {
+        activeSessionDirs?: Map<string, string>;
+      };
+      if (prevMap.activeSessionDirs && prevMap.activeSessionDirs.has(tempScriptKey)) {
+        const dir = prevMap.activeSessionDirs.get(tempScriptKey)!;
+        prevMap.activeSessionDirs.delete(tempScriptKey);
+        prevMap.activeSessionDirs.set(session.sessionId, dir);
+      }
+    }
 
     const ownerEntry = deps.windowManager.getEntryByWebContents(event.sender);
     if (ownerEntry) {
@@ -602,6 +639,7 @@ export function registerIpcHandlers(deps: {
   handle(IPC_CHANNELS.PTY_KILL, async (_event, rawArg) => {
     const { sessionId } = PtyKillRequestSchema.parse(rawArg);
     deps.intellisense.engine.cancelSession(sessionId);
+    deps.ecosystem.sessionPathScripts.cleanupSession(sessionId);
     deps.windowManager.removeSessionOwner(sessionId);
     return { ok: await deps.ptyService.killSession(sessionId) };
   });

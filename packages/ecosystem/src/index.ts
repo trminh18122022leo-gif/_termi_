@@ -22,6 +22,9 @@ import { DualSftpManagerService } from './connections/dual-sftp-manager.js';
 import { SessionLogService } from './connections/session-log-service.js';
 import { ZeroSecretService } from './connections/zero-secret-service.js';
 import { GitSyncService } from './connections/git-sync-service.js';
+import { InfraDiscoveryService } from './connections/infra-discovery-service.js';
+import { RawShellFileService } from './connections/raw-shell-files-service.js';
+import { SessionPathScriptsService } from './connections/session-path-scripts-service.js';
 
 export * from './execution/types.js';
 export * from './execution/policy-engine.js';
@@ -53,6 +56,9 @@ export * from './connections/session-log-service.js';
 export * from './connections/zero-secret-service.js';
 export * from './connections/git-sync-crypto.js';
 export * from './connections/git-sync-service.js';
+export * from './connections/infra-discovery-service.js';
+export * from './connections/raw-shell-files-service.js';
+export * from './connections/session-path-scripts-service.js';
 
 export interface TermiEcosystemServices {
   policy: ExecutionPolicyEngine;
@@ -78,6 +84,9 @@ export interface TermiEcosystemServices {
   sessionLogs: SessionLogService;
   zeroSecret: ZeroSecretService;
   gitSync: GitSyncService;
+  infraDiscovery: InfraDiscoveryService;
+  rawShellFiles: RawShellFileService;
+  sessionPathScripts: SessionPathScriptsService;
 }
 
 const DEFAULT_UNAVAILABLE_SECRET_PROTECTOR: SecretProtectorAdapter = {
@@ -139,5 +148,8 @@ export function createTermiEcosystemServices(
     sessionLogs: new SessionLogService(storageDir, secretProtector),
     zeroSecret: new ZeroSecretService(),
     gitSync: new GitSyncService(storageDir, connections, portForwards),
+    infraDiscovery: new InfraDiscoveryService(),
+    rawShellFiles: new RawShellFileService(),
+    sessionPathScripts: new SessionPathScriptsService(storageDir),
   };
 }

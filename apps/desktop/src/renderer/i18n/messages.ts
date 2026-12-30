@@ -303,6 +303,8 @@ export interface UiMessages {
     minutesUnit: string;
     sixelImages: string;
     sixelImagesDesc: string;
+    suspendHiddenTabs: string;
+    suspendHiddenTabsDesc: string;
     deepPsReadLine: string;
     deepPsReadLineDesc: string;
     dynamicSpecsTitle: string;
@@ -1401,6 +1403,9 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       sixelImages: 'Sixel & Inline Images (Memory-Bounded)',
       sixelImagesDesc:
         'Enables Sixel / iTerm2 inline graphics live with strict 4 MP / 32 MB anti-DoS caps (disabled in Performance Mode).',
+      suspendHiddenTabs: 'Suspend GPU Rendering for Hidden Tabs',
+      suspendHiddenTabsDesc:
+        'Releases WebGL2 contexts and Kitty image bitmaps while a tab is in the background to save VRAM (scrollback and running shells stay intact).',
       deepPsReadLine: 'Deep PowerShell Buffer Sync (PSReadLine)',
       deepPsReadLineDesc:
         'Session-only opt-in hook syncing PowerShell Up/Down history recall to IntelliSense via OSC 633;P;BufferB64 (never edits $PROFILE).',
@@ -2548,6 +2553,9 @@ export const UI_MESSAGES: Record<AppLocale, UiMessages> = {
       sixelImages: 'Ảnh nội tuyến Sixel / iTerm2 (Giới hạn RAM)',
       sixelImagesDesc:
         'Bật/tắt trực tiếp hiển thị đồ họa Sixel / iTerm2 với giới hạn chống DoS 4 MP / 32 MB (tự tắt ở Chế độ hiệu năng).',
+      suspendHiddenTabs: 'Tạm dừng kết xuất GPU cho tab ẩn',
+      suspendHiddenTabsDesc:
+        'Giải phóng ngữ cảnh WebGL2 và bitmap ảnh Kitty khi tab ở nền để tiết kiệm VRAM (giữ nguyên bộ đệm cuộn ngược và shell đang chạy).',
       deepPsReadLine: 'Đồng bộ bộ đệm PowerShell sâu (PSReadLine)',
       deepPsReadLineDesc:
         'Hook tự chọn chỉ có hiệu lực theo phiên đồng bộ phím Lên/Xuống PowerShell qua OSC 633;P;BufferB64 (không sửa $PROFILE).',

@@ -1779,6 +1779,29 @@ export const SettingsModal: React.FC = () => {
                     <div className="termi-setting-row">
                       <div className="termi-setting-row-text">
                         <span className="termi-setting-label">
+                          {t.settings.suspendHiddenTabs}
+                        </span>
+                        <span className="termi-setting-desc">
+                          {t.settings.suspendHiddenTabsDesc}
+                        </span>
+                      </div>
+                      <Switch.Root
+                        className="termi-switch"
+                        data-testid="switch-suspend-hidden-tabs"
+                        checked={settings.terminal.suspendHiddenTabRendering ?? true}
+                        onCheckedChange={(checked) =>
+                          void updateSettings({
+                            terminal: { suspendHiddenTabRendering: checked },
+                          })
+                        }
+                      >
+                        <Switch.Thumb className="termi-switch-thumb" />
+                      </Switch.Root>
+                    </div>
+
+                    <div className="termi-setting-row">
+                      <div className="termi-setting-row-text">
+                        <span className="termi-setting-label">
                           {t.settings.quakeTitle} ({settings.quake?.heightPercent ?? 48}{t.settings.quakeHeightSuffix})
                         </span>
                         <span className="termi-setting-desc">

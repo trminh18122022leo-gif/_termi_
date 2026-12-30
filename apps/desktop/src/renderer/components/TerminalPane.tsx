@@ -170,7 +170,8 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
       appInfo?.platform ?? 'win32',
       session ? { cols: session.cols, rows: session.rows } : undefined,
       profileId,
-      themes
+      themes,
+      isVisibleTab
     );
 
     const observer = new ResizeObserver(() => {
@@ -190,6 +191,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
   }, [sessionId]);
 
   useEffect(() => {
+    terminalManager.setSessionVisibility(sessionId, isVisibleTab);
     if (!isVisibleTab) return;
     const frame = requestAnimationFrame(() => {
       terminalManager.fit(sessionId);

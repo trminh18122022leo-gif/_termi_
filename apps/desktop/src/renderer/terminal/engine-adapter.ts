@@ -87,6 +87,7 @@ export class GhosttyWasmEngineAdapter implements ITerminalEngineAdapter {
   private disposed = false;
   private focused = true;
   private hibernated = false;
+  private suspended = false;
   private wantsBlink = false;
   private readonly hostEl: HTMLDivElement;
 
@@ -131,7 +132,7 @@ export class GhosttyWasmEngineAdapter implements ITerminalEngineAdapter {
   }
 
   private scheduleRender(): void {
-    if (this.disposed || this.pendingRafId !== null || !this.term) return;
+    if (this.disposed || this.suspended || this.pendingRafId !== null || !this.term) return;
     this.pendingRafId = requestAnimationFrame(() => {
       this.pendingRafId = null;
       if (this.disposed) return;
@@ -159,7 +160,8 @@ export class GhosttyWasmEngineAdapter implements ITerminalEngineAdapter {
   }
 
   private syncBlinkTimer(): void {
-    const shouldBlink = !this.disposed && this.wantsBlink && this.focused && !this.hibernated;
+    const shouldBlink =
+      !this.disposed && !this.suspended && this.wantsBlink && this.focused && !this.hibernated;
     if (!shouldBlink) {
       if (this.blinkTimer !== null) {
         clearInterval(this.blinkTimer);
@@ -190,6 +192,58 @@ export class GhosttyWasmEngineAdapter implements ITerminalEngineAdapter {
     if (this.hibernated === hibernated) return;
     this.hibernated = hibernated;
     this.syncBlinkTimer();
+  }
+
+  public setSuspended(suspended: boolean): void {
+    if (this.suspended === suspended) return;
+    this.suspended = suspended;
+    if (suspended) {
+      if (this.pendingRafId !== null) {
+        cancelAnimationFrame(this.pendingRafId);
+        this.pendingRafId = null;
+      }
+      this.syncBlinkTimer();
+      this.stopNativeLoop();
+      const canvas = this.hostEl.querySelector('canvas');
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+      return;
+    }
+    this.fit();
+    const internal = this.getInternal();
+    if (internal && !internal.isDisposed && internal.isOpen && internal.renderer && internal.wasmTerm) {
+      try {
+        internal.renderer.render(
+          internal.wasmTerm,
+          true,
+          internal.viewportY ?? 0,
+          internal,
+          internal.scrollbarOpacity ?? 0
+        );
+      } catch {}
+    }
+    this.syncBlinkTimer();
+  }
+
+  public getCursorPosition(): { x: number; y: number } | null {
+    const internal = this.getInternal();
+    const cur = internal?.wasmTerm?.getCursor?.() as { x?: number; y?: number } | undefined;
+    if (!cur) return null;
+    return { x: cur.x ?? 0, y: cur.y ?? 0 };
+  }
+
+  public getDimensions(): { cols: number; rows: number } {
+    return {
+      cols: this.term?.cols ?? this.options.cols,
+      rows: this.term?.rows ?? this.options.rows,
+    };
+  }
+
+  public isAlternateScreen(): boolean {
+    const wt = this.getInternal()?.wasmTerm as { isAlternateScreen?: () => boolean } | undefined;
+    return Boolean(wt?.isAlternateScreen?.());
   }
 
   public open(container: HTMLElement): void {

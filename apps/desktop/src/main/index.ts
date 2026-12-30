@@ -49,6 +49,8 @@ const isLowMemoryMode =
   process.argv.includes('--termi-low-memory') || process.env.TERMI_LOW_MEMORY === '1';
 const isWasmEngineMode =
   process.argv.includes('--termi-wasm-engine') || process.env.TERMI_WASM_ENGINE === '1';
+const isNoHiddenSuspendMode =
+  process.argv.includes('--termi-no-hidden-suspend') || process.env.TERMI_NO_HIDDEN_SUSPEND === '1';
 
 // Allow isolated userData directory during automated E2E tests without touching real user state
 if (process.env.TERMI_USER_DATA_DIR) {
@@ -119,6 +121,11 @@ async function bootstrap(): Promise<void> {
     settingsStore.updateSettings({
       performanceMode: false,
       terminal: { rendererPreference: 'wasm' },
+    });
+  }
+  if (isNoHiddenSuspendMode) {
+    settingsStore.updateSettings({
+      terminal: { suspendHiddenTabRendering: false },
     });
   }
   const settings = settingsStore.getSettings();

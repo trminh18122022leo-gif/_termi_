@@ -6,11 +6,12 @@
  * - Preserves split UTF-8 multi-byte chars and ANSI/OSC/DCS/APC sequences across frames
  * - Fast-path zero-copy pass-through when no ESC/C1 control introducer is present
  * - In `live` mode: strips XTWINOPS (`CSI 20–23 t`), `DECRQSS` (`DCS $ q ... ST`),
- *   and `OSC 52` read (`?`) when `osc52ReadPolicy === 'deny'`.
+ *   `OSC 52` read (`?`) when `osc52ReadPolicy === 'deny'`, and Kitty Graphics
+ *   file/shared-memory transfers (`APC G ... t=f/t=t/t=s`).
  * - In `replay` mode: strips ALL side-effecting or echo-back query sequences:
  *   ALL `OSC 52` (read & write), `CSI 20–23 t`, `DECRQSS`, `CSI ? u` (Kitty query),
  *   `DA1`/`DA2` (`CSI c`, `CSI > c`), `DSR`/`CPR` (`CSI 5 n`, `CSI 6 n`),
- *   `OSC 10/11/12;?`, `OSC 9;4`, and Kitty Graphics file transfer `APC G ... t=f/t=t`.
+ *   `OSC 10/11/12;?`, `OSC 9;4`, and Kitty Graphics `t=f/t=t/t=s`.
  */
 import type { Osc52ReadPolicy } from './terminal-shield.js';
 
@@ -21,6 +22,8 @@ export interface OutputShieldOptions {
 }
 
 const MAX_CARRY_BYTES = 4096;
+const MAX_KITTY_APC_CARRY_BYTES = 2 * 1024 * 1024;
+const BLOCKED_KITTY_TRANSMISSION_RE = /(?:^|,)\s*t=(?:f|t|s)(?:,|$)/i;
 const textDecoder = new TextDecoder('utf-8', { fatal: false });
 const textEncoder = new TextEncoder();
 
@@ -91,26 +94,30 @@ function shouldDropDcs(body: string, opts: OutputShieldOptions): boolean {
   return body.startsWith('$q');
 }
 
-function shouldDropApc(body: string, opts: OutputShieldOptions): boolean {
-  if (!opts.isReplay || !body.startsWith('G')) return false;
-  // Drop Kitty Graphics file-transfer payloads (`t=f` or `t=t`) on replay
+function shouldDropApc(body: string, _opts: OutputShieldOptions): boolean {
+  if (!body.startsWith('G')) return false;
+  // Unconditionally block Kitty Graphics file, temp-file, and shared-memory transfers
+  // (`t=f`, `t=t`, `t=s`) in BOTH live and replay modes.
   const semi = body.indexOf(';');
   const controls = semi >= 0 ? body.slice(1, semi) : body.slice(1);
-  return /(?:^|,)\s*t=(?:f|t)(?:,|$)/.test(controls);
+  return BLOCKED_KITTY_TRANSMISSION_RE.test(controls);
 }
 
 /**
- * Stateful per-session filter keeping up to 4 KiB carry-over for split sequences
+ * Stateful per-session filter keeping up to 4 KiB carry-over for split CSI/OSC/DCS sequences,
+ * up to 2 MiB carry-over for split direct Kitty Graphics (`APC G`) payloads,
  * and up to 3 bytes carry-over for split UTF-8 codepoints.
  */
 export class TerminalOutputShield {
   private carry = '';
   private utf8Tail: Uint8Array = new Uint8Array(0);
+  private droppingRunawayApc = false;
   public strippedCount = 0;
 
   public reset(): void {
     this.carry = '';
     this.utf8Tail = new Uint8Array(0);
+    this.droppingRunawayApc = false;
   }
 
   public filterBytes(input: Uint8Array, opts: OutputShieldOptions): Uint8Array {
@@ -120,6 +127,7 @@ export class TerminalOutputShield {
     if (
       this.carry.length === 0 &&
       this.utf8Tail.byteLength === 0 &&
+      !this.droppingRunawayApc &&
       !hasEscapeIntroducer(input) &&
       findIncompleteUtf8TailLen(input) === 0
     ) {
@@ -154,7 +162,10 @@ export class TerminalOutputShield {
       outParts.push(textDecoder.decode(this.utf8Tail));
       this.utf8Tail = new Uint8Array(0);
     }
-    if (this.carry.length > 0) {
+    if (this.droppingRunawayApc) {
+      this.droppingRunawayApc = false;
+      this.carry = '';
+    } else if (this.carry.length > 0) {
       const rem = this.carry;
       this.carry = '';
       // Do not flush truncated dangerous query fragments on replay
@@ -174,6 +185,32 @@ export class TerminalOutputShield {
     let out = '';
     let i = 0;
     const len = s.length;
+
+    if (this.droppingRunawayApc) {
+      while (i < len) {
+        const c = s.charCodeAt(i);
+        if (c === 0x9c /* C1 ST */) {
+          this.droppingRunawayApc = false;
+          i += 1;
+          break;
+        }
+        if (c === 0x1b) {
+          if (i + 1 >= len) {
+            this.carry = '\x1b';
+            return '';
+          }
+          if (s.charCodeAt(i + 1) === 0x5c /* '\' */) {
+            this.droppingRunawayApc = false;
+            i += 2;
+            break;
+          }
+        }
+        i += 1;
+      }
+      if (this.droppingRunawayApc) {
+        return '';
+      }
+    }
 
     while (i < len) {
       const ch = s.charCodeAt(i);
@@ -266,6 +303,29 @@ export class TerminalOutputShield {
         }
 
         if (termEnd < 0) {
+          const isKittyApc = isApc && bodyStart < len && s.charCodeAt(bodyStart) === 0x47 /* 'G' */;
+          if (isKittyApc) {
+            const partialBody = s.slice(bodyStart);
+            const semiIdx = partialBody.indexOf(';');
+            if (semiIdx >= 0) {
+              const ctrlPrefix = partialBody.slice(1, semiIdx);
+              if (BLOCKED_KITTY_TRANSMISSION_RE.test(ctrlPrefix)) {
+                this.strippedCount += 1;
+                this.droppingRunawayApc = true;
+                if (termEnd === -2) this.carry = '\x1b';
+                break;
+              }
+            }
+            if (len - i <= MAX_KITTY_APC_CARRY_BYTES) {
+              this.carry = s.slice(i);
+              break;
+            }
+            // Exceeded bounded Kitty APC carry-over: drop runaway sequence cleanly until ST
+            this.strippedCount += 1;
+            this.droppingRunawayApc = true;
+            if (termEnd === -2) this.carry = '\x1b';
+            break;
+          }
           if (len - i <= MAX_CARRY_BYTES) {
             this.carry = s.slice(i);
             break;

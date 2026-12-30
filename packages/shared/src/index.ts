@@ -1,6 +1,7 @@
 export * from './terminal/types.js';
 export * from './terminal/activity.js';
 export * from './terminal/kitty-keyboard.js';
+export * from './terminal/kitty-graphics.js';
 export * from './terminal/command-blocks.js';
 export * from './terminal/resilient-session.js';
 export * from './terminal/osc7501-parser.js';

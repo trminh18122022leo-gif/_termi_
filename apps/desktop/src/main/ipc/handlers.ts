@@ -816,6 +816,7 @@ export function registerIpcHandlers(deps: {
         pid: m.pid,
         type: m.type,
         workingSetMb: Number((ws / 1024).toFixed(1)),
+        privateMb: Number((priv / 1024).toFixed(1)),
         cpuPercent: Number(cpu.toFixed(2)),
       };
     });

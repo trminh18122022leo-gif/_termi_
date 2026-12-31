@@ -341,7 +341,8 @@ describe('Prompt 21 — Cross-Platform POSIX Support, Fail-Closed Keychain & Pac
     ]) {
       expect(signDoc).toContain(secretName);
     }
-    expect(signDoc).toContain('PENDING_CI_RUNNER');
+    expect(signDoc).toContain('PARTIAL');
+    expect(signDoc).toContain('unsigned');
   });
 
   it('allows only platform-optional optional<->excluded scope swaps with unchanged license in SBOM diff', () => {

@@ -8,6 +8,10 @@ import { performance } from 'node:perf_hooks';
 import { _electron as electron } from '@playwright/test';
 
 const appRoot = path.resolve(process.cwd(), 'apps', 'desktop');
+const rootPkgMeta = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8'));
+const desktopPkgMeta = JSON.parse(fs.readFileSync(path.join(appRoot, 'package.json'), 'utf8'));
+const appVersion = String(rootPkgMeta.version || '1.0.0');
+const electronVersion = String(desktopPkgMeta.devDependencies?.electron || '45.8.3');
 const require = createRequire(path.join(appRoot, 'package.json'));
 const electronExePath = require('electron');
 const packagedExePath = path.resolve(process.cwd(), 'release', 'win-unpacked', 'Termi.exe');
@@ -856,7 +860,7 @@ async function main() {
       const report = {
         mode: 'ram-gate',
         measuredAt: new Date().toISOString(),
-        version: '0.2.0',
+        version: appVersion,
         platform: process.platform,
         arch: process.arch,
         nodeVersion: process.version,
@@ -929,14 +933,14 @@ async function main() {
     const report = {
       mode: 'full',
       measuredAt: new Date().toISOString(),
-      version: '0.2.0',
+      version: appVersion,
       platform: process.platform,
       arch: process.arch,
       nodeVersion: process.version,
       packagedBinary,
       playwrightHarnessBinary,
       playwrightHarnessNote:
-        'Packaged Termi.exe has RunAsNode and EnableNodeCliInspectArguments fuses disabled by design; Playwright CDP interactive echo/burst/5-tab checks use the matching Electron 45.8.2 dev harness, while standalone Eco · Paused runs directly on packaged Termi.exe.',
+        `Packaged Termi.exe has RunAsNode and EnableNodeCliInspectArguments fuses disabled by design; Playwright CDP interactive echo/burst/5-tab checks use the matching Electron ${electronVersion} dev harness, while standalone Eco · Paused runs directly on packaged Termi.exe.`,
       ecoPausedOutsidePlaywright,
       cold,
       warm,

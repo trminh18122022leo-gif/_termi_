@@ -141,7 +141,7 @@ export class GitContextProvider implements CompletionProvider {
   public readonly supportedShells = '*' as const;
   public readonly modes = ['smart'] as const;
   public readonly priority = 96;
-  public readonly timeoutMs = 80;
+  public readonly timeoutMs = 500;
 
   private readonly repoCache = new BoundedLruCache<GitRepoSnapshot | null>(32, 3000);
 

@@ -6,7 +6,7 @@
     "component": {
       "type": "application",
       "name": "Termi",
-      "version": "0.2.0",
+      "version": "1.0.0",
       "description": "Termi — Your command universe. Cross-platform Intelligent Command-Line IDE.",
       "licenses": [
         {
@@ -3416,8 +3416,8 @@
     {
       "type": "library",
       "name": "electron",
-      "version": "45.8.2",
-      "purl": "pkg:npm/electron@45.8.2",
+      "version": "45.8.3",
+      "purl": "pkg:npm/electron@45.8.3",
       "scope": "required",
       "licenses": [
         {
@@ -6062,8 +6062,8 @@
     {
       "type": "application",
       "name": "termi-pty-host",
-      "version": "0.2.0",
-      "purl": "pkg:generic/termi-pty-host@0.2.0",
+      "version": "1.0.0",
+      "purl": "pkg:generic/termi-pty-host@1.0.0",
       "scope": "required",
       "licenses": [
         {

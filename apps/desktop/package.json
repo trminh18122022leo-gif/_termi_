@@ -1,7 +1,7 @@
 {
   "name": "@termi/desktop",
   "desktopName": "termi.desktop",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "private": true,
   "license": "MIT",
   "homepage": "https://github.com/trminh18122022leo-gif/_termi_",
@@ -57,7 +57,7 @@
     "@types/react": "19.1.6",
     "@types/react-dom": "19.1.5",
     "@vitejs/plugin-react": "4.5.0",
-    "electron": "45.8.2",
+    "electron": "45.8.3",
     "electron-builder": "26.18.0",
     "esbuild": "0.25.4",
     "vite": "6.4.6"

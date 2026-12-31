@@ -47,18 +47,24 @@ function detectManualQaStatus(text) {
 function extractArtifactHashes(text) {
   const hashes = new Map();
   const normalized = normalizeText(text);
-  const names = [
-    'Termi.exe',
-    'Termi-0.2.0-win-x64-setup-unsigned-rc.exe',
-    'Termi-0.2.0-win-x64-portable-unsigned-rc.exe',
-    'Termi-0.2.0-win-x64-store.appx',
+  const patterns = [
+    {
+      re: /(Termi\.exe)[^\n]{0,80}?([a-f0-9]{64})/i,
+    },
+    {
+      re: /(Termi-\d+\.\d+\.\d+-win-x64-setup-unsigned-rc\.exe)[^\n]{0,80}?([a-f0-9]{64})/i,
+    },
+    {
+      re: /(Termi-\d+\.\d+\.\d+-win-x64-portable-unsigned-rc\.exe)[^\n]{0,80}?([a-f0-9]{64})/i,
+    },
+    {
+      re: /(Termi-\d+\.\d+\.\d+-win-x64-store\.appx)[^\n]{0,80}?([a-f0-9]{64})/i,
+    },
   ];
-  for (const name of names) {
-    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const re = new RegExp(`${escaped}[^\\n]{0,80}?([a-f0-9]{64})`, 'i');
+  for (const { re } of patterns) {
     const m = re.exec(normalized);
     if (m) {
-      hashes.set(name, m[1].toLowerCase());
+      hashes.set(m[1], m[2].toLowerCase());
     }
   }
   return hashes;

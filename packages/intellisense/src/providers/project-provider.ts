@@ -16,56 +16,62 @@ async function readProjectMetadata(startDir: string): Promise<ProjectMetadata> {
   const pythonScripts: Array<{ name: string; target: string }> = [];
   let packageJsonPath: string | null = null;
 
-  let current = path.resolve(startDir);
-  for (let depth = 0; depth < 8; depth++) {
-    const pkgFile = path.join(current, 'package.json');
+  const readPackageJson = async (): Promise<void> => {
+    let current = path.resolve(startDir);
+    for (let depth = 0; depth < 8; depth++) {
+      const pkgFile = path.join(current, 'package.json');
+      try {
+        const stat = await fs.stat(pkgFile);
+        if (stat.isFile() && stat.size <= 256 * 1024) {
+          const raw = await fs.readFile(pkgFile, 'utf8');
+          const parsed = JSON.parse(raw) as { scripts?: Record<string, unknown> };
+          packageJsonPath = pkgFile;
+          if (parsed.scripts && typeof parsed.scripts === 'object') {
+            for (const [k, v] of Object.entries(parsed.scripts)) {
+              if (typeof v === 'string') {
+                npmScripts.push({
+                  name: sanitizeSuggestionText(k),
+                  command: sanitizeSuggestionText(v),
+                });
+              }
+            }
+          }
+          break;
+        }
+      } catch {
+        // Walk up
+      }
+      const parent = path.dirname(current);
+      if (parent === current) break;
+      current = parent;
+    }
+  };
+
+  // Read-only pyproject.toml [project.scripts] scan (zero execution)
+  const readPyproject = async (): Promise<void> => {
     try {
-      const stat = await fs.stat(pkgFile);
+      const pyFile = path.join(path.resolve(startDir), 'pyproject.toml');
+      const stat = await fs.stat(pyFile);
       if (stat.isFile() && stat.size <= 256 * 1024) {
-        const raw = await fs.readFile(pkgFile, 'utf8');
-        const parsed = JSON.parse(raw) as { scripts?: Record<string, unknown> };
-        packageJsonPath = pkgFile;
-        if (parsed.scripts && typeof parsed.scripts === 'object') {
-          for (const [k, v] of Object.entries(parsed.scripts)) {
-            if (typeof v === 'string') {
-              npmScripts.push({
-                name: sanitizeSuggestionText(k),
-                command: sanitizeSuggestionText(v),
+        const raw = await fs.readFile(pyFile, 'utf8');
+        const sectionMatch = /\[(?:project|tool\.poetry)\.scripts\]([\s\S]*?)(?:\r?\n\[|$)/i.exec(raw);
+        if (sectionMatch) {
+          const lines = sectionMatch[1].split(/\r?\n/);
+          for (const line of lines) {
+            const m = /^\s*([A-Za-z0-9._-]+)\s*=\s*["']([^"']+)["']/.exec(line);
+            if (m) {
+              pythonScripts.push({
+                name: sanitizeSuggestionText(m[1]),
+                target: sanitizeSuggestionText(m[2]),
               });
             }
           }
         }
-        break;
       }
-    } catch {
-      // Walk up
-    }
-    const parent = path.dirname(current);
-    if (parent === current) break;
-    current = parent;
-  }
+    } catch {}
+  };
 
-  // Read-only pyproject.toml [project.scripts] scan (zero execution)
-  try {
-    const pyFile = path.join(path.resolve(startDir), 'pyproject.toml');
-    const stat = await fs.stat(pyFile);
-    if (stat.isFile() && stat.size <= 256 * 1024) {
-      const raw = await fs.readFile(pyFile, 'utf8');
-      const sectionMatch = /\[(?:project|tool\.poetry)\.scripts\]([\s\S]*?)(?:\r?\n\[|$)/i.exec(raw);
-      if (sectionMatch) {
-        const lines = sectionMatch[1].split(/\r?\n/);
-        for (const line of lines) {
-          const m = /^\s*([A-Za-z0-9._-]+)\s*=\s*["']([^"']+)["']/.exec(line);
-          if (m) {
-            pythonScripts.push({
-              name: sanitizeSuggestionText(m[1]),
-              target: sanitizeSuggestionText(m[2]),
-            });
-          }
-        }
-      }
-    }
-  } catch {}
+  await Promise.all([readPackageJson(), readPyproject()]);
 
   return { packageJsonPath, npmScripts, pythonScripts };
 }
@@ -81,7 +87,7 @@ export class ProjectScriptsProvider implements CompletionProvider {
   public readonly supportedShells = '*' as const;
   public readonly modes = ['smart'] as const;
   public readonly priority = 97;
-  public readonly timeoutMs = 80;
+  public readonly timeoutMs = 500;
 
   private readonly cache = new BoundedLruCache<ProjectMetadata>(32, 4000);
 

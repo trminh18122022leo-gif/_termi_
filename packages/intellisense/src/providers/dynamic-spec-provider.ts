@@ -369,7 +369,7 @@ export class DynamicLocalSpecProvider implements CompletionProvider {
   public readonly supportedShells = '*' as const;
   public readonly modes = ['basic', 'smart'] as const;
   public readonly priority = 93;
-  public readonly timeoutMs = 45;
+  public readonly timeoutMs = 150;
 
   private readonly cachePath: string | null;
   private entries = new Map<string, CachedDynamicSpecEntry>();

@@ -10,7 +10,15 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
 if (-not $InstallerPath) {
-  $InstallerPath = Join-Path $RepoRoot "release\Termi-0.2.0-win-x64-setup-unsigned-rc.exe"
+  $appVer = "1.0.0"
+  $rootPkgPath = Join-Path $RepoRoot "package.json"
+  if (Test-Path $rootPkgPath) {
+    try {
+      $rootPkg = Get-Content -Raw -Path $rootPkgPath | ConvertFrom-Json
+      if ($rootPkg.version) { $appVer = [string]$rootPkg.version }
+    } catch {}
+  }
+  $InstallerPath = Join-Path $RepoRoot "release\Termi-$appVer-win-x64-setup-unsigned-rc.exe"
 }
 if (-not $ChecksumsPath) {
   $ChecksumsPath = Join-Path $RepoRoot "release\SHA256SUMS.txt"

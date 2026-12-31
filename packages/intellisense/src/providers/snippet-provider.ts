@@ -56,7 +56,7 @@ export class SnippetsProvider implements CompletionProvider {
   public readonly supportedShells = '*' as const;
   public readonly modes = ['smart'] as const;
   public readonly priority = 62;
-  public readonly timeoutMs = 20;
+  public readonly timeoutMs = 150;
 
   public async provideCompletions(request: CompletionRequest): Promise<CompletionItem[]> {
     if (!request.includeContextual) return [];

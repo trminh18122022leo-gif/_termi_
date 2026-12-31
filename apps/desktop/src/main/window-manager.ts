@@ -95,6 +95,8 @@ export class WindowManager {
       settingsStore: SettingsStore;
       ptyService: PtyBackend;
       isElevated: boolean;
+      isPackaged?: boolean;
+      enableDevTools?: boolean;
       lowMemoryMode?: boolean;
       onFirstWindowReadyToShow?: (win: BrowserWindow) => void;
       onRequestQuit?: (keepSessionsInBackground: boolean) => void;
@@ -292,6 +294,8 @@ export class WindowManager {
       quakeMonitor: settings.quake.monitor,
       windowName,
       isElevated: this.deps.isElevated,
+      isPackaged: this.deps.isPackaged,
+      enableDevTools: this.deps.enableDevTools,
     });
 
     const entry: ManagedWindowEntry = {

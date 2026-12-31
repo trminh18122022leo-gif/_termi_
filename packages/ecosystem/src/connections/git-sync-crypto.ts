@@ -3,7 +3,7 @@
  *
  * Construction:
  * - KDF: Argon2id via `@noble/hashes@2.5.1` (MIT, zero transitive deps).
- *   Required because Electron 45.8.2 bundles BoringSSL (`openssl: "0.0.0"`) which throws
+ *   Required because Electron 45.8.3 bundles BoringSSL (`openssl: "0.0.0"`) which throws
  *   `ERR_CRYPTO_ARGON2_NOT_SUPPORTED` for native `node:crypto.argon2Sync`.
  * - Production defaults follow OWASP Argon2id guidance: m=65536 KiB (64 MiB), t=3, p=1, dkLen=32.
  * - Cipher: AES-256-GCM (`node:crypto`) with fresh 12-byte CSPRNG nonce per write.

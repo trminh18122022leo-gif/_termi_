@@ -28,13 +28,13 @@ let cachedElevated: boolean | null = null;
  * Detects whether the current Electron process is running with Windows Administrator
  * elevation (token elevation check). Cached once per process lifetime.
  */
-export function detectProcessElevatedSync(): boolean {
+export function detectProcessElevatedSync(isPackaged = app.isPackaged): boolean {
   if (cachedElevated !== null) return cachedElevated;
   if (process.platform !== 'win32') {
     cachedElevated = typeof process.getuid === 'function' ? process.getuid() === 0 : false;
     return cachedElevated;
   }
-  if (process.env.TERMI_SIMULATE_ELEVATED === '1') {
+  if (!isPackaged && process.env.TERMI_SIMULATE_ELEVATED === '1') {
     cachedElevated = true;
     return true;
   }

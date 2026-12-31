@@ -48,15 +48,14 @@ const startupTimings: StartupTimings = {
   windowReadyToShowMs: 0,
 };
 
-const {
-  lowMemoryMode: isLowMemoryMode,
-  wasmEngineMode: isWasmEngineMode,
-  noHiddenSuspendMode: isNoHiddenSuspendMode,
-} = resolveStartupRuntimeFlags({
+const startupFlags = resolveStartupRuntimeFlags({
   isPackaged: app.isPackaged,
   argv: process.argv,
   env: process.env,
 });
+const isLowMemoryMode = startupFlags.lowMemoryMode;
+const isWasmEngineMode = startupFlags.wasmEngineMode;
+const isNoHiddenSuspendMode = startupFlags.noHiddenSuspendMode;
 
 // Safe Chromium switches disabling unused desktop subsystems (zero security/sandbox impact)
 for (const sw of [
@@ -75,7 +74,7 @@ if (process.env.TERMI_USER_DATA_DIR) {
   app.setPath('userData', path.resolve(process.env.TERMI_USER_DATA_DIR));
 }
 
-const isElevatedInstance = detectProcessElevatedSync();
+const isElevatedInstance = detectProcessElevatedSync(app.isPackaged);
 const initialCli = parseTermiCliArgs(extractUserCliArgs(process.argv, app.isPackaged));
 
 // Single-instance lock (skip for isolated E2E test harness OR elevated admin windows so
@@ -161,7 +160,7 @@ async function bootstrap(): Promise<void> {
   const updateRepo =
     typeof __TERMI_UPDATE_REPO__ !== 'undefined' ? String(__TERMI_UPDATE_REPO__) : '_termi_';
   const isWindowsStore = Boolean((process as NodeJS.Process & { windowsStore?: boolean }).windowsStore);
-  const allowLoopbackFeed = Boolean(process.env.TERMI_UPDATER_SMOKE && process.env.TERMI_USER_DATA_DIR);
+  const allowLoopbackFeed = startupFlags.allowLoopbackUpdateFeed;
 
   updateService = new UpdateService({
     userDataDir: app.getPath('userData'),
@@ -174,7 +173,7 @@ async function bootstrap(): Promise<void> {
     expectedThumbprint,
     updateOwner,
     updateRepo,
-    feedUrlOverride: process.env.TERMI_UPDATE_FEED_URL,
+    feedUrlOverride: startupFlags.updateFeedUrlOverride,
     allowLoopbackFeed,
   });
   updateService.reconcileStartupRecovery();
@@ -424,7 +423,7 @@ async function bootstrap(): Promise<void> {
       });
   }
 
-  const devServerUrl = process.env.TERMI_DEV_SERVER_URL;
+  const devServerUrl = startupFlags.devServerUrl;
   const preloadPath = path.resolve(__dirname, '..', 'preload', 'index.cjs');
   const rendererHtmlPath = path.resolve(__dirname, '..', 'renderer', 'index.html');
 
@@ -436,6 +435,8 @@ async function bootstrap(): Promise<void> {
     settingsStore,
     ptyService,
     isElevated: isElevatedInstance,
+    isPackaged: app.isPackaged,
+    enableDevTools: startupFlags.enableDevTools,
     lowMemoryMode: isLowMemoryMode,
     onRequestQuit: (keepBg) => {
       void performOrderedShutdown(keepBg);
@@ -443,11 +444,11 @@ async function bootstrap(): Promise<void> {
     onFirstWindowReadyToShow: () => {
       startupTimings.windowReadyToShowMs = Date.now() - processStartMs;
 
-      // Optional isolated updater verification smoke (strictly gated on TERMI_USER_DATA_DIR; zero CLI flags)
-      if (process.env.TERMI_UPDATER_SMOKE && process.env.TERMI_USER_DATA_DIR && updateService) {
+      // Optional isolated updater verification smoke (strictly disabled in packaged builds)
+      if (startupFlags.updaterSmokeMode && updateService) {
         void (async () => {
           const fsMod = await import('node:fs');
-          const mode = process.env.TERMI_UPDATER_SMOKE!;
+          const mode = startupFlags.updaterSmokeMode!;
           const outPath = path.join(app.getPath('userData'), 'updater-smoke-result.json');
           try {
             let finalState = updateService!.getState();
@@ -603,6 +604,7 @@ async function bootstrap(): Promise<void> {
     getDiscoveredShells,
     startupTimings,
     isElevated: isElevatedInstance,
+    isPackaged: app.isPackaged,
     devServerUrl,
     rendererHtmlPath,
   });
@@ -621,6 +623,7 @@ async function bootstrap(): Promise<void> {
     isManagedWebContents: (wc) => Boolean(windowManager?.isManagedWebContents(wc)),
     ecosystem,
     defaultCwd: platform.getDefaultCwd(),
+    isPackaged: app.isPackaged,
     devServerUrl,
     rendererHtmlPath,
   });
@@ -628,6 +631,7 @@ async function bootstrap(): Promise<void> {
   registerConnectionsIpcHandlers({
     isManagedWebContents: (wc) => Boolean(windowManager?.isManagedWebContents(wc)),
     ecosystem,
+    isPackaged: app.isPackaged,
     devServerUrl,
     rendererHtmlPath,
   });

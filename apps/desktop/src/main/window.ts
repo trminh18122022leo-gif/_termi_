@@ -1,8 +1,7 @@
-import path from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { BrowserWindow, nativeTheme, screen } from 'electron';
+import { app, BrowserWindow, nativeTheme, screen } from 'electron';
 import type { BackdropMaterial, TermiTheme } from '@termi/shared';
 import type { PlatformAdapter } from '@termi/platform';
+import { resolveWindowSecurityPolicy } from './startup-flags.js';
 
 export function resolveActiveTheme(
   themes: TermiTheme[],
@@ -37,7 +36,15 @@ export function createMainWindow(options: {
   quakeMonitor?: 'active' | 'primary';
   windowName?: string;
   isElevated?: boolean;
+  isPackaged?: boolean;
+  enableDevTools?: boolean;
 }): BrowserWindow {
+  const secPolicy = resolveWindowSecurityPolicy({
+    isPackaged: options.isPackaged ?? app.isPackaged,
+    rendererUrl: options.rendererUrl,
+    rendererHtmlPath: options.rendererHtmlPath,
+    enableDevTools: options.enableDevTools,
+  });
   const winBehavior = options.platform.getWindowBehavior();
   const isQuake = Boolean(options.isQuake);
 
@@ -97,7 +104,7 @@ export function createMainWindow(options: {
       allowRunningInsecureContent: false,
       webviewTag: false,
       spellcheck: false,
-      devTools: Boolean(options.rendererUrl || process.env.TERMI_ENABLE_DEVTOOLS === '1'),
+      devTools: secPolicy.devTools,
     },
   };
 
@@ -128,10 +135,7 @@ export function createMainWindow(options: {
     event.preventDefault();
   });
   win.webContents.on('will-navigate', (event, targetUrl) => {
-    const allowedPrefix = options.rendererUrl
-      ? options.rendererUrl
-      : pathToFileURL(path.dirname(options.rendererHtmlPath)).href;
-    if (!targetUrl.startsWith(allowedPrefix)) {
+    if (!targetUrl.startsWith(secPolicy.allowedNavigationPrefix)) {
       event.preventDefault();
     }
   });
@@ -146,34 +150,7 @@ export function createMainWindow(options: {
   });
 
   // Restrictive Content Security Policy via response headers (works in dev & file://)
-  const isDev = Boolean(options.rendererUrl);
-  const cspDirectives = isDev
-    ? [
-        "default-src 'self'",
-        "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
-        "style-src 'self' 'unsafe-inline'",
-        "img-src 'self' data: blob:",
-        "media-src 'self' blob: data:",
-        "font-src 'self' data:",
-        "connect-src 'self' data: ws://127.0.0.1:5173 http://127.0.0.1:5173",
-        "object-src 'none'",
-        "base-uri 'self'",
-        "frame-ancestors 'none'",
-      ].join('; ')
-    : [
-        "default-src 'self'",
-        // 'wasm-unsafe-eval' allows @xterm/addon-image's Sixel decoder & ghostty-web libghostty-vt WASM without enabling JS eval()
-        "script-src 'self' 'wasm-unsafe-eval'",
-        "style-src 'self' 'unsafe-inline'",
-        "img-src 'self' data: blob:",
-        "media-src 'self' blob: data:",
-        "font-src 'self' data:",
-        // Strictly local/inline only (zero remote http/https/ws origins); 'data:' permits ghostty-web's embedded libghostty-vt WASM fetch
-        "connect-src 'self' data:",
-        "object-src 'none'",
-        "base-uri 'self'",
-        "frame-ancestors 'none'",
-      ].join('; ');
+  const cspDirectives = secPolicy.cspDirectives;
 
   win.webContents.session.webRequest.onHeadersReceived((details, callback) => {
     callback({
@@ -185,8 +162,8 @@ export function createMainWindow(options: {
     });
   });
 
-  if (options.rendererUrl) {
-    void win.loadURL(options.rendererUrl);
+  if (secPolicy.effectiveRendererUrl) {
+    void win.loadURL(secPolicy.effectiveRendererUrl);
   } else {
     void win.loadFile(options.rendererHtmlPath);
   }

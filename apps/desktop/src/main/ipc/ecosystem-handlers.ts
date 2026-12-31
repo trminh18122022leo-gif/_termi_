@@ -1,9 +1,10 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron';
+import { app, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import { z } from 'zod';
 import { TermiPackPermissionSchema, MAX_SIGNED_PACK_BYTES } from '@termi/shared';
 import type { TermiEcosystemServices } from '@termi/ecosystem';
+import { isAuthorizedIpcOrigin } from '../startup-flags.js';
 
 const ShellKindSchema = z.enum([
   'pwsh', 'powershell', 'cmd', 'git-bash', 'wsl', 'zsh', 'bash', 'fish', 'sh', 'custom',
@@ -16,6 +17,7 @@ export function registerEcosystemIpcHandlers(deps: {
   isManagedWebContents: (wc: WebContents) => boolean;
   ecosystem: TermiEcosystemServices;
   defaultCwd: string;
+  isPackaged?: boolean;
   devServerUrl?: string;
   rendererHtmlPath?: string;
 }): void {
@@ -28,11 +30,14 @@ export function registerEcosystemIpcHandlers(deps: {
       throw new Error('Unauthorized IPC sender: unknown webContents');
     }
     const frameUrl = event.senderFrame?.url ?? '';
-    if (deps.devServerUrl) {
-      if (!frameUrl.startsWith(deps.devServerUrl)) {
-        throw new Error(`Unauthorized IPC origin: ${frameUrl}`);
-      }
-    } else if (!frameUrl.startsWith(expectedFileOriginPrefix)) {
+    if (
+      !isAuthorizedIpcOrigin({
+        isPackaged: deps.isPackaged ?? app.isPackaged,
+        devServerUrl: deps.devServerUrl,
+        expectedFileOriginPrefix,
+        frameUrl,
+      })
+    ) {
       throw new Error(`Unauthorized IPC origin: ${frameUrl}`);
     }
   };

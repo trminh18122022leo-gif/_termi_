@@ -843,11 +843,26 @@ async function measureLaunch(label, userDataDir, opts = {}) {
   };
 }
 
+function seedSettingsJson(userDataDir, settingsObj) {
+  fs.mkdirSync(userDataDir, { recursive: true });
+  fs.writeFileSync(path.join(userDataDir, 'settings.json'), JSON.stringify(settingsObj, null, 2), 'utf8');
+}
+
 async function main() {
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   const dirDefault = makeRealTempDir('termi-bench-def-');
   const dirWasm = makeRealTempDir('termi-bench-wasm-');
   const dirLowMem = makeRealTempDir('termi-bench-low-');
+  seedSettingsJson(dirWasm, {
+    performanceMode: false,
+    terminal: { rendererPreference: 'wasm' },
+  });
+  seedSettingsJson(dirLowMem, {
+    performanceMode: true,
+    backdropMaterial: 'none',
+    retroEffect: false,
+    terminal: { rendererPreference: 'dom', scrollback: 1000 },
+  });
   try {
     const playwrightHarnessBinary = hashFileInfo(electronExePath);
     const packagedBinary = fs.existsSync(packagedExePath) ? hashFileInfo(packagedExePath) : null;
@@ -897,12 +912,10 @@ async function main() {
     });
     const warm = await measureLaunch('default-webgl-warm', dirDefault);
     const wasm = await measureLaunch('wasm-ghostty-vt', dirWasm, {
-      extraArgs: ['--termi-wasm-engine'],
       run5MbBurst: true,
       measureSettledIdle: true,
     });
     const lightweight = await measureLaunch('lightweight-low-memory-dom', dirLowMem, {
-      extraArgs: ['--termi-low-memory'],
       enableLightweightSettings: true,
     });
 

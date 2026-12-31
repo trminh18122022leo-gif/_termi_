@@ -4,7 +4,7 @@ Tài liệu này mô tả chính xác cấu trúc mật mã, những gì **lộ*
 
 ## 1. Cấu trúc Mật mã (Cryptographic Construction)
 - **Dẫn xuất khóa (KDF):** **Argon2id** qua `@noble/hashes@2.5.1` (MIT, `0` transitive dependencies).
-  - *Lý do dùng `@noble/hashes`:* Electron `45.8.2` (`node 24.24.0`, BoringSSL `openssl: "0.0.0"`) ném `ERR_CRYPTO_ARGON2_NOT_SUPPORTED` khi gọi `node:crypto.argon2Sync`.
+  - *Lý do dùng `@noble/hashes`:* Electron `45.8.3` (`node 24.24.0`, BoringSSL `openssl: "0.0.0"`) ném `ERR_CRYPTO_ARGON2_NOT_SUPPORTED` khi gọi `node:crypto.argon2Sync`.
   - Tham số mặc định production theo khuyến nghị OWASP: `m = 65536 KiB (64 MiB)`, `t = 3`, `p = 1`, `dkLen = 32` byte, salt ngẫu nhiên CSPRNG `32` byte lưu tại `vault/kdf.json`.
 - **Mã hóa xác thực (AEAD):** **AES-256-GCM** (`node:crypto`).
   - Mỗi lần ghi lại một tệp thực thể sẽ sinh **nonce 12 byte ngẫu nhiên mới** bằng `crypto.randomBytes(12)` (không tái sử dụng nonce).

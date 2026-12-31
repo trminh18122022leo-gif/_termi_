@@ -15,7 +15,7 @@
 | Main Security Pipeline | `output-shield.ts`, OSC 7501, Kitty `t=f/t/s`, Session Logs, MCP sanitizer | Same Main pipeline | Same Main pipeline |
 | Process Cleanup | Job Object / `taskkill /T /F` | `SIGTERM` → `SIGKILL` process group (`-pid`) | `SIGTERM` → `SIGKILL` process group (`-pid`) |
 | OS Credential Store | Windows DPAPI (`safeStorage`) | macOS Keychain (`safeStorage`) | Secret Service (`gnome_libsecret` / `kwallet*`) — **fail-closed** if `basic_text` |
-| Electron Security Fuses | 6/6 verified on `Termi.exe` (`cd520caf...`) | 6/6 verified on CI runner (unsigned) | 6/6 verified on CI runner (unsigned) |
+| Electron Security Fuses | 6/6 verified on `Termi.exe` (`5f90f101...`) | 6/6 verified on CI runner (unsigned) | 6/6 verified on CI runner (unsigned) |
 | Packaging Formats | NSIS, Portable, MSIX/AppX | `.dmg` (`arm64`, `x64`) | `.deb`, `AppImage` (`x64`) |
 | Windows-only Features | Active where supported (`ITerminalHandoff` `DEFERRED`) | Hidden/disabled (`wincred://` → `PLATFORM_UNSUPPORTED`, WSL/Hyper-V hidden, Windows Policy hidden) | Hidden/disabled (`wincred://` → `PLATFORM_UNSUPPORTED`, WSL/Hyper-V hidden, Windows Policy hidden) |
 

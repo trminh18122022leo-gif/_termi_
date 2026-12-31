@@ -523,11 +523,20 @@ async function runEngineBenchmark(label, userDataDir, opts = {}) {
   }
 }
 
+function seedSettingsJson(userDataDir, settingsObj) {
+  fs.mkdirSync(userDataDir, { recursive: true });
+  fs.writeFileSync(path.join(userDataDir, 'settings.json'), JSON.stringify(settingsObj, null, 2), 'utf8');
+}
+
 async function run20TabVramScenario(label, disableSuspension) {
   const userDataDir = makeTempDir(`termi-p18-vram-${label}-`);
-  const extraArgs = disableSuspension ? ['--termi-no-hidden-suspend'] : [];
+  if (disableSuspension) {
+    seedSettingsJson(userDataDir, {
+      terminal: { suspendHiddenTabRendering: false },
+    });
+  }
   const app = await electron.launch({
-    args: [appRoot, ...extraArgs],
+    args: [appRoot],
     env: { ...process.env, TERMI_USER_DATA_DIR: userDataDir },
   });
   const rootPid = app.process()?.pid ?? 0;
@@ -654,6 +663,10 @@ async function main() {
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   const dirWebgl = makeTempDir('termi-p18-webgl-');
   const dirWasm = makeTempDir('termi-p18-wasm-');
+  seedSettingsJson(dirWasm, {
+    performanceMode: false,
+    terminal: { rendererPreference: 'wasm' },
+  });
 
   try {
     const vtXterm = await runVtSuiteOnEngine('xterm');
@@ -662,12 +675,9 @@ async function main() {
     const webglCold = await runEngineBenchmark('xterm-webgl2-cold', dirWebgl, { measureFiveTabs: true });
     const webglWarm = await runEngineBenchmark('xterm-webgl2-warm', dirWebgl);
     const wasmCold = await runEngineBenchmark('ghostty-wasm-cold', dirWasm, {
-      extraArgs: ['--termi-wasm-engine'],
       measureFiveTabs: true,
     });
-    const wasmWarm = await runEngineBenchmark('ghostty-wasm-warm', dirWasm, {
-      extraArgs: ['--termi-wasm-engine'],
-    });
+    const wasmWarm = await runEngineBenchmark('ghostty-wasm-warm', dirWasm);
 
     const vramBefore = await run20TabVramScenario('before-no-suspend', true);
     const vramAfter = await run20TabVramScenario('after-suspend-enabled', false);

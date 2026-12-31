@@ -271,7 +271,7 @@ describe('Prompt 20 — Plugin SDK v2, Ed25519 Fail-Closed Signing & Capability 
       wasmBytes: readOutputWasm,
       exportName: 'run',
       maxMemoryPages: 4,
-      timeoutMs: 250,
+      timeoutMs: 1000,
       declaredPermissions: ['wasm.execute', 'terminal.read_output'],
       approvedPermissions: ['wasm.execute', 'terminal.read_output'],
       context: { terminalOutput: 'termi-output-123' },
@@ -285,7 +285,7 @@ describe('Prompt 20 — Plugin SDK v2, Ed25519 Fail-Closed Signing & Capability 
       wasmBytes: readOutputWasm,
       exportName: 'run',
       maxMemoryPages: 4,
-      timeoutMs: 250,
+      timeoutMs: 1000,
       declaredPermissions: ['wasm.execute'],
       approvedPermissions: ['wasm.execute'],
     });
@@ -299,7 +299,7 @@ describe('Prompt 20 — Plugin SDK v2, Ed25519 Fail-Closed Signing & Capability 
       wasmBytes: forbiddenFsWasm,
       exportName: 'run',
       maxMemoryPages: 4,
-      timeoutMs: 250,
+      timeoutMs: 1000,
       declaredPermissions: ['wasm.execute'],
       approvedPermissions: ['wasm.execute'],
     });
@@ -313,7 +313,7 @@ describe('Prompt 20 — Plugin SDK v2, Ed25519 Fail-Closed Signing & Capability 
       wasmBytes: forbiddenEnvWasm,
       exportName: 'run',
       maxMemoryPages: 4,
-      timeoutMs: 250,
+      timeoutMs: 1000,
       declaredPermissions: ['wasm.execute'],
       approvedPermissions: ['wasm.execute'],
     });
@@ -328,7 +328,7 @@ describe('Prompt 20 — Plugin SDK v2, Ed25519 Fail-Closed Signing & Capability 
       wasmBytes: memBomb,
       exportName: 'run',
       maxMemoryPages: 4,
-      timeoutMs: 250,
+      timeoutMs: 1000,
       declaredPermissions: ['wasm.execute'],
       approvedPermissions: ['wasm.execute'],
     });

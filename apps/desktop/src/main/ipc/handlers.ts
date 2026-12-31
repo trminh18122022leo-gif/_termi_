@@ -70,6 +70,7 @@ import {
   setExplorerContextMenu,
 } from '../windows-shell/integration.js';
 import { handleClipboardReadIpc, handleClipboardWriteIpc } from './clipboard-policy.js';
+import { isAuthorizedIpcOrigin } from '../startup-flags.js';
 
 declare const __TERMI_SIGNED_BUILD__: boolean | undefined;
 declare const __TERMI_RELEASE_CHANNEL__: UpdateDistributionChannel | undefined;
@@ -113,6 +114,7 @@ export function registerIpcHandlers(deps: {
   getDiscoveredShells: () => Promise<ShellProfile[]>;
   startupTimings: StartupTimings;
   isElevated: boolean;
+  isPackaged?: boolean;
   devServerUrl?: string;
   rendererHtmlPath?: string;
 }): void {
@@ -125,11 +127,14 @@ export function registerIpcHandlers(deps: {
       throw new Error('Unauthorized IPC sender: unknown webContents');
     }
     const frameUrl = event.senderFrame?.url ?? '';
-    if (deps.devServerUrl) {
-      if (!frameUrl.startsWith(deps.devServerUrl)) {
-        throw new Error(`Unauthorized IPC origin: ${frameUrl}`);
-      }
-    } else if (!frameUrl.startsWith(expectedFileOriginPrefix)) {
+    if (
+      !isAuthorizedIpcOrigin({
+        isPackaged: deps.isPackaged ?? app.isPackaged,
+        devServerUrl: deps.devServerUrl,
+        expectedFileOriginPrefix,
+        frameUrl,
+      })
+    ) {
       throw new Error(`Unauthorized IPC origin: ${frameUrl}`);
     }
   };
